@@ -79,18 +79,61 @@ class CustomTextField extends StatefulWidget {
 class _CustomTextFieldState extends State<CustomTextField> {
   String? _validatorError;
 
+  /// Only set (and disposed) when the caller doesn't supply their own
+  /// [CustomTextField.focusNode] — this field needs *a* node either way to
+  /// know when it's focused, since the wrapping [Container] (not the
+  /// [TextFormField] itself, whose own border is disabled) is what actually
+  /// draws the focus ring.
+  FocusNode? _ownedFocusNode;
+  FocusNode get _focusNode => widget.focusNode ?? _ownedFocusNode!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusNode == null) _ownedFocusNode = FocusNode();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(CustomTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusNode != oldWidget.focusNode) {
+      (oldWidget.focusNode ?? _ownedFocusNode)?.removeListener(
+        _handleFocusChange,
+      );
+      if (widget.focusNode == null) _ownedFocusNode ??= FocusNode();
+      _focusNode.addListener(_handleFocusChange);
+    }
+  }
+
+  void _handleFocusChange() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _ownedFocusNode?.dispose();
+    super.dispose();
+  }
+
   /// §6 — the visible error message, whichever source it came from.
   String? get _error => widget.errorText ?? _validatorError;
 
   bool get _hasError => _error != null && _error!.isNotEmpty;
 
   Color get _borderColor {
+    /// An error always wins — a focused-but-invalid field should still read
+    /// as invalid, not simply "in progress."
     if (_hasError) return StatusColors.red;
+    if (_focusNode.hasFocus) return AppTheme.primaryColor;
     if (widget.showBorder) {
       return widget.isDark ? Colors.grey[700]! : Colors.grey[300]!;
     }
     return Colors.transparent;
   }
+
+  double get _borderWidth => _focusNode.hasFocus && !_hasError ? 2 : 1;
 
   @override
   Widget build(BuildContext context) {
@@ -128,11 +171,11 @@ class _CustomTextFieldState extends State<CustomTextField> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.md),
             color: AppTheme.inputFill(isDark),
-            border: Border.all(color: _borderColor, width: 1),
+            border: Border.all(color: _borderColor, width: _borderWidth),
           ),
           child: TextFormField(
             controller: widget.controller,
-            focusNode: widget.focusNode,
+            focusNode: _focusNode,
             onChanged: widget.onChanged,
             onTap: widget.onTap,
             readOnly: widget.readOnly,

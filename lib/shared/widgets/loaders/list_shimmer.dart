@@ -1,15 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-enum ShimmerType {
-  standard,
-  simple,
-  product,
-  search,
-  settings,
-  profile,
-  form,
-}
+enum ShimmerType { standard, simple, product, search, settings, profile, form }
 
 /// A shimmer text-line placeholder sized as a fraction of the space its
 /// parent actually gives it, rather than a fixed pixel value.
@@ -92,6 +84,7 @@ class ListShimmer {
               ),
             ),
             const SizedBox(width: 16),
+
             /// Content shimmer
             Expanded(
               child: Column(
@@ -106,6 +99,7 @@ class ListShimmer {
               ),
             ),
             const SizedBox(width: 16),
+
             /// Status/Amount shimmer — short, badge-sized content that
             /// doesn't grow with screen width in the real UI either, so a
             /// fixed size here matches the real component rather than
@@ -275,18 +269,20 @@ class ListShimmer {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final base = isDark ? Colors.grey[800]! : Colors.grey[300]!;
     final highlight = isDark ? Colors.grey[700]! : Colors.grey[100]!;
-    final fieldFill = isDark ? const Color(0xFF2A2A2A) : const Color(0xffF8FAFB);
+    final fieldFill = isDark
+        ? const Color(0xFF2A2A2A)
+        : const Color(0xffF8FAFB);
 
     Widget field() => Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Container(
-            height: 72,
-            decoration: BoxDecoration(
-              color: fieldFill,
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        );
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Container(
+        height: 72,
+        decoration: BoxDecoration(
+          color: fieldFill,
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
 
     return Shimmer.fromColors(
       baseColor: base,
@@ -300,10 +296,7 @@ class ListShimmer {
               child: Container(
                 width: 120,
                 height: 120,
-                decoration: BoxDecoration(
-                  color: base,
-                  shape: BoxShape.circle,
-                ),
+                decoration: BoxDecoration(color: base, shape: BoxShape.circle),
               ),
             ),
             const SizedBox(height: 32),
@@ -375,6 +368,7 @@ class ListShimmer {
                 ),
               ),
             ),
+
             /// Group items shimmer
             ...List.generate(itemsPerGroup, (itemIndex) {
               switch (type) {

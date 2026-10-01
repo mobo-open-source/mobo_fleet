@@ -22,7 +22,6 @@ enum VehicleGroupBy {
 class VehiclesProvider extends ChangeNotifier {
   bool isLoading = true;
   bool isVehiclesPageDataLoading = false;
-  bool _isClearingField = false;
   bool isClearingAllFields = false;
   bool isFilterApplying = false;
   bool hasLoadedOnce = false;
@@ -184,7 +183,6 @@ class VehiclesProvider extends ChangeNotifier {
 
   /// Provider Calling
   VehiclesProvider() {
-    searchFilterController.addListener(onSearchChanged);
     searchFilterBrandTextController.addListener(onFilterVehicleModel);
     fetchUserDetails();
     filterVehicleModel();
@@ -323,12 +321,6 @@ class VehiclesProvider extends ChangeNotifier {
     await fetchVehicles(domain: domain, resetPage: true, fetchCount: true);
     isFilterApplying = false;
     notifyListeners();
-  }
-
-  /// Search
-  void onSearchChanged() {
-    if (_isClearingField || isClearingAllFields) return;
-    searchFilteredVehicles(searchFilterController.text.trim());
   }
 
   void onFilterVehicleModel() {
@@ -573,11 +565,9 @@ class VehiclesProvider extends ChangeNotifier {
 
   /// Clear Search Field
   Future<void> clearList() async {
-    _isClearingField = true;
     searchFilterController.clear();
     await fetchVehicles(domain: [], resetPage: true, fetchCount: true);
     notifyListeners();
-    _isClearingField = false;
   }
 
   Future<void> clearAllFilter() async {
@@ -647,14 +637,12 @@ class VehiclesProvider extends ChangeNotifier {
     _showVehicleTextFormField = false;
 
     ///  Clear controllers safely
-    _isClearingField = true;
     isClearingAllFields = true;
 
     searchFilterController.clear();
     searchFilterBrandTextController.clear();
     searchFilterDriverTextController.clear();
 
-    _isClearingField = false;
     isClearingAllFields = false;
 
     notifyListeners();

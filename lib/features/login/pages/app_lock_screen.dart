@@ -24,6 +24,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   @override
   void initState() {
     super.initState();
+
     /// Authenticate immediately when screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _performAuthentication();

@@ -20,6 +20,7 @@ import '../../../shared/widgets/images/full_image_screen.dart';
 import '../../../shared/widgets/loaders/list_shimmer.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/haptics_service.dart';
+import '../../../core/utils/responsive_utils.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
 class ProfileDetailScreen extends StatefulWidget {
@@ -37,6 +38,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
   File? _pickedImageFile;
   String? _pickedImageBase64;
   final ImagePicker _picker = ImagePicker();
+
   /// Removed local connectivity tracking; we rely on ProfileProvider.hasInternet
 
   /// Form key for validation
@@ -53,13 +55,6 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
   /// Related company state
   int? _relatedCompanyId;
   String? _relatedCompanyName;
-
-  /// Responsive scaler: baseline iPhone 12 width (390)
-  double _rs(BuildContext context, double size) {
-    final w = MediaQuery.of(context).size.width;
-    final scale = (w / 390.0).clamp(0.85, 1.2);
-    return size * scale;
-  }
 
   @override
   void initState() {
@@ -218,6 +213,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
 
       final userUpdates = <String, dynamic>{};
       final partnerUpdates = <String, dynamic>{};
+
       /// Set only when job_title can't be written through `res.users`
       /// (Odoo 19) and needs the narrow, best-effort direct-to-hr.employee
       /// fallback instead — see `ProfileProvider.canWriteEmployeeJobTitle`.
@@ -234,6 +230,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           _normalizeForEdit(userData['phone'])) {
         final newPhone = _phoneController.text.trim();
         partnerUpdates['phone'] = newPhone;
+
         /// On HR-enabled servers, "Phone" also displays hr.employee.work_phone
         /// (via the related res.users.work_phone field, which stays
         /// writable there on every supported version). Writing only the
@@ -261,6 +258,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           _normalizeForEdit(userData['function'])) {
         final newFunction = _functionController.text.trim();
         partnerUpdates['function'] = newFunction;
+
         /// Same reasoning as work_phone above: hr.employee.job_title is a
         /// separate field from res.partner.function, and is what the
         /// Employees app card actually shows.
@@ -580,6 +578,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
               TextButton(
                 onPressed: () {
                   Navigator.pop(context);
+
                   /// Not disposed here: the dialog's own closing
                   /// (fade/scale) transition keeps animating this route's
                   /// TextFormFields, and therefore their controllers, for a
@@ -1387,7 +1386,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                 return Text(
                   _normalizeForEdit(userData['name']),
                   style: TextStyle(
-                    fontSize: _rs(context, 15),
+                    fontSize: 15,
                     fontWeight: FontWeight.w400,
                     color: isDark ? Colors.grey[400] : Colors.grey[800],
                     letterSpacing: 0.1,
@@ -1406,9 +1405,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
     /// Allow editing while offline; provider will queue updates for sync
     final bool isEditingDisabled = false;
-    /// Use class-level _rs(context, size) for responsive text
 
     return PopScope(
       canPop: false,
@@ -1424,7 +1423,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
             style: TextStyle(
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : Colors.black,
-              fontSize: _rs(context, 18),
+              fontSize: 18,
             ),
           ),
           leading: IconButton(
@@ -1553,7 +1552,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                         Text(
                           'You are offline. Profile will appear when data is available.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: _rs(context, 13)),
+                          style: TextStyle(fontSize: 13),
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton(
@@ -1580,187 +1579,193 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
             return RefreshIndicator(
               onRefresh: () => provider.fetchUserProfile(forceRefresh: true),
               child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (!provider.hasInternet)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF2A2A2A)
-                                : const Color(0xFFFFF3CD),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
+                child: ResponsiveUtils.constrainedContent(
+                  context,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (!provider.hasInternet)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
                               color: isDark
-                                  ? Colors.white12
-                                  : const Color(0xFFFFEEBA),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.wifi_off_rounded,
-                                size: 18,
+                                  ? const Color(0xFF2A2A2A)
+                                  : const Color(0xFFFFF3CD),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
                                 color: isDark
-                                    ? Colors.white70
-                                    : const Color(0xFF856404),
+                                    ? Colors.white12
+                                    : const Color(0xFFFFEEBA),
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'You are offline. Changes will be saved locally and auto-synced when you reconnect.',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: isDark
-                                        ? Colors.white70
-                                        : const Color(0xFF856404),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.wifi_off_rounded,
+                                  size: 18,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF856404),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'You are offline. Changes will be saved locally and auto-synced when you reconnect.',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF856404),
+                                    ),
                                   ),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildProfileImageSection(
+                                context,
+                                isDark,
+                                isEditingDisabled,
+                                provider.userAvatar,
+                                provider.userData?['name']?.toString(),
                               ),
+                              const SizedBox(height: 32),
+                              const Text(
+                                'Personal Information',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              _buildCustomTextField(
+                                context,
+                                'Full Name',
+                                userData['name']?.toString(),
+                                HugeIcons.strokeRoundedUserAccount,
+                                disabled: isEditingDisabled,
+                                controller: _nameController,
+                              ),
+                              const SizedBox(height: 16),
+                              _buildCustomTextField(
+                                context,
+                                'Email',
+                                (userData['email'] ?? userData['email'])
+                                    ?.toString(),
+                                HugeIcons.strokeRoundedMail01,
+                                disabled: isEditingDisabled,
+                                controller: _emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                showNonEditableMessage: false,
+                              ),
+                              const SizedBox(height: 16),
+                              _buildCustomTextField(
+                                context,
+                                'Phone',
+                                userData['phone']?.toString(),
+                                HugeIcons.strokeRoundedCall02,
+                                disabled: isEditingDisabled,
+                                controller: _phoneController,
+                                keyboardType: TextInputType.phone,
+                              ),
+
+                              /// Odoo 19 dropped `mobile` from res.partner (17
+                              /// and 18 still have it). Showing an editable
+                              /// Mobile box on a server that has no such field
+                              /// just loses whatever the user types — it can't
+                              /// be written, so it reverts on the next
+                              /// refresh. Hide it instead, which is what Odoo
+                              /// 19's own form does.
+                              if (!provider.serverHasNoMobileField) ...[
+                                const SizedBox(height: 16),
+                                _buildCustomTextField(
+                                  context,
+                                  'Mobile',
+                                  userData['mobile']?.toString(),
+                                  HugeIcons.strokeRoundedSmartPhone01,
+                                  disabled: isEditingDisabled,
+                                  controller: _mobileController,
+                                  keyboardType: TextInputType.phone,
+                                ),
+                              ],
+                              const SizedBox(height: 16),
+                              _buildCustomTextField(
+                                context,
+                                'Website',
+                                userData['website']?.toString(),
+                                HugeIcons.strokeRoundedWebDesign02,
+                                disabled: isEditingDisabled,
+                                controller: _websiteController,
+                                keyboardType: TextInputType.url,
+                              ),
+                              const SizedBox(height: 16),
+                              _buildCustomTextField(
+                                context,
+                                'Job Title',
+                                userData['function']?.toString(),
+                                HugeIcons.strokeRoundedWorkHistory,
+                                disabled: isEditingDisabled,
+                                controller: _functionController,
+                              ),
+
+                              /// Odoo 17 hides this field entirely rather than
+                              /// showing it read-only.
+                              if (!provider.isOdoo17) ...[
+                                const SizedBox(height: 16),
+                                _buildCustomTextField(
+                                  context,
+                                  'Company',
+                                  userData['company_id'] is List &&
+                                          userData['company_id'].length > 1
+                                      ? (userData['company_id'][1]
+                                                ?.toString() ??
+                                            '')
+                                      : '',
+                                  HugeIcons.strokeRoundedBuilding05,
+                                  disabled: isEditingDisabled,
+                                  showNonEditableMessage: true,
+                                ),
+                              ],
+                              const SizedBox(height: 16),
+                              _buildCustomTextField(
+                                context,
+                                'Related Company',
+                                (_relatedCompanyName ?? ''),
+                                HugeIcons.strokeRoundedBuilding01,
+                                disabled: isEditingDisabled,
+                                onEdit: _isEditMode && !isEditingDisabled
+                                    ? _showRelatedCompanyPicker
+                                    : null,
+                                showNonEditableMessage: false,
+                              ),
+                              const SizedBox(height: 20),
+                              _buildCustomTextField(
+                                context,
+                                'Address',
+                                provider.formatAddress(userData),
+                                HugeIcons.strokeRoundedLocation05,
+                                onEdit: _isEditMode && !isEditingDisabled
+                                    ? _showEditAddressDialog
+                                    : null,
+                                disabled: isEditingDisabled,
+                              ),
+                              const SizedBox(height: 32),
                             ],
                           ),
                         ),
                       ),
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildProfileImageSection(
-                              context,
-                              isDark,
-                              isEditingDisabled,
-                              provider.userAvatar,
-                              provider.userData?['name']?.toString(),
-                            ),
-                            const SizedBox(height: 32),
-                            const Text(
-                              'Personal Information',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                            _buildCustomTextField(
-                              context,
-                              'Full Name',
-                              userData['name']?.toString(),
-                              HugeIcons.strokeRoundedUserAccount,
-                              disabled: isEditingDisabled,
-                              controller: _nameController,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildCustomTextField(
-                              context,
-                              'Email',
-                              (userData['email'] ?? userData['email'])
-                                  ?.toString(),
-                              HugeIcons.strokeRoundedMail01,
-                              disabled: isEditingDisabled,
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              showNonEditableMessage: false,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildCustomTextField(
-                              context,
-                              'Phone',
-                              userData['phone']?.toString(),
-                              HugeIcons.strokeRoundedCall02,
-                              disabled: isEditingDisabled,
-                              controller: _phoneController,
-                              keyboardType: TextInputType.phone,
-                            ),
-                            /// Odoo 19 dropped `mobile` from res.partner (17
-                            /// and 18 still have it). Showing an editable
-                            /// Mobile box on a server that has no such field
-                            /// just loses whatever the user types — it can't
-                            /// be written, so it reverts on the next
-                            /// refresh. Hide it instead, which is what Odoo
-                            /// 19's own form does.
-                            if (!provider.serverHasNoMobileField) ...[
-                              const SizedBox(height: 16),
-                              _buildCustomTextField(
-                                context,
-                                'Mobile',
-                                userData['mobile']?.toString(),
-                                HugeIcons.strokeRoundedSmartPhone01,
-                                disabled: isEditingDisabled,
-                                controller: _mobileController,
-                                keyboardType: TextInputType.phone,
-                              ),
-                            ],
-                            const SizedBox(height: 16),
-                            _buildCustomTextField(
-                              context,
-                              'Website',
-                              userData['website']?.toString(),
-                              HugeIcons.strokeRoundedWebDesign02,
-                              disabled: isEditingDisabled,
-                              controller: _websiteController,
-                              keyboardType: TextInputType.url,
-                            ),
-                            const SizedBox(height: 16),
-                            _buildCustomTextField(
-                              context,
-                              'Job Title',
-                              userData['function']?.toString(),
-                              HugeIcons.strokeRoundedWorkHistory,
-                              disabled: isEditingDisabled,
-                              controller: _functionController,
-                            ),
-                            /// Odoo 17 hides this field entirely rather than
-                            /// showing it read-only.
-                            if (!provider.isOdoo17) ...[
-                              const SizedBox(height: 16),
-                              _buildCustomTextField(
-                                context,
-                                'Company',
-                                userData['company_id'] is List &&
-                                        userData['company_id'].length > 1
-                                    ? (userData['company_id'][1]?.toString() ??
-                                          '')
-                                    : '',
-                                HugeIcons.strokeRoundedBuilding05,
-                                disabled: isEditingDisabled,
-                                showNonEditableMessage: true,
-                              ),
-                            ],
-                            const SizedBox(height: 16),
-                            _buildCustomTextField(
-                              context,
-                              'Related Company',
-                              (_relatedCompanyName ?? ''),
-                              HugeIcons.strokeRoundedBuilding01,
-                              disabled: isEditingDisabled,
-                              onEdit: _isEditMode && !isEditingDisabled
-                                  ? _showRelatedCompanyPicker
-                                  : null,
-                              showNonEditableMessage: false,
-                            ),
-                            const SizedBox(height: 20),
-                            _buildCustomTextField(
-                              context,
-                              'Address',
-                              provider.formatAddress(userData),
-                              HugeIcons.strokeRoundedLocation05,
-                              onEdit: _isEditMode && !isEditingDisabled
-                                  ? _showEditAddressDialog
-                                  : null,
-                              disabled: isEditingDisabled,
-                            ),
-                            const SizedBox(height: 32),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );

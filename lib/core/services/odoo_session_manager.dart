@@ -252,10 +252,7 @@ class OdooSessionManager {
   /// a legitimate user out of the app because a metadata call hiccuped is a
   /// far worse failure than letting a portal user reach the access-denied
   /// screens they would have hit before this check existed.
-  static Future<void> _assertInternalUser(
-    OdooClient client,
-    int userId,
-  ) async {
+  static Future<void> _assertInternalUser(OdooClient client, int userId) async {
     bool isPortalUser = false;
 
     try {

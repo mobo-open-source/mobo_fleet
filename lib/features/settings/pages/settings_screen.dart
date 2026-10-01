@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/settings_provider.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../core/utils/responsive_utils.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../widgets/switch_tile.dart';
@@ -67,8 +68,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _authStatusDescription = description;
         });
       }
-    } catch (e) {
-    }
+    } catch (e) {}
   }
 
   Future<void> _toggleBiometric(bool enabled) async {
@@ -91,7 +91,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       await BiometricService.setBiometricEnabled(enabled);
-      await _loadBiometricSettings(); /// Refresh status
+      await _loadBiometricSettings();
+
+      /// Refresh status
 
       if (mounted) {
         if (enabled) {
@@ -260,8 +262,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       /// Clear Odoo session
       await OdooSessionManager.logout();
 
-
-
       /// Clear all preferences
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
@@ -270,10 +270,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await Future.delayed(const Duration(milliseconds: 100));
 
       if (context.mounted) {
-        Navigator.of(context).pop(); /// Close loading dialog
+        Navigator.of(context).pop();
+
+        /// Close loading dialog
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
+
         /// Align with sales_app1 feedback timing
         Future.delayed(const Duration(milliseconds: 150), () {
           if (context.mounted) {
@@ -283,7 +286,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (e) {
       if (context.mounted) {
-        Navigator.of(context).pop(); /// Close loading dialog
+        Navigator.of(context).pop();
+
+        /// Close loading dialog
         CustomSnackbar.showError(context, 'Logout failed: $e');
       }
     }
@@ -516,269 +521,272 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       body: Consumer<SettingsProvider>(
         builder: (context, settingsProvider, child) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              SectionCard(
-                title: 'Appearance',
-                icon: HugeIcons.strokeRoundedPaintBoard,
-                children: [
-                  Consumer<ThemeProvider>(
-                    builder: (context, themeProvider, child) {
-                      return SwitchTile(
-                        title: 'Dark Mode',
-                        subtitle: themeProvider.isDarkMode
-                            ? 'Dark theme is active'
-                            : 'Light theme is active',
-                        icon: themeProvider.isDarkMode
-                            ? HugeIcons.strokeRoundedMoon02
-                            : HugeIcons.strokeRoundedSun03,
-                        value: themeProvider.isDarkMode,
-                        onChanged: (value) async {
-                          await themeProvider.toggleTheme();
-                          if (mounted) {
-                            CustomSnackbar.showSuccess(
-                              context,
-                              'Theme changed to ${value ? 'dark' : 'light'} mode',
-                            );
-                          }
-                        },
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'Security',
-                icon: HugeIcons.strokeRoundedSecurity,
-                children: [
-                  SwitchTile(
-                    title: 'App Lock',
-                    subtitle: _authStatusDescription,
-                    icon: _isBiometricAvailable
-                        ? HugeIcons.strokeRoundedFingerprintScan
-                        : HugeIcons.strokeRoundedLockPassword,
-                    value: _isBiometricEnabled,
-                    onChanged: (value) {
-                      if (_isBiometricAvailable) {
-                        _toggleBiometric(value);
-                      } else {
-                        CustomSnackbar.showError(
+          return ResponsiveUtils.constrainedContent(
+            context,
+            ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SectionCard(
+                  title: 'Appearance',
+                  icon: HugeIcons.strokeRoundedPaintBoard,
+                  children: [
+                    Consumer<ThemeProvider>(
+                      builder: (context, themeProvider, child) {
+                        return SwitchTile(
+                          title: 'Dark Mode',
+                          subtitle: themeProvider.isDarkMode
+                              ? 'Dark theme is active'
+                              : 'Light theme is active',
+                          icon: themeProvider.isDarkMode
+                              ? HugeIcons.strokeRoundedMoon02
+                              : HugeIcons.strokeRoundedSun03,
+                          value: themeProvider.isDarkMode,
+                          onChanged: (value) async {
+                            await themeProvider.toggleTheme();
+                            if (mounted) {
+                              CustomSnackbar.showSuccess(
+                                context,
+                                'Theme changed to ${value ? 'dark' : 'light'} mode',
+                              );
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'Security',
+                  icon: HugeIcons.strokeRoundedSecurity,
+                  children: [
+                    SwitchTile(
+                      title: 'App Lock',
+                      subtitle: _authStatusDescription,
+                      icon: _isBiometricAvailable
+                          ? HugeIcons.strokeRoundedFingerprintScan
+                          : HugeIcons.strokeRoundedLockPassword,
+                      value: _isBiometricEnabled,
+                      onChanged: (value) {
+                        if (_isBiometricAvailable) {
+                          _toggleBiometric(value);
+                        } else {
+                          CustomSnackbar.showError(
+                            context,
+                            'Biometric authentication not available on this device',
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                /// Language & Region Section
+                SectionCard(
+                  title: 'Language & Region',
+                  icon: HugeIcons.strokeRoundedSettings02,
+                  headerTrailing: IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: () async {
+                      await Future.wait([
+                        settingsProvider.fetchAvailableLanguages(
+                          markManual: true,
+                        ),
+                        settingsProvider.fetchAvailableCurrencies(
+                          markManual: true,
+                        ),
+                        settingsProvider.fetchAvailableTimezones(
+                          markManual: true,
+                        ),
+                      ]);
+                      if (mounted) {
+                        CustomSnackbar.showInfo(
                           context,
-                          'Biometric authentication not available on this device',
+                          'Language & Region refreshed',
                         );
                       }
                     },
+                    icon: const Icon(Icons.refresh, size: 18),
                   ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              /// Language & Region Section
-              SectionCard(
-                title: 'Language & Region',
-                icon: HugeIcons.strokeRoundedSettings02,
-                headerTrailing: IconButton(
-                  tooltip: 'Refresh',
-                  onPressed: () async {
-                    await Future.wait([
-                      settingsProvider.fetchAvailableLanguages(
-                        markManual: true,
-                      ),
-                      settingsProvider.fetchAvailableCurrencies(
-                        markManual: true,
-                      ),
-                      settingsProvider.fetchAvailableTimezones(
-                        markManual: true,
-                      ),
-                    ]);
-                    if (mounted) {
-                      CustomSnackbar.showInfo(
-                        context,
-                        'Language & Region refreshed',
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.refresh, size: 18),
+                  children: [
+                    OdooDropdownTile(
+                      title: 'Language',
+                      subtitle: 'Select your preferred language',
+                      icon: HugeIcons.strokeRoundedTranslate,
+                      selectedValue: settingsProvider.selectedLanguage,
+                      options: settingsProvider.availableLanguages,
+                      isLoading: settingsProvider.isLoadingLanguages,
+                      onChanged: (value) async {
+                        try {
+                          await settingsProvider.updateLanguage(value!);
+                          if (mounted) {
+                            CustomSnackbar.showSuccess(
+                              context,
+                              'Language updated to ${settingsProvider.getLanguageDisplayName(value)}',
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            CustomSnackbar.showError(
+                              context,
+                              'Failed to update language: $e',
+                            );
+                          }
+                        }
+                      },
+                      displayKey: 'name',
+                      valueKey: 'code',
+                      lastUpdated: settingsProvider.languagesUpdatedAt,
+                    ),
+                    OdooDropdownTile(
+                      title: 'Currency',
+                      subtitle: 'Default currency for transactions',
+                      icon: HugeIcons.strokeRoundedDollar01,
+                      selectedValue: settingsProvider.selectedCurrency,
+                      options: settingsProvider.availableCurrencies,
+                      isLoading: settingsProvider.isLoadingCurrencies,
+                      onChanged: (value) async {
+                        try {
+                          await settingsProvider.updateCurrency(value!);
+                          if (mounted) {
+                            CustomSnackbar.showSuccess(
+                              context,
+                              'Currency updated to ${settingsProvider.getCurrencyDisplayName(value)}',
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            CustomSnackbar.showError(
+                              context,
+                              'Failed to update currency: $e',
+                            );
+                          }
+                        }
+                      },
+                      displayKey: 'full_name',
+                      valueKey: 'name',
+                      lastUpdated: settingsProvider.currenciesUpdatedAt,
+                    ),
+                    OdooDropdownTile(
+                      title: 'Timezone',
+                      subtitle: 'Your local timezone',
+                      icon: HugeIcons.strokeRoundedClock01,
+                      selectedValue: settingsProvider.selectedTimezone,
+                      options: settingsProvider.availableTimezones,
+                      isLoading: settingsProvider.isLoadingTimezones,
+                      onChanged: (value) async {
+                        try {
+                          await settingsProvider.updateTimezone(value!);
+                          if (mounted) {
+                            CustomSnackbar.showSuccess(
+                              context,
+                              'Timezone updated to ${settingsProvider.getTimezoneDisplayName(value)}',
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            CustomSnackbar.showError(
+                              context,
+                              'Failed to update timezone: $e',
+                            );
+                          }
+                        }
+                      },
+                      displayKey: 'name',
+                      valueKey: 'code',
+                      lastUpdated: settingsProvider.timezonesUpdatedAt,
+                    ),
+                  ],
                 ),
-                children: [
-                  OdooDropdownTile(
-                    title: 'Language',
-                    subtitle: 'Select your preferred language',
-                    icon: HugeIcons.strokeRoundedTranslate,
-                    selectedValue: settingsProvider.selectedLanguage,
-                    options: settingsProvider.availableLanguages,
-                    isLoading: settingsProvider.isLoadingLanguages,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateLanguage(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Language updated to ${settingsProvider.getLanguageDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update language: $e',
-                          );
-                        }
-                      }
-                    },
-                    displayKey: 'name',
-                    valueKey: 'code',
-                    lastUpdated: settingsProvider.languagesUpdatedAt,
-                  ),
-                  OdooDropdownTile(
-                    title: 'Currency',
-                    subtitle: 'Default currency for transactions',
-                    icon: HugeIcons.strokeRoundedDollar01,
-                    selectedValue: settingsProvider.selectedCurrency,
-                    options: settingsProvider.availableCurrencies,
-                    isLoading: settingsProvider.isLoadingCurrencies,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateCurrency(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Currency updated to ${settingsProvider.getCurrencyDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update currency: $e',
-                          );
-                        }
-                      }
-                    },
-                    displayKey: 'full_name',
-                    valueKey: 'name',
-                    lastUpdated: settingsProvider.currenciesUpdatedAt,
-                  ),
-                  OdooDropdownTile(
-                    title: 'Timezone',
-                    subtitle: 'Your local timezone',
-                    icon: HugeIcons.strokeRoundedClock01,
-                    selectedValue: settingsProvider.selectedTimezone,
-                    options: settingsProvider.availableTimezones,
-                    isLoading: settingsProvider.isLoadingTimezones,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateTimezone(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Timezone updated to ${settingsProvider.getTimezoneDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update timezone: $e',
-                          );
-                        }
-                      }
-                    },
-                    displayKey: 'name',
-                    valueKey: 'code',
-                    lastUpdated: settingsProvider.timezonesUpdatedAt,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
 
-              /// Fleet Section
-              SectionCard(
-                title: 'Fleet',
-                icon: HugeIcons.strokeRoundedCar01,
-                children: [
-                  ActionTile(
-                    title: 'Fuel Service Types',
-                    subtitle:
-                        'Choose which service types count as fuel. Odoo has '
-                        'no fuel category, so the app cannot infer this.',
-                    icon: HugeIcons.strokeRoundedGasStove,
-                    onTap: () async {
-                      final dashboardProvider = context
-                          .read<DashboardProvider>();
-                      final saved = await showFuelServiceTypesSheet(context);
-                      if (!saved || !context.mounted) return;
+                /// Fleet Section
+                SectionCard(
+                  title: 'Fleet',
+                  icon: HugeIcons.strokeRoundedCar01,
+                  children: [
+                    ActionTile(
+                      title: 'Fuel Service Types',
+                      subtitle:
+                          'Choose which service types count as fuel. Odoo has '
+                          'no fuel category, so the app cannot infer this.',
+                      icon: HugeIcons.strokeRoundedGasStove,
+                      onTap: () async {
+                        final dashboardProvider = context
+                            .read<DashboardProvider>();
+                        final saved = await showFuelServiceTypesSheet(context);
+                        if (!saved || !context.mounted) return;
 
-                      /// Fuel Cost and the Service/Fuel split are both derived
-                      /// from this, so nothing on screen is right until the
-                      /// dashboard is rebuilt.
-                      await dashboardProvider.refreshDashboard(context);
-                      if (!context.mounted) return;
-                      CustomSnackbar.showSuccess(
-                        context,
-                        'Fuel service types updated',
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'Help & Support',
-                icon: HugeIcons.strokeRoundedCustomerSupport,
-                children: [
-                  ActionTile(
-                    title: 'Rate Us',
-                    subtitle: 'Enjoying the app? Leave us a review',
-                    icon: HugeIcons.strokeRoundedStarCircle,
+                        /// Fuel Cost and the Service/Fuel split are both derived
+                        /// from this, so nothing on screen is right until the
+                        /// dashboard is rebuilt.
+                        await dashboardProvider.refreshDashboard(context);
+                        if (!context.mounted) return;
+                        CustomSnackbar.showSuccess(
+                          context,
+                          'Fuel service types updated',
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'Help & Support',
+                  icon: HugeIcons.strokeRoundedCustomerSupport,
+                  children: [
+                    ActionTile(
+                      title: 'Rate Us',
+                      subtitle: 'Enjoying the app? Leave us a review',
+                      icon: HugeIcons.strokeRoundedStarCircle,
 
-                    /// The Play in-app review dialog can silently no-op even
-                    /// when the API reports success (Google enforces an
-                    /// undisclosed daily quota per install, and the dialog
-                    /// never shows at all in a sideloaded/debug build) — this
-                    /// opens the store listing directly as a fallback that
-                    /// always works.
-                    onTap: () => ReviewService().openStoreListing(),
-                  ),
-                  ActionTile(
-                    title: 'Odoo Help Center',
-                    subtitle: 'Documentation, guides and resources',
-                    icon: HugeIcons.strokeRoundedHelpCircle,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/documentation',
+                      /// The Play in-app review dialog can silently no-op even
+                      /// when the API reports success (Google enforces an
+                      /// undisclosed daily quota per install, and the dialog
+                      /// never shows at all in a sideloaded/debug build) — this
+                      /// opens the store listing directly as a fallback that
+                      /// always works.
+                      onTap: () => ReviewService().openStoreListing(),
+                    ),
+                    ActionTile(
                       title: 'Odoo Help Center',
+                      subtitle: 'Documentation, guides and resources',
+                      icon: HugeIcons.strokeRoundedHelpCircle,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/documentation',
+                        title: 'Odoo Help Center',
+                      ),
                     ),
-                  ),
-                  ActionTile(
-                    title: 'Odoo Support',
-                    subtitle: 'Create a ticket with Odoo Support',
-                    icon: HugeIcons.strokeRoundedCustomerSupport,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/help',
+                    ActionTile(
                       title: 'Odoo Support',
+                      subtitle: 'Create a ticket with Odoo Support',
+                      icon: HugeIcons.strokeRoundedCustomerSupport,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/help',
+                        title: 'Odoo Support',
+                      ),
                     ),
-                  ),
-                  ActionTile(
-                    title: 'Odoo Community Forum',
-                    subtitle: 'Ask the community for help',
-                    icon: HugeIcons.strokeRoundedUserGroup,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/forum/help-1',
-                      title: 'Odoo Forum',
+                    ActionTile(
+                      title: 'Odoo Community Forum',
+                      subtitle: 'Ask the community for help',
+                      icon: HugeIcons.strokeRoundedUserGroup,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/forum/help-1',
+                        title: 'Odoo Forum',
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'About',
-                icon: HugeIcons.strokeRoundedBuilding06,
-                children: [_buildAboutContent(context)],
-              ),
-              const SizedBox(height: 16),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'About',
+                  icon: HugeIcons.strokeRoundedBuilding06,
+                  children: [_buildAboutContent(context)],
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
           );
         },
       ),

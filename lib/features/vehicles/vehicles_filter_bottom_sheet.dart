@@ -55,6 +55,7 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
 
   void _apply(VehiclesProvider provider) {
     provider.setGroupBy(_groupBy);
+
     /// `applyFilterAll` pops the sheet itself once the filter fetch is
     /// under way — popping here too would dismiss an extra route beneath it.
     provider.applyFilterAll(context);
@@ -129,7 +130,10 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
           ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close, color: isDark ? Colors.white70 : Colors.black54),
+            icon: Icon(
+              Icons.close,
+              color: isDark ? Colors.white70 : Colors.black54,
+            ),
             splashRadius: 20,
           ),
         ],
@@ -156,7 +160,10 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
         labelColor: Colors.white,
         unselectedLabelColor: isDark ? Colors.grey[500] : Colors.grey[600],
         labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+        unselectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w500,
+          fontSize: 14,
+        ),
         splashFactory: NoSplash.splashFactory,
         overlayColor: WidgetStateProperty.all(Colors.transparent),
         tabs: const [
@@ -190,7 +197,13 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
               spacing: 8,
               runSpacing: 8,
               children: active
-                  .map((f) => _buildActiveChip(f, isDark, () => provider.toggleFilter(f)))
+                  .map(
+                    (f) => _buildActiveChip(
+                      f,
+                      isDark,
+                      () => provider.toggleFilter(f),
+                    ),
+                  )
                   .toList(),
             ),
             const SizedBox(height: 4),
@@ -215,7 +228,11 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.w500),
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.primaryColor,
+              fontWeight: FontWeight.w500,
+            ),
           ),
           const SizedBox(width: 6),
           GestureDetector(
@@ -258,7 +275,9 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? Colors.white : (isDark ? Colors.grey[300] : Colors.black87),
+                  color: selected
+                      ? Colors.white
+                      : (isDark ? Colors.grey[300] : Colors.black87),
                 ),
               ),
               selected: selected,
@@ -267,7 +286,9 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
                 side: BorderSide(
-                  color: selected ? AppTheme.primaryColor : (isDark ? Colors.grey[800]! : Colors.grey[300]!),
+                  color: selected
+                      ? AppTheme.primaryColor
+                      : (isDark ? Colors.grey[800]! : Colors.grey[300]!),
                 ),
               ),
               onSelected: (_) => provider.toggleFilter(label),
@@ -311,11 +332,17 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
     return RadioListTile<VehicleGroupBy>(
       title: Text(
         option.label,
-        style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontWeight: FontWeight.w500),
+        style: TextStyle(
+          color: isDark ? Colors.white : Colors.black87,
+          fontWeight: FontWeight.w500,
+        ),
       ),
       subtitle: Text(
         option.subtitle,
-        style: TextStyle(color: isDark ? Colors.grey[500] : Colors.grey[600], fontSize: 12),
+        style: TextStyle(
+          color: isDark ? Colors.grey[500] : Colors.grey[600],
+          fontSize: 12,
+        ),
       ),
       value: option,
       groupValue: _groupBy,
@@ -335,7 +362,12 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
       ),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
-        border: Border(top: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey[200]!, width: 1)),
+        border: Border(
+          top: BorderSide(
+            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+            width: 1,
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -348,9 +380,14 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
                   foregroundColor: AppTheme.primaryColor,
                   side: BorderSide(color: AppTheme.primaryColor, width: 1.5),
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                child: const Text('Clear All', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16)),
+                child: const Text(
+                  'Clear All',
+                  style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+                ),
               ),
             ),
           ),
@@ -364,10 +401,15 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   elevation: 0,
                 ),
-                child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                child: const Text(
+                  'Apply',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                ),
               ),
             ),
           ),

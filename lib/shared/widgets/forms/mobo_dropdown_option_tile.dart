@@ -77,7 +77,8 @@ class MoboDropdownOptionTile extends StatelessWidget {
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color:
-                            subtitleColor ?? AppTheme.secondaryLabelColor(isDark),
+                            subtitleColor ??
+                            AppTheme.secondaryLabelColor(isDark),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -89,11 +90,7 @@ class MoboDropdownOptionTile extends StatelessWidget {
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             if (isSelected) ...[
               const SizedBox(width: 8),
-              const Icon(
-                Icons.check,
-                size: 18,
-                color: AppTheme.primaryColor,
-              ),
+              const Icon(Icons.check, size: 18, color: AppTheme.primaryColor),
             ],
           ],
         ),

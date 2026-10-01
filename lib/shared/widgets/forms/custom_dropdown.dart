@@ -122,10 +122,7 @@ class CustomDropdown<T> extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.md),
               borderSide: const BorderSide(color: StatusColors.red, width: 2),
             ),
-            errorStyle: const TextStyle(
-              color: StatusColors.red,
-              fontSize: 12,
-            ),
+            errorStyle: const TextStyle(color: StatusColors.red, fontSize: 12),
           ),
 
           /// §7 — selected item text is w600/16.

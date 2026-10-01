@@ -9,6 +9,7 @@ import 'package:mobo_projects/app_entry.dart';
 import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/providers/clear_provider.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/features/login/providers/login_provider.dart';
 import 'package:mobo_projects/features/login/services/odoo_totp_service.dart';
 import 'package:provider/provider.dart';
@@ -158,7 +159,8 @@ class _TotpPageState extends State<TotpPage> {
         // the next submit establish a fresh one.
         if (!result.codeRejected) _invalidatePendingSession();
         setState(() {
-          _error = result.errorMessage ??
+          _error =
+              result.errorMessage ??
               'Invalid authentication code. Please try again.';
         });
         return;
@@ -216,13 +218,13 @@ class _TotpPageState extends State<TotpPage> {
     if (!mounted) return null;
     try {
       await context.read<LoginProvider>().onLoginSuccessFromSession(
-            sessionInfo,
-            login: widget.username,
-            password2: widget.password,
-            serverUrls: widget.serverUrl,
-            databses: widget.database,
-            sessionId: sessionId,
-          );
+        sessionInfo,
+        login: widget.username,
+        password2: widget.password,
+        serverUrls: widget.serverUrl,
+        databses: widget.database,
+        sessionId: sessionId,
+      );
       return null;
     } on PortalUserException catch (e) {
       return e.message;
@@ -304,13 +306,16 @@ class _TotpPageState extends State<TotpPage> {
           ),
           Padding(
             padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 20),
-                _buildForm(),
-              ],
+            child: ResponsiveUtils.constrainedContent(
+              context,
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 20),
+                  _buildForm(),
+                ],
+              ),
             ),
           ),
         ],
@@ -424,8 +429,7 @@ class _TotpPageState extends State<TotpPage> {
           SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed:
-                  (_verifying || !_isButtonEnabled) ? null : _submitTotp,
+              onPressed: (_verifying || !_isButtonEnabled) ? null : _submitTotp,
               style: ElevatedButton.styleFrom(
                 elevation: 0,
                 shadowColor: Colors.transparent,

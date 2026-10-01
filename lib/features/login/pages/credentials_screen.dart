@@ -125,7 +125,6 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
       if (!mounted) return;
       switch (ok) {
         case LoginResult.success:
-
           setState(() => inlineError = null);
 
           await Future.delayed(const Duration(milliseconds: 100));
@@ -138,6 +137,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
           break;
 
         case LoginResult.twoFactorRequired:
+
           /// Awaited so a portal account rejected *after* the 2FA challenge
           /// comes back here as the refusal message, and is presented exactly
           /// like one caught before the challenge. On success the page
@@ -217,7 +217,6 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
 
   Future<bool> _addNewAccount(LoginProvider provider) async {
     try {
-
       /// Mark as account operation to prevent biometric prompt
       final biometricContext = BiometricContextService();
       biometricContext.startAccountOperation('add_account');
@@ -297,8 +296,6 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
 
       /// Switch to the new account
       await sessionService.switchToAccount(newSession);
-
-
 
       /// Navigate to AppEntry so startup checks (including inventory module check)
       /// can run and show MissingInventoryScreen if needed.
@@ -502,7 +499,6 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () {
-
                           Navigator.push(
                             context,
                             dynamicRoute(
@@ -513,7 +509,6 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                               ),
                             ),
                           );
-
                         },
                         style: TextButton.styleFrom(
                           foregroundColor: Colors.white,

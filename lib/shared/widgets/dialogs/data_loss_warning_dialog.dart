@@ -40,8 +40,8 @@ class DataLossWarningDialog extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               padding: const EdgeInsets.all(16),
-              child: HugeIcon(icon:
-                HugeIcons.strokeRoundedAlert02,
+              child: HugeIcon(
+                icon: HugeIcons.strokeRoundedAlert02,
                 color: isDark ? Colors.white : primaryColor,
                 size: 32,
               ),

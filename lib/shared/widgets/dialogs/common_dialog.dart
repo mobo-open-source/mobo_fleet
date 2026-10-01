@@ -17,9 +17,11 @@ class CommonDialog extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
   final bool destructivePrimary;
+
   /// When true, renders the icon at the top center with centered title/message
   /// to match the app's confirmation/discard dialog design.
   final bool topIconCentered;
+
   /// Optional custom body placed between the header and action buttons
   final Widget? body;
 
@@ -46,7 +48,7 @@ class CommonDialog extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final primary = theme.primaryColor;
 
-    final primaryBg =  primary;
+    final primaryBg = primary;
     final primaryFg = Colors.white;
 
     /// §19 — dialogs are fully rounded at 20 and flat.
@@ -69,11 +71,11 @@ class CommonDialog extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color:  primary.withOpacity(0.08),
+                      color: primary.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(30),
                     ),
-                    child: HugeIcon(icon:
-                      icon ?? [],
+                    child: HugeIcon(
+                      icon: icon ?? [],
                       size: 26,
                       color: destructivePrimary ? StatusColors.red : primary,
                     ),
@@ -110,14 +112,17 @@ class CommonDialog extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: (destructivePrimary ? StatusColors.red : primary).withOpacity(0.1),
+                        color: (destructivePrimary ? StatusColors.red : primary)
+                            .withOpacity(0.1),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: (destructivePrimary ? StatusColors.red : primary).withOpacity(0.2),
+                          color:
+                              (destructivePrimary ? StatusColors.red : primary)
+                                  .withOpacity(0.2),
                         ),
                       ),
-                      child: HugeIcon(icon:
-                        icon ?? [],
+                      child: HugeIcon(
+                        icon: icon ?? [],
                         size: 20,
                         color: destructivePrimary ? StatusColors.red : primary,
                       ),
@@ -148,10 +153,7 @@ class CommonDialog extends StatelessWidget {
                 ),
               ],
             ],
-            if (body != null) ...[
-              const SizedBox(height: 12),
-              body!,
-            ],
+            if (body != null) ...[const SizedBox(height: 12), body!],
             if (showInput) ...[
               const SizedBox(height: 14),
               TextField(
@@ -232,9 +234,11 @@ class CommonDialog extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: onPrimary,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: destructivePrimary
-                            ? StatusColors.red
-                            : primaryBg,
+                        /// Matches the reference app's discard dialog: a
+                        /// destructive action only tints the icon badge red
+                        /// (above) — the primary button itself stays the
+                        /// ordinary brand colour rather than turning red too.
+                        backgroundColor: primaryBg,
                         foregroundColor: primaryFg,
                         elevation: 0,
                         shadowColor: Colors.transparent,
@@ -269,7 +273,7 @@ class CommonDialog extends StatelessWidget {
     String confirmText = 'Confirm',
     String cancelText = 'Cancel',
     bool destructive = false,
-        List<List<dynamic>>? icon,
+    List<List<dynamic>>? icon,
   }) {
     return showDialog<bool>(
       context: context,
@@ -321,7 +325,7 @@ class CommonDialog extends StatelessWidget {
     String placeholder = 'Enter value',
     String confirmText = 'Confirm',
     String cancelText = 'Cancel',
-        List<List<dynamic>>? icon,
+    List<List<dynamic>>? icon,
   }) {
     final controller = TextEditingController();
     return showDialog<String>(

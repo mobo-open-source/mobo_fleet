@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/services/session_service.dart';
 
 class ProfileProvider extends ChangeNotifier {
   bool _isLoading = true;
@@ -136,7 +137,8 @@ class ProfileProvider extends ChangeNotifier {
     });
 
     final present = <String>{
-      if (fieldsInfo is Map) for (final k in fieldsInfo.keys) k.toString(),
+      if (fieldsInfo is Map)
+        for (final k in fieldsInfo.keys) k.toString(),
     };
 
     /// A custom/Studio field wins over the standard one when a database has
@@ -255,12 +257,12 @@ class ProfileProvider extends ChangeNotifier {
   ];
 
   Map<String, bool> _hrFieldsSnapshot() => {
-        'hasJobTitleField': _hasJobTitleField,
-        'hasWorkPhoneField': _hasWorkPhoneField,
-        'hasEmployeeIdField': _hasEmployeeIdField,
-        'hasPrivateAddressFields': _hasPrivateAddressFields,
-        'jobTitleWritableViaUsers': _jobTitleWritableViaUsers,
-      };
+    'hasJobTitleField': _hasJobTitleField,
+    'hasWorkPhoneField': _hasWorkPhoneField,
+    'hasEmployeeIdField': _hasEmployeeIdField,
+    'hasPrivateAddressFields': _hasPrivateAddressFields,
+    'jobTitleWritableViaUsers': _jobTitleWritableViaUsers,
+  };
 
   void _applyHrFieldsSnapshot(Map<String, dynamic> map) {
     _hasJobTitleField = map['hasJobTitleField'] == true;
@@ -357,8 +359,9 @@ class ProfileProvider extends ChangeNotifier {
       _hasWorkPhoneField = info.containsKey('work_phone');
       _hasEmployeeIdField = info.containsKey('employee_id');
       _jobTitleWritableViaUsers = _hasJobTitleField && !isReadonly('job_title');
-      _hasPrivateAddressFields =
-          _privateAddressFieldNames.every(info.containsKey);
+      _hasPrivateAddressFields = _privateAddressFieldNames.every(
+        info.containsKey,
+      );
       _hrFieldsResolved = true;
       await _saveHrFieldsCache();
     } catch (_) {
@@ -433,6 +436,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update profile: $e';
         rethrow;
       }
+
       /// Queue on connectivity failure and update local cache for smooth UX
       final normalized = _normalizePartnerUpdates(updates);
       _mergeInto(_pendingPartnerUpdates, normalized);
@@ -717,6 +721,20 @@ class ProfileProvider extends ChangeNotifier {
           } catch (_) {}
         }
 
+        /// Keeps the "Switch Accounts" row for this same account in step
+        /// with whatever the server just returned -- a name or avatar
+        /// change made on the Profile screen otherwise only ever updated
+        /// this provider's own copy, leaving the switch list showing a
+        /// stale name/photo for the account you're currently on.
+        unawaited(
+          SessionService().updateCurrentAccountDisplay(
+            name: _val(data['name']),
+            imageBase64: (img is String && img.isNotEmpty && img != 'false')
+                ? img
+                : null,
+          ),
+        );
+
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_cacheKeyUser, jsonEncode(data));
       }
@@ -824,6 +842,11 @@ class ProfileProvider extends ChangeNotifier {
         _userData!['image_1920'] = base64Image;
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
+        unawaited(
+          SessionService().updateCurrentAccountDisplay(
+            imageBase64: base64Image,
+          ),
+        );
         notifyListeners();
         return;
       }
@@ -848,6 +871,9 @@ class ProfileProvider extends ChangeNotifier {
       } catch (_) {}
       _userData ??= {};
       _userData!['image_1920'] = base64Image;
+      unawaited(
+        SessionService().updateCurrentAccountDisplay(imageBase64: base64Image),
+      );
       notifyListeners();
 
       await fetchUserProfile(forceRefresh: true);
@@ -856,6 +882,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update profile photo: $e';
         rethrow;
       }
+
       /// Queue on connectivity failure too
       _pendingUserUpdates['image_1920'] = base64Image;
       await _savePendingUpdates();
@@ -866,6 +893,9 @@ class ProfileProvider extends ChangeNotifier {
       _userData!['image_1920'] = base64Image;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
+      unawaited(
+        SessionService().updateCurrentAccountDisplay(imageBase64: base64Image),
+      );
       notifyListeners();
     }
   }
@@ -981,6 +1011,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update address: $e';
         rethrow;
       }
+
       /// Queue on connectivity failure and update local cache
       _mergeInto(_pendingPartnerUpdates, addressData);
       if (_hasPrivateAddressFields) {
@@ -1057,6 +1088,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update profile: $e';
         rethrow;
       }
+
       /// Queue on connectivity failure and update local cache for smooth UX
       _mergeInto(_pendingUserUpdates, updates);
       await _savePendingUpdates();
@@ -1199,18 +1231,22 @@ class ProfileProvider extends ChangeNotifier {
     _states = [];
     _isLoadingCountries = false;
     _isLoadingStates = false;
+
     /// Queued offline edits belong to the account that made them. Left in
     /// place, the next connectivity change would replay them as res.users/
     /// res.partner writes against whichever account is active by then —
     /// i.e. edits made in one database landing on another database's user.
     _pendingUserUpdates.clear();
     _pendingPartnerUpdates.clear();
+
     /// Whether `res.partner.mobile` exists is a per-server fact (it's gone
     /// in Odoo 19), so it must be re-probed for the incoming account.
     resetMobileFieldDetection();
+
     /// Same reasoning for HR's job_title/work_phone — HR may be installed
     /// on one account's database and not another's.
     resetHrFieldDetection();
+
     /// The incoming account may be on a different Odoo version entirely.
     _serverMajorVersion = null;
     notifyListeners();
@@ -1333,6 +1369,14 @@ class ProfileProvider extends ChangeNotifier {
       });
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
+      if (updates.containsKey('name') || updates.containsKey('image_1920')) {
+        unawaited(
+          SessionService().updateCurrentAccountDisplay(
+            name: updates['name']?.toString(),
+            imageBase64: updates['image_1920']?.toString(),
+          ),
+        );
+      }
       notifyListeners();
     } catch (e) {}
   }

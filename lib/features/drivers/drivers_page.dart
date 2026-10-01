@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
@@ -7,10 +8,15 @@ import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_vi
 import 'package:mobo_projects/features/drivers/add_driver_page.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
+import 'drivers_filter_bottom_sheet.dart';
 import 'drivers_page_provider.dart';
-import 'package:mobo_projects/core/theme/app_theme.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_search_field.dart';
 import 'package:mobo_projects/shared/widgets/pagination/pagination_controls.dart';
+import 'package:mobo_projects/shared/widgets/group_by/app_group_expansion_tile.dart';
+import 'package:mobo_projects/shared/widgets/group_by/group_expansion_header.dart';
+import 'package:mobo_projects/shared/widgets/badges/active_filters_badge.dart';
+import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 
 class DriversPage extends StatefulWidget {
   final bool skipPermissionGate;
@@ -21,6 +27,12 @@ class DriversPage extends StatefulWidget {
 }
 
 class _DriversPageState extends State<DriversPage> {
+  /// Per-group collapse state for the grouped list view — keyed by group
+  /// label, defaulting to expanded (a group missing here reads as `true`
+  /// via `??` at each call site) so a newly-appeared group (a filter/group-by
+  /// change, a refresh) starts open rather than needing an explicit entry.
+  final Map<String, bool> _expandedGroups = {};
+
   Future<void> _onRefresh() async {
     final provider = context.read<DriversPageProvider>();
     await provider.fetchDrivers();
@@ -57,78 +69,91 @@ class _DriversPageState extends State<DriversPage> {
         return Scaffold(
           body: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                MoboSearchField(
-                  controller: provider.driverSearchFilterController,
-                  hintText: "Search drivers...",
-                  onChanged: provider.updateDriverSearch,
-                  onClear: () => provider.updateDriverSearch(""),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: () {
-                    if (provider.isInitialLoad) {
-                      return _driversShimmerList(isDarkTheme: isDarkTheme);
-                    }
+            child: ResponsiveUtils.constrainedContent(
+              context,
+              Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  MoboSearchField(
+                    controller: provider.driverSearchFilterController,
+                    hintText: "Search drivers...",
+                    onChanged: provider.updateDriverSearch,
+                    onFilterTap: () => _buildFilterBottomSheet(
+                      context: context,
+                      isDarkTheme: isDarkTheme,
+                    ),
+                    onClear: () => provider.updateDriverSearch(""),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: () {
+                      if (provider.isInitialLoad) {
+                        return _driversShimmerList(isDarkTheme: isDarkTheme);
+                      }
 
-                    if (provider.isLoading &&
-                        provider.modelDriverLists == null) {
-                      return _driversShimmerList(isDarkTheme: isDarkTheme);
-                    }
+                      if (provider.isLoading &&
+                          provider.modelDriverLists == null) {
+                        return _driversShimmerList(isDarkTheme: isDarkTheme);
+                      }
 
-                    if (provider.modelDriverLists == null ||
-                        provider.modelDriverLists!.records.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              height: 120,
-                              width: 120,
-                              child: Lottie.asset(
-                                'assets/lotties/empty ghost.json',
-                                repeat: true,
-                                animate: true,
+                      if (provider.modelDriverLists == null ||
+                          provider.modelDriverLists!.records.isEmpty) {
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                height: 120,
+                                width: 120,
+                                child: Lottie.asset(
+                                  'assets/lotties/empty ghost.json',
+                                  repeat: true,
+                                  animate: true,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 10),
+                              buildText(
+                                text: "No DriversPage Available",
+                                fontSize: 18,
+                                color: isDarkTheme
+                                    ? AllDesigns.white
+                                    : AllDesigns.blackColor,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0,
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      return RefreshIndicator(
+                        onRefresh: _onRefresh,
+                        child: Column(
+                          children: [
                             const SizedBox(height: 10),
-                            buildText(
-                              text: "No DriversPage Available",
-                              fontSize: 18,
-                              color: isDarkTheme
-                                  ? AllDesigns.white
-                                  : AllDesigns.blackColor,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
+                            paginationWidget(context, provider, isDarkTheme),
+                            const SizedBox(height: 10),
+                            Expanded(
+                              child: provider.groupBy != DriverGroupBy.none
+                                  ? _buildGroupedDriversList(
+                                      context,
+                                      provider,
+                                      isDarkTheme,
+                                    )
+                                  : _driverWidgetList(
+                                      provider: provider,
+                                      isDarkTheme: isDarkTheme,
+                                    ),
                             ),
                           ],
                         ),
                       );
-                    }
-
-                    return RefreshIndicator(
-                      onRefresh: _onRefresh,
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 10),
-                          paginationWidget(context, provider, isDarkTheme),
-                          const SizedBox(height: 10),
-                          Expanded(
-                            child: _driverWidgetList(
-                              provider: provider,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }(),
-                ),
-              ],
+                    }(),
+                  ),
+                ],
+              ),
             ),
           ),
           floatingActionButton: Consumer<FleetPermissionProvider>(
@@ -157,25 +182,171 @@ class _DriversPageState extends State<DriversPage> {
     );
   }
 
-  /// Widget Pagination
+  /// Widget Pagination — plus the active filter/group-by badges shown
+  /// alongside it, mirroring [VehiclesPage]'s filter+pagination row.
   Widget paginationWidget(
     BuildContext context,
     DriversPageProvider provider,
     bool isDarkTheme,
   ) {
     if (provider.totalCount == 0) return const SizedBox();
+
+    final bool hasFilters = provider.selectedFilters.isNotEmpty;
+    final bool hasGroupBy = provider.groupBy != DriverGroupBy.none;
+
     return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        if (hasFilters || hasGroupBy)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasFilters)
+                ActiveFiltersBadge(
+                  count: provider.activeFiltersCount,
+                  groupByPillVisible: hasGroupBy,
+                ),
+              if (hasFilters && hasGroupBy) const SizedBox(width: 8),
+              if (hasGroupBy)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedLayer,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 70),
+                        child: Text(
+                          provider.groupBy.label,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          )
+        else
+          buildText(
+            text: "No filters applied",
+            fontSize: 12,
+            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 0,
+          ),
+        const Spacer(),
         PaginationControls(
           isDark: isDarkTheme,
           paginationText:
               '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
-          canGoToPreviousPage: provider.canGoPrevious && !provider.isPageChanging,
+          canGoToPreviousPage:
+              provider.canGoPrevious && !provider.isPageChanging,
           onPreviousPage: provider.previousPage,
           canGoToNextPage: provider.canGoNext && !provider.isPageChanging,
           onNextPage: provider.nextPage,
         ),
+      ],
+    );
+  }
+
+  void _buildFilterBottomSheet({
+    required BuildContext context,
+    required bool isDarkTheme,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isDismissible: false,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DriversFilterBottomSheet(isDarkTheme: isDarkTheme),
+    );
+  }
+
+  /// Grouped rendering for [DriversPageProvider.groupedDrivers] — one
+  /// collapsible [AppGroupExpansionTile] per group, each holding the same
+  /// [_driverListCard] cards the flat list uses.
+  Widget _buildGroupedDriversList(
+    BuildContext context,
+    DriversPageProvider provider,
+    bool isDarkTheme,
+  ) {
+    final grouped = provider.groupedDrivers;
+    final sortedKeys = grouped.keys.toList();
+    final allExpanded = sortedKeys.every((key) => _expandedGroups[key] ?? true);
+    final anyExpanded = sortedKeys.any((key) => _expandedGroups[key] ?? true);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        GroupExpansionHeader(
+          groupCount: sortedKeys.length,
+          allExpanded: allExpanded,
+          anyExpanded: anyExpanded,
+          isDark: isDarkTheme,
+          onExpandAll: () {
+            setState(() {
+              for (final key in sortedKeys) {
+                _expandedGroups[key] = true;
+              }
+            });
+          },
+          onCollapseAll: () {
+            setState(() {
+              for (final key in sortedKeys) {
+                _expandedGroups[key] = false;
+              }
+            });
+          },
+        ),
+        ...sortedKeys.map((key) {
+          final driversInGroup = grouped[key]!;
+          final isExpanded = _expandedGroups[key] ?? true;
+          return AppGroupExpansionTile(
+            label: key,
+            count: driversInGroup.length,
+            itemLabel: 'driver',
+            isDark: isDarkTheme,
+            isExpanded: isExpanded,
+            icon: HugeIcons.strokeRoundedUserGroup,
+            onToggle: () {
+              setState(() => _expandedGroups[key] = !isExpanded);
+            },
+            children: driversInGroup.map((driver) {
+              final Uint8List? driverImage = provider.decodeBase64Image(
+                driver.avatar128,
+              );
+              final ImageProvider? imageProvider = provider.safeMemoryImage(
+                driverImage,
+              );
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _driverListCard(
+                  context: context,
+                  driver: driver,
+                  imageProvider: imageProvider,
+                  isDarkTheme: isDarkTheme,
+                ),
+              );
+            }).toList(),
+          );
+        }),
       ],
     );
   }
@@ -194,24 +365,29 @@ class _DriversPageState extends State<DriversPage> {
       itemCount: 8,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        return Shimmer.fromColors(
-          baseColor: isDarkTheme
-              ? AllDesigns.greyShade800Color
-              : Colors.grey.shade300,
-          highlightColor: isDarkTheme
-              ? AllDesigns.greyShade700Color
-              : Colors.grey.shade100,
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-            ),
+        /// Same card shell as the real `_driverListCard` (radius, border,
+        /// shadow, padding, avatar size) so loading and loaded states don't
+        /// visually jump — only the bone shapes inside shimmer, not the
+        /// card itself, which otherwise erases the contrast between the
+        /// card's own background and the placeholder shapes (both would
+        /// end up the same flat white, leaving one undifferentiated block
+        /// instead of a recognizable avatar + text-line skeleton).
+        return MoboCard(
+          margin: EdgeInsets.zero,
+          padding: const EdgeInsets.all(12),
+          child: Shimmer.fromColors(
+            baseColor: isDarkTheme
+                ? AllDesigns.greyShade700Color
+                : Colors.grey.shade300,
+            highlightColor: isDarkTheme
+                ? AllDesigns.greyShade600Color
+                : Colors.grey.shade100,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 50,
+                  height: 50,
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
@@ -223,8 +399,8 @@ class _DriversPageState extends State<DriversPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        height: 14,
-                        width: double.infinity,
+                        height: 15,
+                        width: MediaQuery.of(context).size.width * 0.4,
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(6),
@@ -232,17 +408,17 @@ class _DriversPageState extends State<DriversPage> {
                       ),
                       const SizedBox(height: 8),
                       Container(
-                        height: 12,
+                        height: 13,
+                        width: MediaQuery.of(context).size.width * 0.3,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        height: 13,
                         width: MediaQuery.of(context).size.width * 0.5,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        height: 12,
-                        width: MediaQuery.of(context).size.width * 0.35,
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(6),
@@ -310,8 +486,9 @@ class _DriversPageState extends State<DriversPage> {
     final metaColor = isDarkTheme ? Colors.grey[300]! : Colors.grey[600]!;
     final name = driver?.completeName ?? "";
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
+    return MoboCard(
+      margin: EdgeInsets.zero,
+      padding: const EdgeInsets.all(12),
       onTap: () {
         Navigator.pushNamed(
           context,
@@ -324,106 +501,91 @@ class _DriversPageState extends State<DriversPage> {
           },
         );
       },
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDarkTheme
-              ? AllDesigns.greyShade800Color
-              : AllDesigns.whiteColor,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(
-            color: AppTheme.cardBorder(isDarkTheme),
-            width: 0.5,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          ClipOval(
+            child: imageProvider != null
+                ? Image(
+                    image: imageProvider,
+                    width: 50,
+                    height: 50,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _driverInitials(name: name),
+                  )
+                : _driverInitials(name: name),
           ),
-          boxShadow: AppShadows.card,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            ClipOval(
-              child: imageProvider != null
-                  ? Image(
-                      image: imageProvider,
-                      width: 50,
-                      height: 50,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          _driverInitials(name: name),
-                    )
-                  : _driverInitials(name: name),
-            ),
 
-            const SizedBox(width: 12),
+          const SizedBox(width: 12),
 
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AllDesigns.appColor,
-                      letterSpacing: -0.1,
-                    ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AllDesigns.appColor,
+                    letterSpacing: -0.1,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    (driver?.phone?.isNotEmpty ?? false)
-                        ? driver.phone
-                        : 'No number available',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      fontStyle: (driver?.phone?.isNotEmpty ?? false)
-                          ? FontStyle.normal
-                          : FontStyle.italic,
-                      color: (driver?.phone?.isNotEmpty ?? false)
-                          ? metaColor
-                          : metaColor.withValues(alpha: 0.5),
-                    ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  (driver?.phone?.isNotEmpty ?? false)
+                      ? driver.phone
+                      : 'No number available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    fontStyle: (driver?.phone?.isNotEmpty ?? false)
+                        ? FontStyle.normal
+                        : FontStyle.italic,
+                    color: (driver?.phone?.isNotEmpty ?? false)
+                        ? metaColor
+                        : metaColor.withValues(alpha: 0.5),
                   ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  (driver?.email?.isNotEmpty ?? false)
+                      ? driver.email
+                      : 'No mail available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    fontStyle: (driver?.email?.isNotEmpty ?? false)
+                        ? FontStyle.normal
+                        : FontStyle.italic,
+                    color: (driver?.email?.isNotEmpty ?? false)
+                        ? metaColor
+                        : metaColor.withValues(alpha: 0.5),
+                  ),
+                ),
+                if (driver?.city?.isNotEmpty ?? false) ...[
                   const SizedBox(height: 4),
                   Text(
-                    (driver?.email?.isNotEmpty ?? false)
-                        ? driver.email
-                        : 'No mail available',
+                    driver.city,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      fontStyle: (driver?.email?.isNotEmpty ?? false)
-                          ? FontStyle.normal
-                          : FontStyle.italic,
-                      color: (driver?.email?.isNotEmpty ?? false)
-                          ? metaColor
-                          : metaColor.withValues(alpha: 0.5),
+                      color: metaColor,
                     ),
                   ),
-                  if (driver?.city?.isNotEmpty ?? false) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      driver.city,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: metaColor,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

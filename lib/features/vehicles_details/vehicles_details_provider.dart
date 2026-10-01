@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
+import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
 
 import 'package:mobo_projects/features/add_contracts/fetched_fleet_drivers.dart';
@@ -224,11 +225,13 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   void toggleBikeFrameTypeDropdown() async {
-    if (!showBikeFrameTypeDropdown && bikeFrameTypes.isEmpty) {
-      await loadBikeFrameTypes();
-    }
+    final opening = !showBikeFrameTypeDropdown;
     showBikeFrameTypeDropdown = !showBikeFrameTypeDropdown;
     notifyListeners();
+
+    if (opening && bikeFrameTypes.isEmpty) {
+      await loadBikeFrameTypes();
+    }
   }
 
   void filterBikeFrameTypes(String value) {
@@ -401,12 +404,13 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleVehicleList(BuildContext context) async {
-    if (!showVehicleList && _vehicleList == null) {
-      await fetchVehiclesList();
-    }
-
+    final opening = !showVehicleList;
     showVehicleList = !showVehicleList;
     notifyListeners();
+
+    if (opening && _vehicleList == null) {
+      await fetchVehiclesList();
+    }
   }
 
   void updateVehicleSearch(String value) {
@@ -496,14 +500,15 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleVehicleCategoryList() async {
-    if (!showVehicleCategoryList &&
+    final opening = !showVehicleCategoryList;
+    showVehicleCategoryList = !showVehicleCategoryList;
+    notifyListeners();
+
+    if (opening &&
         (modelVehicleCategory == null ||
             modelVehicleCategory!.records.isEmpty)) {
       await fetchVehicleCategories();
     }
-
-    showVehicleCategoryList = !showVehicleCategoryList;
-    notifyListeners();
   }
 
   void updateVehicleCategorySearch(String value) {
@@ -617,14 +622,15 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleTagsList() async {
-    if (!showTagsList &&
+    final opening = !showTagsList;
+    showTagsList = !showTagsList;
+    notifyListeners();
+
+    if (opening &&
         (modelFleetVehicleTags == null ||
             modelFleetVehicleTags!.records.isEmpty)) {
       await fetchVehiclesTags();
     }
-
-    showTagsList = !showTagsList;
-    notifyListeners();
   }
 
   void updateTagsSearch(String value) {
@@ -713,14 +719,15 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleDriverList() async {
-    if (!showDriverList &&
+    final opening = !showDriverList;
+    showDriverList = !showDriverList;
+    notifyListeners();
+
+    if (opening &&
         (modelSeparateDriverList == null ||
             modelSeparateDriverList!.records.isEmpty)) {
       await fetchDriversList();
     }
-
-    showDriverList = !showDriverList;
-    notifyListeners();
   }
 
   void updateDriverSearch(String value) {
@@ -771,14 +778,15 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleFutureDriverList() async {
-    if (!showFutureDriverList &&
+    final opening = !showFutureDriverList;
+    showFutureDriverList = !showFutureDriverList;
+    notifyListeners();
+
+    if (opening &&
         (modelSeparateDriverList == null ||
             modelSeparateDriverList!.records.isEmpty)) {
       await fetchDriversList();
     }
-
-    showFutureDriverList = !showFutureDriverList;
-    notifyListeners();
   }
 
   void updateFutureDriverSearch(String value) {
@@ -832,14 +840,15 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleFleetManagerList() async {
-    if (!showFleetManagerList &&
+    final opening = !showFleetManagerList;
+    showFleetManagerList = !showFleetManagerList;
+    notifyListeners();
+
+    if (opening &&
         (modelFetchFleetManager == null ||
             modelFetchFleetManager!.records.isEmpty)) {
       await fetchFleetManager();
     }
-
-    showFleetManagerList = !showFleetManagerList;
-    notifyListeners();
   }
 
   void updateFleetManagerSearch(String value) {
@@ -1188,6 +1197,35 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     engineEmissionStandardController.clear();
   }
 
+  /// Formats [date] the exact same way [chooseDate] always has
+  /// (`yyyy-MM-dd`, matching what Odoo's `create`/`write` payload expects for
+  /// `next_assignation_date`/`order_date`/`acquisition_date`/`write_off_date`),
+  /// so [MoboDateField]'s `onChanged` callbacks stay byte-for-byte compatible
+  /// with the old `chooseDate` flow. `null` clears the field.
+  String _formatControllerDate(DateTime? date) {
+    return date == null ? '' : DateFormat('yyyy-MM-dd').format(date);
+  }
+
+  void setAssignedDate(DateTime? date) {
+    assignedDateController.text = _formatControllerDate(date);
+    notifyListeners();
+  }
+
+  void setOrderDate(DateTime? date) {
+    orderDateController.text = _formatControllerDate(date);
+    notifyListeners();
+  }
+
+  void setRegistrationDate(DateTime? date) {
+    registrationDateController.text = _formatControllerDate(date);
+    notifyListeners();
+  }
+
+  void setCancellationDate(DateTime? date) {
+    cancellationDateController.text = _formatControllerDate(date);
+    notifyListeners();
+  }
+
   Future<void> chooseDate(
     BuildContext context,
     TextEditingController textController,
@@ -1198,32 +1236,11 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         ? today
         : initialDate;
 
-    final DateTime? pickedDate = await showDatePicker(
+    final DateTime? pickedDate = await MoboDatePicker.show(
       context: context,
       initialDate: safeInitialDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Theme.of(context).primaryColor,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black87,
-            ),
-            datePickerTheme: DatePickerThemeData(
-              dividerColor: Colors.transparent,
-              headerBackgroundColor: Theme.of(context).primaryColor,
-              headerForegroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
 
     if (pickedDate != null) {
@@ -1717,11 +1734,13 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   }
 
   Future<void> toggleTransmissionTypeDropDown() async {
-    if (!showTransmissionDropDown && transmissionTypes.isEmpty) {
-      await loadTransmissionTypes();
-    }
+    final opening = !showTransmissionDropDown;
     showTransmissionDropDown = !showTransmissionDropDown;
     notifyListeners();
+
+    if (opening && transmissionTypes.isEmpty) {
+      await loadTransmissionTypes();
+    }
   }
 
   void selectTransmissionType(TransmissionTypeSelectionItem item) {

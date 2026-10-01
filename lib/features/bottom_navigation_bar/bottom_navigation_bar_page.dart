@@ -134,6 +134,7 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage> {
         actions: _buildProfileActions(context),
       ),
       body: screensFor(nav)[currentIndex],
+
       /// §13 — fixed height 70 and elevation 8: the one navigation element the
       /// style guide allows a real shadow.
       bottomNavigationBar: SnakeNavigationBar.color(
@@ -173,6 +174,7 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage> {
               ? AllDesigns.greyShade400Color
               : AllDesigns.greyShade600Color,
         ),
+
         /// §13 — each icon sits in a 5px vertical pad, with the active icon
         /// recoloured to primary (light) / white (dark).
         items: [

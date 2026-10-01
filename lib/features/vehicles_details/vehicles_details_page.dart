@@ -21,7 +21,11 @@ import '../../models/model_fleet_vehicle_details.dart';
 import '../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../shared/widgets/attachments/attachments_section.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_bool_field.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_dropdown_option_tile.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_search_select_field.dart';
+import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 
 class VehiclesDetailsPage extends StatefulWidget {
   final int vehicleId;
@@ -98,307 +102,329 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     return Consumer<VehiclesDetailsProvider>(
       builder: (context, provider, child) {
-        return Scaffold(
-          appBar: AppBar(
-            leadingWidth: 50,
-            surfaceTintColor: Colors.transparent,
-            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-            elevation: 0,
-            automaticallyImplyLeading: false,
-            leading: SizedBox(
-              width: 36,
-              height: 36,
-              child: Center(
-                child: buildIcon(
-                  icon: HugeIcons.strokeRoundedArrowLeft01,
+        /// Tapping empty space doesn't unfocus a text field by default in
+        /// Flutter — without this, a `MoboSearchSelectField`/typeahead field
+        /// left focused (and its suggestions list open, e.g. the inline Tax
+        /// Info/Model Info edit fields) stays that way until something else
+        /// explicitly takes focus, since nothing about tapping a bare
+        /// background is inherently "a focus change."
+        return GestureDetector(
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: Scaffold(
+            appBar: AppBar(
+              leadingWidth: 50,
+              surfaceTintColor: Colors.transparent,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              elevation: 0,
+              automaticallyImplyLeading: false,
+              leading: SizedBox(
+                width: 36,
+                height: 36,
+                child: Center(
+                  child: buildIcon(
+                    icon: HugeIcons.strokeRoundedArrowLeft01,
+                    color: isDarkTheme
+                        ? AllDesigns.whiteColor
+                        : AllDesigns.blackColor,
+                    size: 25,
+                    onTap: () => Navigator.pop(context),
+                  ),
+                ),
+              ),
+
+              title: Text(
+                "Vehicles Details",
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
                   color: isDarkTheme
                       ? AllDesigns.whiteColor
                       : AllDesigns.blackColor,
-                  size: 25,
-                  onTap: () => Navigator.pop(context),
                 ),
               ),
-            ),
 
-            title: Text(
-              "Vehicles Details",
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-              ),
-            ),
-
-            actions: [
-              buildIcon(
-                key: Key('edit_icon_key'),
-                icon: HugeIcons.strokeRoundedPencilEdit01,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.greyShade600Color,
-                size: 25,
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          EditVehiclesDetailsPage(vehicleId: widget.vehicleId),
-                    ),
-                  );
-                },
-              ),
-              PopupMenuButton<String>(
-                key: const Key("popup_menu_key"),
-                color: isDarkTheme
-                    ? AllDesigns.greyShade600Color
-                    : AllDesigns.white,
-                icon: buildIcon(
-                  size: 25,
+              actions: [
+                buildIcon(
+                  key: Key('edit_icon_key'),
+                  icon: HugeIcons.strokeRoundedPencilEdit01,
                   color: isDarkTheme
                       ? AllDesigns.whiteColor
                       : AllDesigns.greyShade600Color,
-                  icon: HugeIcons.strokeRoundedMoreVertical,
-                ),
-                onSelected: (String value) {
-                  switch (value) {
-                    case 'driversHistory':
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DriversDetailsPage(
-                            showFromDrivers: true,
-                            vehicleId: widget.vehicleId,
-                          ),
-                        ),
-                      );
-                      break;
-                    case 'contracts':
-
-                      /// Switch the shell this page was opened from, then pop
-                      /// back onto it — pushing a second
-                      /// [BottomNavigationBarPage] stacked an entire extra
-                      /// shell, nav bar and all, on top of this detail page.
-                      _openActivityTab(context, ActivityTabs.contract);
-                      break;
-
-                    case 'services':
-
-                      /// Switch the shell this page was opened from, then pop
-                      /// back onto it — pushing a second
-                      /// [BottomNavigationBarPage] stacked an entire extra
-                      /// shell, nav bar and all, on top of this detail page.
-                      _openActivityTab(context, ActivityTabs.service);
-                      break;
-
-                    case 'odometer':
-
-                      /// Switch the shell this page was opened from, then pop
-                      /// back onto it — pushing a second
-                      /// [BottomNavigationBarPage] stacked an entire extra
-                      /// shell, nav bar and all, on top of this detail page.
-                      _openActivityTab(context, ActivityTabs.odometer);
-                      break;
-
-                    case 'changeStage':
-                      final provider = context.read<VehiclesDetailsProvider>();
-                      final currentVehicle =
-                          provider.modelFleetVehicleDetails?.records.first;
-                      _showChangeStageSheet(
-                        context: context,
-                        provider: provider,
-                        currentStateId: currentVehicle?.state.id,
-                        isDarkTheme: isDarkTheme,
-                      );
-                      break;
-                  }
-                },
-
-                itemBuilder: (BuildContext context) => [
-                  PopupMenuItem(
-                    value: 'driversHistory',
-                    child: _popupMenuItem(
-                      icon: HugeIcons.strokeRoundedClock04,
-                      text: 'Drivers History',
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'contracts',
-                    child: _popupMenuItem(
-                      icon: HugeIcons.strokeRoundedBook02,
-                      text: 'Contracts',
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'services',
-                    child: _popupMenuItem(
-                      icon: HugeIcons.strokeRoundedConfiguration01,
-                      text: 'Services',
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'odometer',
-                    child: _popupMenuItem(
-                      icon: HugeIcons.strokeRoundedDashboardSpeed02,
-                      text: 'Odometer',
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'changeStage',
-                    child: _popupMenuItem(
-                      icon: HugeIcons.strokeRoundedArrowDataTransferHorizontal,
-                      text: 'Change Stage',
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          body: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SingleChildScrollView(
-              child: Consumer<VehiclesDetailsProvider>(
-                builder: (context, provider, child) {
-                  if (provider.isVehicleDetailsLoading) {
-                    return _buildVehicleDetailsShimmer(context, isDarkTheme);
-                  }
-                  if (!provider.isVehicleDetailsLoading &&
-                      (provider.modelFleetVehicleDetails == null ||
-                          provider.modelFleetVehicleDetails!.records.isEmpty)) {
-                    return SizedBox(
-                      height: MediaQuery.of(context).size.height * 0.7,
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              height: 120,
-                              width: 120,
-                              child: Lottie.asset(
-                                'assets/lotties/empty ghost.json',
-                                repeat: true,
-                                animate: true,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              "No Vehicle Details found",
-                              style: TextStyle(
-                                fontSize: 18,
-                                color: isDarkTheme
-                                    ? Colors.white
-                                    : AllDesigns.blackColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
+                  size: 25,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => EditVehiclesDetailsPage(
+                          vehicleId: widget.vehicleId,
                         ),
                       ),
                     );
-                  }
-
-                  final vehicle =
-                      provider.modelFleetVehicleDetails!.records.first;
-                  final String vehicleType = provider.isCar
-                      ? 'car'
-                      : provider.isBike
-                      ? 'bike'
-                      : '';
-
-                  return Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: Column(
-                      children: [
-                        buildDetail1Container(
-                          driver: vehicle?.driver?.name ?? "",
-                          model: vehicle?.model?.name ?? "",
-                          licensePlate: vehicle?.licensePlate ?? "",
-                          vehicleType: vehicleType,
-                          context: context,
-                          chasisno: vehicle?.vinSn ?? "",
-                          tags: provider?.vehicleTags ?? [],
-                          provider: provider,
-                          isDarkTheme: isDarkTheme,
-                        ),
-                        const SizedBox(height: 10),
-                        buildDetail2Container(
-                          vehicleType: vehicleType,
-                          driverName: vehicle?.driver?.name ?? "",
-                          state: vehicle?.state?.name ?? "",
-                          mobilityCard: vehicle?.mobilityCard ?? "",
-                          provider: provider,
-                          assignedDate:
-                              vehicle?.nextAssignationDate.toString() ?? "",
-                          futureDriver: vehicle?.futureDriver?.name ?? "",
-                          cancellationDate:
-                              vehicle?.writeOffDate.toString() ?? "",
-                          fleetManager: vehicle?.manager?.name ?? "",
-                          lastOdometer: vehicle?.odometer.toString() ?? "",
-                          odometerUnit: vehicle?.odometerUnit ?? "",
-                          location: vehicle?.location ?? "",
-                          orderDate: vehicle?.orderDate.toString() ?? "",
-                          chassisNo: vehicle?.vinSn.toString() ?? "",
-                          registrationDate:
-                              vehicle?.acquisitionDate.toString() ?? "",
-                          category: vehicle?.category?.name.toString() ?? "",
-                          isDarkTheme: isDarkTheme,
-                        ),
-                        const SizedBox(height: 10),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.vertical,
-                          reverse: true,
-                          child: Row(
-                            children: [
-                              buildWidgetVehicleDetailsLog(
-                                context: context,
-                                headText: "Tax Info",
-                                index: 0,
-                                isDarkTheme: isDarkTheme,
-                              ),
-                              buildWidgetVehicleDetailsLog(
-                                key: const Key(
-                                  "test_case_switch_vehicleDetails_model_key",
-                                ),
-                                context: context,
-                                headText: "Model",
-                                index: 1,
-                                isDarkTheme: isDarkTheme,
-                              ),
-                              buildWidgetVehicleDetailsLog(
-                                key: const Key(
-                                  "test_case_switch_vehicleDetails__notes_key",
-                                ),
-                                context: context,
-                                headText: "Note",
-                                index: 2,
-                                isDarkTheme: isDarkTheme,
-                              ),
-                            ],
+                  },
+                ),
+                PopupMenuButton<String>(
+                  key: const Key("popup_menu_key"),
+                  color: isDarkTheme
+                      ? AllDesigns.greyShade600Color
+                      : AllDesigns.white,
+                  icon: buildIcon(
+                    size: 25,
+                    color: isDarkTheme
+                        ? AllDesigns.whiteColor
+                        : AllDesigns.greyShade600Color,
+                    icon: HugeIcons.strokeRoundedMoreVertical,
+                  ),
+                  onSelected: (String value) {
+                    switch (value) {
+                      case 'driversHistory':
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DriversDetailsPage(
+                              showFromDrivers: true,
+                              vehicleId: widget.vehicleId,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        buildBottomDetailsContainer(
+                        );
+                        break;
+                      case 'contracts':
+
+                        /// Switch the shell this page was opened from, then pop
+                        /// back onto it — pushing a second
+                        /// [BottomNavigationBarPage] stacked an entire extra
+                        /// shell, nav bar and all, on top of this detail page.
+                        _openActivityTab(context, ActivityTabs.contract);
+                        break;
+
+                      case 'services':
+
+                        /// Switch the shell this page was opened from, then pop
+                        /// back onto it — pushing a second
+                        /// [BottomNavigationBarPage] stacked an entire extra
+                        /// shell, nav bar and all, on top of this detail page.
+                        _openActivityTab(context, ActivityTabs.service);
+                        break;
+
+                      case 'odometer':
+
+                        /// Switch the shell this page was opened from, then pop
+                        /// back onto it — pushing a second
+                        /// [BottomNavigationBarPage] stacked an entire extra
+                        /// shell, nav bar and all, on top of this detail page.
+                        _openActivityTab(context, ActivityTabs.odometer);
+                        break;
+
+                      case 'changeStage':
+                        final provider = context
+                            .read<VehiclesDetailsProvider>();
+                        final currentVehicle =
+                            provider.modelFleetVehicleDetails?.records.first;
+                        _showChangeStageSheet(
                           context: context,
                           provider: provider,
+                          currentStateId: currentVehicle?.state.id,
                           isDarkTheme: isDarkTheme,
-                        ),
-                        const SizedBox(height: 10),
-                        AttachmentsSection(
-                          resModel: 'fleet.vehicle',
-                          resId: widget.vehicleId,
-                          isDarkTheme: isDarkTheme,
-                        ),
-                      ],
+                        );
+                        break;
+                    }
+                  },
+
+                  itemBuilder: (BuildContext context) => [
+                    PopupMenuItem(
+                      value: 'driversHistory',
+                      child: _popupMenuItem(
+                        icon: HugeIcons.strokeRoundedClock04,
+                        text: 'Drivers History',
+                        isDarkTheme: isDarkTheme,
+                      ),
                     ),
-                  );
-                },
+                    PopupMenuItem(
+                      value: 'contracts',
+                      child: _popupMenuItem(
+                        icon: HugeIcons.strokeRoundedBook02,
+                        text: 'Contracts',
+                        isDarkTheme: isDarkTheme,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'services',
+                      child: _popupMenuItem(
+                        icon: HugeIcons.strokeRoundedConfiguration01,
+                        text: 'Services',
+                        isDarkTheme: isDarkTheme,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'odometer',
+                      child: _popupMenuItem(
+                        icon: HugeIcons.strokeRoundedDashboardSpeed02,
+                        text: 'Odometer',
+                        isDarkTheme: isDarkTheme,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'changeStage',
+                      child: _popupMenuItem(
+                        icon:
+                            HugeIcons.strokeRoundedArrowDataTransferHorizontal,
+                        text: 'Change Stage',
+                        isDarkTheme: isDarkTheme,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            body: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SingleChildScrollView(
+                child: ResponsiveUtils.constrainedContent(
+                  context,
+                  Consumer<VehiclesDetailsProvider>(
+                    builder: (context, provider, child) {
+                      if (provider.isVehicleDetailsLoading) {
+                        return _buildVehicleDetailsShimmer(
+                          context,
+                          isDarkTheme,
+                        );
+                      }
+                      if (!provider.isVehicleDetailsLoading &&
+                          (provider.modelFleetVehicleDetails == null ||
+                              provider
+                                  .modelFleetVehicleDetails!
+                                  .records
+                                  .isEmpty)) {
+                        return SizedBox(
+                          height: MediaQuery.of(context).size.height * 0.7,
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  height: 120,
+                                  width: 120,
+                                  child: Lottie.asset(
+                                    'assets/lotties/empty ghost.json',
+                                    repeat: true,
+                                    animate: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  "No Vehicle Details found",
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    color: isDarkTheme
+                                        ? Colors.white
+                                        : AllDesigns.blackColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      final vehicle =
+                          provider.modelFleetVehicleDetails!.records.first;
+                      final String vehicleType = provider.isCar
+                          ? 'car'
+                          : provider.isBike
+                          ? 'bike'
+                          : '';
+
+                      return Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Column(
+                          children: [
+                            buildDetail1Container(
+                              driver: vehicle?.driver?.name ?? "",
+                              model: vehicle?.model?.name ?? "",
+                              licensePlate: vehicle?.licensePlate ?? "",
+                              vehicleType: vehicleType,
+                              context: context,
+                              chasisno: vehicle?.vinSn ?? "",
+                              tags: provider?.vehicleTags ?? [],
+                              provider: provider,
+                              isDarkTheme: isDarkTheme,
+                            ),
+                            const SizedBox(height: 10),
+                            buildDetail2Container(
+                              vehicleType: vehicleType,
+                              driverName: vehicle?.driver?.name ?? "",
+                              state: vehicle?.state?.name ?? "",
+                              mobilityCard: vehicle?.mobilityCard ?? "",
+                              provider: provider,
+                              assignedDate:
+                                  vehicle?.nextAssignationDate.toString() ?? "",
+                              futureDriver: vehicle?.futureDriver?.name ?? "",
+                              cancellationDate:
+                                  vehicle?.writeOffDate.toString() ?? "",
+                              fleetManager: vehicle?.manager?.name ?? "",
+                              lastOdometer: vehicle?.odometer.toString() ?? "",
+                              odometerUnit: vehicle?.odometerUnit ?? "",
+                              location: vehicle?.location ?? "",
+                              orderDate: vehicle?.orderDate.toString() ?? "",
+                              chassisNo: vehicle?.vinSn.toString() ?? "",
+                              registrationDate:
+                                  vehicle?.acquisitionDate.toString() ?? "",
+                              category:
+                                  vehicle?.category?.name.toString() ?? "",
+                              isDarkTheme: isDarkTheme,
+                            ),
+                            const SizedBox(height: 10),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.vertical,
+                              reverse: true,
+                              child: Row(
+                                children: [
+                                  buildWidgetVehicleDetailsLog(
+                                    context: context,
+                                    headText: "Tax Info",
+                                    index: 0,
+                                    isDarkTheme: isDarkTheme,
+                                  ),
+                                  buildWidgetVehicleDetailsLog(
+                                    key: const Key(
+                                      "test_case_switch_vehicleDetails_model_key",
+                                    ),
+                                    context: context,
+                                    headText: "Model",
+                                    index: 1,
+                                    isDarkTheme: isDarkTheme,
+                                  ),
+                                  buildWidgetVehicleDetailsLog(
+                                    key: const Key(
+                                      "test_case_switch_vehicleDetails__notes_key",
+                                    ),
+                                    context: context,
+                                    headText: "Note",
+                                    index: 2,
+                                    isDarkTheme: isDarkTheme,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            buildBottomDetailsContainer(
+                              context: context,
+                              provider: provider,
+                              isDarkTheme: isDarkTheme,
+                            ),
+                            const SizedBox(height: 10),
+                            AttachmentsSection(
+                              resModel: 'fleet.vehicle',
+                              resId: widget.vehicleId,
+                              isDarkTheme: isDarkTheme,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
           ),
@@ -614,14 +640,9 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     required bool isDarkTheme,
   }) {
     final size = MediaQuery.of(context).size;
-    return Container(
+    return MoboCard(
+      margin: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        color: AppTheme.surface(isDarkTheme),
-        border: Border.all(color: AppTheme.cardBorder(isDarkTheme), width: 0.5),
-        boxShadow: AppShadows.card,
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisAlignment: MainAxisAlignment.start,
@@ -749,14 +770,9 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     final formattedRegistrationDate = provider.formatTextDate(registrationDate);
     final formattedCancellationDate = provider.formatTextDate(cancellationDate);
 
-    return Container(
+    return MoboCard(
+      margin: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        color: AppTheme.surface(isDarkTheme),
-        border: Border.all(color: AppTheme.cardBorder(isDarkTheme), width: 0.5),
-        boxShadow: AppShadows.card,
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1016,114 +1032,112 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     required bool isDarkTheme,
   }) {
     final size = MediaQuery.of(context).size;
-    return Container(
+    return SizedBox(
       width: size.width,
       height: size.height * 0.5,
-      padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        color: AppTheme.surface(isDarkTheme),
-        border: Border.all(color: AppTheme.cardBorder(isDarkTheme), width: 0.5),
-        boxShadow: AppShadows.card,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: _buildSelectedContent(
-                provider.selectedVehicleDetailsIndex,
-                isDarkTheme,
-                provider,
+      child: MoboCard(
+        margin: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: _buildSelectedContent(
+                  provider.selectedVehicleDetailsIndex,
+                  isDarkTheme,
+                  provider,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          if (provider.isTaxInfoEdit ||
-              provider.isModelInfoEdit ||
-              provider.isNotesInfoEdit) ...[
             const SizedBox(height: 10),
-            GestureDetector(
-              onTap: provider.isVehiclesDetailsUpdating
-                  ? null
-                  : () async {
-                      final vehiclesProvider = context.read<VehiclesProvider>();
-                      final dashboardProvider = context
-                          .read<DashboardProvider>();
+            if (provider.isTaxInfoEdit ||
+                provider.isModelInfoEdit ||
+                provider.isNotesInfoEdit) ...[
+              const SizedBox(height: 10),
+              GestureDetector(
+                onTap: provider.isVehiclesDetailsUpdating
+                    ? null
+                    : () async {
+                        final vehiclesProvider = context
+                            .read<VehiclesProvider>();
+                        final dashboardProvider = context
+                            .read<DashboardProvider>();
 
-                      final bool success = await provider
-                          .updateVehicleDetails();
-                      if (!mounted) return;
-                      if (success) {
-                        await vehiclesProvider.fetchVehicles(domain: []);
+                        final bool success = await provider
+                            .updateVehicleDetails();
+                        if (!mounted) return;
+                        if (success) {
+                          await vehiclesProvider.fetchVehicles(domain: []);
 
-                        Navigator.of(context).pop(true);
+                          Navigator.of(context).pop(true);
 
-                        CustomSnackbar.showSuccess(
-                          context,
-                          "Vehicle updated successfully",
-                        );
-                        await dashboardProvider.refreshDashboard(context);
-                      } else {
-                        CustomSnackbar.showError(
-                          context,
-                          "Vehicle update failed",
-                        );
-                      }
-                      provider.editClearFunction();
-                      provider.closeAllDropdowns();
-                    },
-              child: Container(
-                height: 48,
-                decoration: BoxDecoration(
-                  color: provider.isVehiclesDetailsUpdating
-                      ? AllDesigns.greyShade300Color
-                      : AllDesigns.appColor,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (provider.isVehiclesDetailsUpdating) ...[
-                      LoadingAnimationWidget.staggeredDotsWave(
-                        color: AllDesigns.whiteColor,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 10),
-                      buildText(
-                        "Updating...",
-                        fontSize: 16,
-                        color: AllDesigns.whiteColor,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
-                      ),
-                    ] else ...[
-                      buildIcon(
-                        icon: HugeIcons.strokeRoundedFileAdd,
-                        color: provider.isVehiclesDetailsUpdating
-                            ? AllDesigns.black54
-                            : AllDesigns.whiteColor,
-                        size: 25,
-                      ),
-                      const SizedBox(width: 8),
-                      buildText(
-                        "Update",
-                        fontSize: 20,
-                        color: provider.isVehiclesDetailsUpdating
-                            ? AllDesigns.greyShade700Color
-                            : AllDesigns.whiteColor,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
-                      ),
+                          CustomSnackbar.showSuccess(
+                            context,
+                            "Vehicle updated successfully",
+                          );
+                          await dashboardProvider.refreshDashboard(context);
+                        } else {
+                          CustomSnackbar.showError(
+                            context,
+                            "Vehicle update failed",
+                          );
+                        }
+                        provider.editClearFunction();
+                        provider.closeAllDropdowns();
+                      },
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: provider.isVehiclesDetailsUpdating
+                        ? AllDesigns.greyShade300Color
+                        : AllDesigns.appColor,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (provider.isVehiclesDetailsUpdating) ...[
+                        LoadingAnimationWidget.staggeredDotsWave(
+                          color: AllDesigns.whiteColor,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        buildText(
+                          "Updating...",
+                          fontSize: 16,
+                          color: AllDesigns.whiteColor,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                      ] else ...[
+                        buildIcon(
+                          icon: HugeIcons.strokeRoundedFileAdd,
+                          color: provider.isVehiclesDetailsUpdating
+                              ? AllDesigns.black54
+                              : AllDesigns.whiteColor,
+                          size: 25,
+                        ),
+                        const SizedBox(width: 8),
+                        buildText(
+                          "Update",
+                          fontSize: 20,
+                          color: provider.isVehiclesDetailsUpdating
+                              ? AllDesigns.greyShade700Color
+                              : AllDesigns.whiteColor,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
+              const SizedBox(height: 10),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1323,15 +1337,16 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             isDarkTheme: isDarkTheme,
           ),
           const SizedBox(height: 10),
-          commonDropDownWidgetCard<int>(
-            headText: "",
+          MoboSearchSelectField<int>(
             subText: "Model Year",
             leadingIcon: HugeIcons.strokeRoundedCalendar01,
             controller: provider.modelYearController,
             hintText: "Select Year",
             dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-            showDropdown: provider.showYearDropdown,
-            isModelEdit: provider.isModelInfoEdit,
+            showDropdown:
+                provider.showYearDropdown &&
+                provider.isModelInfoEdit &&
+                provider.modelYearController.text.trim().isEmpty,
             isLoading: false,
             items: provider.filteredYears,
             titleBuilder: (year) => year.toString(),
@@ -1378,21 +1393,10 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
-            Row(
-              children: [
-                buildTextData(
-                  "Trailer Hitch",
-                  fontWeight: FontWeight.w300,
-                  isDarkTheme: isDarkTheme,
-                ),
-                const SizedBox(height: 20),
-                Checkbox(
-                  value: provider.isChecked,
-                  onChanged: (bool? value) {
-                    provider.trailerHitchedToggle(value);
-                  },
-                ),
-              ],
+            MoboBoolField(
+              label: "Trailer Hitch",
+              value: provider.isChecked,
+              onChanged: (v) => provider.trailerHitchedToggle(v),
             ),
             const SizedBox(height: 15),
             buildTextData(
@@ -1401,14 +1405,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               isDarkTheme: isDarkTheme,
             ),
             const SizedBox(height: 10),
-            commonDropDownWidgetCard<FuelTypeSelectionItem>(
-              headText: "",
+            MoboSearchSelectField<FuelTypeSelectionItem>(
               subText: "Fuel Type",
               controller: provider.engineFuelTypeController,
               hintText: "",
               dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown: provider.showFuelTypeDropdown,
-              isModelEdit: provider.isModelInfoEdit,
+              showDropdown:
+                  provider.showFuelTypeDropdown &&
+                  provider.isModelInfoEdit &&
+                  provider.engineFuelTypeController.text.trim().isEmpty,
               isLoading: provider.isFuelTypeLoading,
               items: provider.filteredFuelTypes,
               titleBuilder: (item) => item.label,
@@ -1418,14 +1423,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               isDarkTheme: isDarkTheme,
             ),
             const SizedBox(height: 5),
-            commonDropDownWidgetCard<TransmissionTypeSelectionItem>(
-              headText: "",
+            MoboSearchSelectField<TransmissionTypeSelectionItem>(
               subText: "Transmission Type",
               controller: provider.engineTransmissionController,
               hintText: "",
               dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown: provider.showTransmissionDropDown,
-              isModelEdit: provider.isModelInfoEdit,
+              showDropdown:
+                  provider.showTransmissionDropDown &&
+                  provider.isModelInfoEdit &&
+                  provider.engineTransmissionController.text.trim().isEmpty,
               isLoading: provider.isTransmissionTypeLoading,
               items: provider.filteredTransmissionTypes,
               titleBuilder: (item) => item.label,
@@ -1489,14 +1495,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
           ],
           const SizedBox(height: 15),
           if (provider.isBike) ...[
-            commonDropDownWidgetCard<BikeFrameTypeItem>(
-              headText: "",
+            MoboSearchSelectField<BikeFrameTypeItem>(
               subText: "Bike Frame Type",
               controller: provider.bikeFrameTypeController,
               hintText: "Select Frame Type",
               dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown: provider.showBikeFrameTypeDropdown,
-              isModelEdit: provider.isModelInfoEdit,
+              showDropdown:
+                  provider.showBikeFrameTypeDropdown &&
+                  provider.isModelInfoEdit &&
+                  provider.bikeFrameTypeController.text.trim().isEmpty,
               isLoading: provider.isBikeFrameTypeLoading,
               items: provider.filteredBikeFrameTypes,
               titleBuilder: (item) => item.label,
@@ -1521,22 +1528,12 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
 
             const SizedBox(height: 15),
 
-            Row(
-              children: [
-                buildTextData(
-                  "Electric Assistance",
-                  fontWeight: FontWeight.w300,
-                  isDarkTheme: isDarkTheme,
-                ),
-                const Spacer(),
-                Checkbox(
-                  value: provider.hasElectricAssistance,
-                  onChanged: provider.isModelInfoEdit
-                      ? provider.toggleElectricAssistance
-                      : null,
-                  activeColor: AllDesigns.appColor,
-                ),
-              ],
+            MoboBoolField(
+              label: "Electric Assistance",
+              value: provider.hasElectricAssistance,
+              onChanged: provider.isModelInfoEdit
+                  ? (v) => provider.toggleElectricAssistance(v)
+                  : null,
             ),
           ],
         ],
@@ -1613,152 +1610,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                   ),
         ],
       ),
-    );
-  }
-
-  Widget commonDropDownWidgetCard<T>({
-    required String headText,
-    required String subText,
-    List<List<dynamic>>? leadingIcon,
-    required TextEditingController controller,
-    required VoidCallback onFieldTap,
-    required ValueChanged<String> onSearch,
-    required String hintText,
-    required List<List<dynamic>> dropdownIcon,
-    required bool showDropdown,
-    required bool isLoading,
-    required bool isModelEdit,
-    required List<T> items,
-    required String Function(T item) titleBuilder,
-    String Function(T item)? subtitleBuilder,
-    required void Function(T item) onItemTap,
-    String emptyText = "No data found",
-    required bool isDarkTheme,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            buildText(
-              subText,
-
-              /// Same 14/w500 as this screen's other field labels.
-              fontSize: 14,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade700Color,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0,
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: controller,
-              onTap: onFieldTap,
-              onChanged: onSearch,
-              style: AppTheme.fieldValueStyle(isDarkTheme),
-              decoration: InputDecoration(
-                prefixIcon: leadingIcon == null
-                    ? null
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: buildIcon(
-                          icon: leadingIcon,
-                          color: isDarkTheme
-                              ? AllDesigns.whiteColor
-                              : AllDesigns.greyShade700Color,
-                          size: 22,
-                        ),
-                      ),
-
-                prefixIconConstraints: const BoxConstraints(
-                  minWidth: 44,
-                  minHeight: 44,
-                ),
-
-                suffixIcon: GestureDetector(
-                  onTap: onFieldTap,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: buildIcon(
-                      icon: dropdownIcon,
-                      color: AllDesigns.greyShade700Color,
-                      size: 22,
-                    ),
-                  ),
-                ),
-                suffixIconConstraints: const BoxConstraints(
-                  minWidth: 44,
-                  minHeight: 44,
-                ),
-
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 14,
-                  horizontal: 12,
-                ),
-                hintText: hintText,
-                hintStyle: AppTheme.fieldHintStyle(isDarkTheme),
-                filled: true,
-                fillColor: AppTheme.inputFill(isDarkTheme),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  borderSide: const BorderSide(
-                    color: AppTheme.primaryColor,
-                    width: 2,
-                  ),
-                ),
-              ),
-            ),
-
-            if (showDropdown && isModelEdit && controller.text.trim().isEmpty)
-              Container(
-                height: 200,
-                decoration: BoxDecoration(
-                  color: AppTheme.surface(isDarkTheme),
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(AppRadius.md),
-                    bottomRight: Radius.circular(AppRadius.md),
-                  ),
-                  border: Border.all(color: AppTheme.cardBorder(isDarkTheme)),
-                ),
-                child: isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : items.isEmpty
-                    ? Center(
-                        child: Text(
-                          emptyText,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: items.length,
-                        separatorBuilder: (_, __) => Divider(
-                          height: 1,
-                          color: AllDesigns.greyShade300Color,
-                        ),
-                        itemBuilder: (context, index) {
-                          final item = items[index];
-
-                          /// §7 option row. Also avoids a bare ListTile in
-                          /// this decorated container, whose background would
-                          /// hide the tile's ink.
-                          return MoboDropdownOptionTile(
-                            onTap: () => onItemTap(item),
-                            title: titleBuilder(item),
-                            subtitle: subtitleBuilder?.call(item),
-                          );
-                        },
-                      ),
-              ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -1923,98 +1774,100 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     final cardColor = isDarkTheme ? AllDesigns.greyShade800Color : Colors.white;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(12),
-      child: Shimmer.fromColors(
-        baseColor: baseColor,
-        highlightColor: highlightColor,
-        child: Column(
-          children: [
-            _shimmerCard(
-              height: 260,
-              cardColor: cardColor,
-              child: Column(
-                children: [
-                  _shimmerLine(width: 120, height: 18),
-                  const SizedBox(height: 8),
-                  _shimmerLine(width: 160, height: 16),
-                  const SizedBox(height: 16),
-                  _shimmerBox(width: 150, height: 100),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      _shimmerLine(width: 50),
-                      const SizedBox(width: 10),
-                      Expanded(child: _shimmerLine()),
-                    ],
-                  ),
-                ],
-              ),
+      child: Column(
+        children: [
+          _shimmerCard(
+            height: 260,
+            cardColor: cardColor,
+            baseColor: baseColor,
+            highlightColor: highlightColor,
+            child: Column(
+              children: [
+                _shimmerLine(width: 120, height: 18),
+                const SizedBox(height: 8),
+                _shimmerLine(width: 160, height: 16),
+                const SizedBox(height: 16),
+                _shimmerBox(width: 150, height: 100),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    _shimmerLine(width: 50),
+                    const SizedBox(width: 10),
+                    Expanded(child: _shimmerLine()),
+                  ],
+                ),
+              ],
             ),
+          ),
 
-            const SizedBox(height: 20),
-            _shimmerCard(
-              cardColor: cardColor,
-              height: 320,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _shimmerLine(width: 180, height: 20),
-                  const SizedBox(height: 16),
-                  _shimmerInfoRow(),
-                  _shimmerInfoRow(),
-                  _shimmerInfoRow(),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(child: _shimmerLine()),
-                      const SizedBox(width: 16),
-                      Expanded(child: _shimmerLine()),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: _shimmerLine()),
-                      const SizedBox(width: 16),
-                      Expanded(child: _shimmerLine()),
-                    ],
-                  ),
-                ],
-              ),
+          const SizedBox(height: 20),
+          _shimmerCard(
+            cardColor: cardColor,
+            baseColor: baseColor,
+            highlightColor: highlightColor,
+            height: 320,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _shimmerLine(width: 180, height: 20),
+                const SizedBox(height: 16),
+                _shimmerInfoRow(),
+                _shimmerInfoRow(),
+                _shimmerInfoRow(),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: _shimmerLine()),
+                    const SizedBox(width: 16),
+                    Expanded(child: _shimmerLine()),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _shimmerLine()),
+                    const SizedBox(width: 16),
+                    Expanded(child: _shimmerLine()),
+                  ],
+                ),
+              ],
             ),
+          ),
 
-            const SizedBox(height: 20),
-            _shimmerCard(
-              height: size.height * 0.5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _shimmerPill(),
-                      const SizedBox(width: 10),
-                      _shimmerPill(),
-                      const SizedBox(width: 10),
-                      _shimmerPill(),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Expanded(
-                    child: Column(
-                      children: List.generate(
-                        6,
-                        (_) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _shimmerLine(height: 16),
-                        ),
+          const SizedBox(height: 20),
+          _shimmerCard(
+            height: size.height * 0.5,
+            baseColor: baseColor,
+            highlightColor: highlightColor,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _shimmerPill(),
+                    const SizedBox(width: 10),
+                    _shimmerPill(),
+                    const SizedBox(width: 10),
+                    _shimmerPill(),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Expanded(
+                  child: Column(
+                    children: List.generate(
+                      6,
+                      (_) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _shimmerLine(height: 16),
                       ),
                     ),
                   ),
-                ],
-              ),
-              cardColor: cardColor,
+                ),
+              ],
             ),
-          ],
-        ),
+            cardColor: cardColor,
+          ),
+        ],
       ),
     );
   }
@@ -2023,6 +1876,8 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     required double height,
     required Widget child,
     required Color cardColor,
+    required Color baseColor,
+    required Color highlightColor,
   }) {
     return Container(
       height: height,
@@ -2031,7 +1886,18 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
         color: cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: child,
+
+      /// Shimmer wraps only this card's own bone shapes, not the card
+      /// container itself — the card keeps its real (dark-mode-aware)
+      /// background so it reads as "a card full of grey placeholder
+      /// shapes" instead of one flat block, which is what happens in light
+      /// mode when the card's own white background and the bone shapes'
+      /// white fill share the same color inside a single shimmer mask.
+      child: Shimmer.fromColors(
+        baseColor: baseColor,
+        highlightColor: highlightColor,
+        child: child,
+      ),
     );
   }
 

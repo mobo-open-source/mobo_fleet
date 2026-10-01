@@ -143,8 +143,6 @@ class ResetPasswordService {
       }
 
       if (workingEndpoint == null) {
-
-
         /// Try direct API call to Odoo's JSON-RPC endpoint for password reset
         return await _tryDirectApiReset(
           cleanUrl,
@@ -163,16 +161,12 @@ class ResetPasswordService {
         };
       }
 
-
       /// Extract all form data from the HTML response
       final Map<String, String> formData = _extractAllFormData(
         responseBody!,
         login,
         database,
       );
-
-
-
 
       /// Step 3: Try multiple approaches to handle different Odoo configurations
 
@@ -207,11 +201,8 @@ class ResetPasswordService {
           )
           .timeout(const Duration(seconds: 30));
 
-
       /// If 400 error, try different approaches
       if (response.statusCode == 400) {
-
-
         /// Approach 2: Try without any tokens
         final simpleFormData = {
           'login': login,
@@ -243,8 +234,6 @@ class ResetPasswordService {
               )
               .timeout(const Duration(seconds: 30));
 
-
-
           /// If still 400, try a minimal approach with just login and db
           if (response.statusCode == 400) {
             final minimalData = {'login': login};
@@ -256,8 +245,6 @@ class ResetPasswordService {
                   body: Uri(queryParameters: minimalData).query,
                 )
                 .timeout(const Duration(seconds: 30));
-
-
           }
         }
       }
@@ -280,13 +267,10 @@ class ResetPasswordService {
                   headers: {
                     'User-Agent': headers['User-Agent']!,
                     'Accept': headers['Accept']!,
-                    if (cookies != null)
-                      'Cookie': _cookieHeader(cookies),
+                    if (cookies != null) 'Cookie': _cookieHeader(cookies),
                   },
                 )
                 .timeout(const Duration(seconds: 30));
-
-
 
             /// Check the final page for success/error indicators
             final responseBody = redirectResponse.body.toLowerCase();
@@ -302,8 +286,7 @@ class ResetPasswordService {
                 'message': 'User not found or invalid email address.',
               };
             }
-          } catch (e) {
-          }
+          } catch (e) {}
         }
 
         /// Assume success for redirects (common pattern in Odoo)
@@ -319,14 +302,12 @@ class ResetPasswordService {
         final responseBody = response.body.toLowerCase();
 
         if (_containsSuccessIndicators(responseBody)) {
-
           return {
             'success': true,
             'message':
                 'Password reset email sent successfully. Please check your email for reset instructions.',
           };
         } else if (_containsErrorIndicators(responseBody)) {
-
           return {
             'success': false,
             'message': 'User not found or invalid email address.',
@@ -336,7 +317,6 @@ class ResetPasswordService {
           if (responseBody.contains('<form') &&
               responseBody.contains('reset') &&
               responseBody.contains('password')) {
-
             return {
               'success': false,
               'message':
@@ -353,10 +333,7 @@ class ResetPasswordService {
           };
         }
       } else if (response.statusCode == 400) {
-
-
         /// Log the full response body for debugging
-
 
         final errorBody = response.body.toLowerCase();
         if (errorBody.contains('user not found') ||
@@ -381,7 +358,6 @@ class ResetPasswordService {
       } else if (response.statusCode == 404) {
         return {'success': false, 'message': _resetUnavailableMessage};
       } else {
-
         return {
           'success': false,
           'message':
@@ -769,8 +745,7 @@ class ResetPasswordService {
             'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Origin': cleanUrl,
         'Referer': '$resetUrl?redirect=/web/login',
-        if (cookies.isNotEmpty)
-          'Cookie': _cookieHeader(cookies),
+        if (cookies.isNotEmpty) 'Cookie': _cookieHeader(cookies),
       };
 
       final postResponse = await http

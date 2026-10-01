@@ -1,4 +1,3 @@
-
 class ModelFetchFleetManager {
   final int length;
   final List<UserRecord> records;

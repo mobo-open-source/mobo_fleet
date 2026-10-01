@@ -49,15 +49,9 @@ class StatusBadge extends StatelessWidget {
           color: StatusColors.orange,
         );
       case 'assigned':
-        return const StatusBadgeStyle(
-          label: 'Ready',
-          color: StatusColors.blue,
-        );
+        return const StatusBadgeStyle(label: 'Ready', color: StatusColors.blue);
       case 'done':
-        return const StatusBadgeStyle(
-          label: 'Done',
-          color: StatusColors.green,
-        );
+        return const StatusBadgeStyle(label: 'Done', color: StatusColors.green);
       case 'cancel':
       case 'cancelled':
         return const StatusBadgeStyle(
@@ -80,20 +74,14 @@ class StatusBadge extends StatelessWidget {
           color: StatusColors.orange,
         );
       case 'sent':
-        return const StatusBadgeStyle(
-          label: 'Sent',
-          color: StatusColors.blue,
-        );
+        return const StatusBadgeStyle(label: 'Sent', color: StatusColors.blue);
       case 'sale':
         return const StatusBadgeStyle(
           label: 'Sale Order',
           color: StatusColors.green,
         );
       case 'done':
-        return const StatusBadgeStyle(
-          label: 'Done',
-          color: StatusColors.green,
-        );
+        return const StatusBadgeStyle(label: 'Done', color: StatusColors.green);
       case 'cancel':
         return const StatusBadgeStyle(
           label: 'Cancelled',
@@ -120,10 +108,7 @@ class StatusBadge extends StatelessWidget {
           color: StatusColors.green,
         );
       case 'paid':
-        return const StatusBadgeStyle(
-          label: 'Paid',
-          color: StatusColors.green,
-        );
+        return const StatusBadgeStyle(label: 'Paid', color: StatusColors.green);
       case 'cancel':
         return const StatusBadgeStyle(
           label: 'Cancelled',

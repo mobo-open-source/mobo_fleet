@@ -687,8 +687,7 @@ class LoginProvider with ChangeNotifier {
         try {
           final currentSession = await OdooSessionManager.getCurrentSession();
 
-          if (currentSession != null) {
-          }
+          if (currentSession != null) {}
         } catch (e) {}
 
         return LoginResult.success;

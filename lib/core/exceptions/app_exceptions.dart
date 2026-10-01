@@ -10,17 +10,17 @@ abstract class AppException implements Exception {
 
 class NetworkException extends AppException {
   NetworkException(String message, {String? code, Object? cause})
-      : super(message, code: code, cause: cause);
+    : super(message, code: code, cause: cause);
 }
 
 class ServerException extends AppException {
   ServerException(String message, {String? code, Object? cause})
-      : super(message, code: code, cause: cause);
+    : super(message, code: code, cause: cause);
 }
 
 class AuthException extends AppException {
   AuthException(String message, {String? code, Object? cause})
-      : super(message, code: code, cause: cause);
+    : super(message, code: code, cause: cause);
 }
 
 /// Raised when credentials authenticate correctly but belong to a *portal*
@@ -36,8 +36,7 @@ class AuthException extends AppException {
 /// and any generic `catch` that already handles auth failures should keep
 /// treating it as one.
 class PortalUserException extends AuthException {
-  PortalUserException([String? message])
-      : super(message ?? portalUserMessage);
+  PortalUserException([String? message]) : super(message ?? portalUserMessage);
 
   /// Single source of truth for the wording, so the inline error under the
   /// password field and the dialog above it cannot drift apart.
@@ -48,10 +47,10 @@ class PortalUserException extends AuthException {
 
 class ValidationException extends AppException {
   ValidationException(String message, {String? code, Object? cause})
-      : super(message, code: code, cause: cause);
+    : super(message, code: code, cause: cause);
 }
 
 class UnknownException extends AppException {
   UnknownException(String message, {String? code, Object? cause})
-      : super(message, code: code, cause: cause);
+    : super(message, code: code, cause: cause);
 }

@@ -33,8 +33,8 @@ class ConnectionStatusWidget extends StatelessWidget {
                     : StatusColors.red.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: HugeIcon(icon:
-                serverUnreachable
+              child: HugeIcon(
+                icon: serverUnreachable
                     ? HugeIcons.strokeRoundedWifiDisconnected02
                     : HugeIcons.strokeRoundedAlert02,
                 size: 40,

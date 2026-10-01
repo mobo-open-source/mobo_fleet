@@ -316,9 +316,17 @@ class DashboardProvider extends ChangeNotifier {
   }
 
   /// Clear on Logout
+  ///
+  /// Also runs on every account switch (see `ClearProviders.clearAllProviders`),
+  /// not just a real sign-out. `userName` must land on `""`, matching
+  /// `clearDashboard()` — `buildWelcomeCard`'s shimmer is gated on
+  /// `userName.isEmpty` while the incoming account's own name/avatar are
+  /// still loading; a non-empty placeholder here (this used to be `"-"`)
+  /// made that check pass early, so the greeting card rendered
+  /// `"Good !"` next to a bare "?" avatar for a moment instead of shimmering.
   void clearOnLogout() {
     modelFleetDashboardData = null;
-    userName = "-";
+    userName = "";
     uint8list = null;
     greetings = "";
     isDashboardDataLoading = false;

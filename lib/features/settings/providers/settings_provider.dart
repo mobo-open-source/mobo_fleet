@@ -58,6 +58,7 @@ class SettingsProvider extends ChangeNotifier {
 
   Future<void> initialize() async {
     await loadLocalSettings();
+
     /// Fetch Language & Region data in background
     fetchAllLanguageRegionData();
   }

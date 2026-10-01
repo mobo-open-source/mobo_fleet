@@ -49,7 +49,6 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
   Future<void> _markGetStartedSeen() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('hasSeenGetStarted', true);
-
   }
 
   @override

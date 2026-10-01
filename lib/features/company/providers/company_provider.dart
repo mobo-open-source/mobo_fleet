@@ -10,6 +10,7 @@ import '../../../core/services/odoo_session_manager.dart';
 class CompanyProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _companies = [];
   int? _selectedCompanyId;
+
   /// Multi-company selection for request context (allowed_company_ids)
   List<int> _selectedAllowedCompanyIds = [];
   bool _loading = false;
@@ -42,6 +43,7 @@ class CompanyProvider extends ChangeNotifier {
     final filtered = allowedIds
         .where((id) => availableIds.contains(id))
         .toList();
+
     /// Active company first — Odoo derives `env.company` (and the `company_id`
     /// of every record created over RPC) from `allowed_company_ids[0]`.
     _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
@@ -98,7 +100,8 @@ class CompanyProvider extends ChangeNotifier {
           final raw = row['company_ids'] as List;
           companyIds = raw.whereType<int>().toList();
         }
-        if (row['company_id'] is List && (row['company_id'] as List).isNotEmpty) {
+        if (row['company_id'] is List &&
+            (row['company_id'] as List).isNotEmpty) {
           currentCompanyId = (row['company_id'] as List).first as int?;
         }
       }
@@ -106,6 +109,7 @@ class CompanyProvider extends ChangeNotifier {
       if (companyIds.isEmpty) {
         _companies = [];
         _selectedCompanyId = currentCompanyId;
+
         /// Clear local cache because server says none
         _loading = false;
         notifyListeners();
@@ -132,6 +136,7 @@ class CompanyProvider extends ChangeNotifier {
 
       if (serverCompanies.isNotEmpty) {
         _companies = serverCompanies;
+
         /// Save to local DB on success
       } else {
         /// If server returned empty (unexpected), fallback to local cache
@@ -152,16 +157,24 @@ class CompanyProvider extends ChangeNotifier {
 
       /// Selected company precedence: pending -> restored -> server current -> first
       int? desiredId =
-          pendingId ?? restoredId ?? currentCompanyId ?? (companyIds.isNotEmpty ? companyIds.first : null);
+          pendingId ??
+          restoredId ??
+          currentCompanyId ??
+          (companyIds.isNotEmpty ? companyIds.first : null);
       _selectedCompanyId = desiredId;
 
       /// Allowed companies: restored subset or all
       List<int> defaultAllowed = companyIds;
-      final restoredValid = restoredAllowed.where((id) => companyIds.contains(id)).toList();
-      _selectedAllowedCompanyIds = restoredValid.isNotEmpty ? restoredValid : defaultAllowed;
+      final restoredValid = restoredAllowed
+          .where((id) => companyIds.contains(id))
+          .toList();
+      _selectedAllowedCompanyIds = restoredValid.isNotEmpty
+          ? restoredValid
+          : defaultAllowed;
 
       /// Enforce invariants: ensure we always have a valid selected company.
-      if (_selectedCompanyId == null || !companyIds.contains(_selectedCompanyId)) {
+      if (_selectedCompanyId == null ||
+          !companyIds.contains(_selectedCompanyId)) {
         if (companyIds.isNotEmpty) {
           _selectedCompanyId = companyIds.first;
         }
@@ -200,7 +213,9 @@ class CompanyProvider extends ChangeNotifier {
           await OdooSessionManager.restoreSession(companyId: pendingId);
           await prefs.remove('pending_company_id');
         } catch (_) {}
-      } else if (desiredId != null && currentCompanyId != desiredId && companyIds.contains(desiredId)) {
+      } else if (desiredId != null &&
+          currentCompanyId != desiredId &&
+          companyIds.contains(desiredId)) {
         try {
           await _applyCompanyOnServer(session.userId!, desiredId);
           await OdooSessionManager.refreshSession();
@@ -234,15 +249,12 @@ class CompanyProvider extends ChangeNotifier {
       final list = await OdooSessionManager.getAllowedCompaniesList();
       if (list.isNotEmpty) {
         _companies = list;
-
       } else {
         /// Fallback to local cache
-
       }
     } catch (_) {
       /// Fallback to local cache on any error
-      try {
-      } catch (_) {}
+      try {} catch (_) {}
     } finally {
       _loading = false;
       notifyListeners();
@@ -301,10 +313,11 @@ class CompanyProvider extends ChangeNotifier {
         _selectedCompanyId = companyId;
 
         /// New active company leads the allowed selection.
-        _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
-          companyId,
-          _selectedAllowedCompanyIds,
-        );
+        _selectedAllowedCompanyIds =
+            OdooSessionManager.orderedAllowedCompanyIds(
+              companyId,
+              _selectedAllowedCompanyIds,
+            );
         await prefs.setStringList(
           'selected_allowed_company_ids',
           _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
@@ -315,10 +328,12 @@ class CompanyProvider extends ChangeNotifier {
 
       try {
         await _applyCompanyOnServer(session.userId!, companyId);
+
         /// After server write, refresh and restore the session to bind company context
         await OdooSessionManager.refreshSession();
         await OdooSessionManager.restoreSession(companyId: companyId);
         appliedImmediately = true;
+
         /// Clear any previous pending
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('pending_company_id');
@@ -327,6 +342,7 @@ class CompanyProvider extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt('pending_company_id', companyId);
         appliedImmediately = false;
+
         /// Update local session selection for offline context injection
         /// Ensure active company is part of allowed selection
         await OdooSessionManager.updateCompanySelection(

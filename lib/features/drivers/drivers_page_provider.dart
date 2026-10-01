@@ -9,8 +9,19 @@ import 'package:mobo_projects/models/model_fleet_dashboard_vehicle_data.dart';
 import 'package:mobo_projects/models/model_driving_history_vehicles.dart';
 import 'package:mobo_projects/core/services/fleet_capabilities.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/utils/safe_image_bytes.dart' as safe_image;
 import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+enum DriverGroupBy {
+  none('None', 'No grouping — a plain list'),
+  city('City', 'Group drivers by city'),
+  country('Country', 'Group drivers by country');
+
+  final String label;
+  final String subtitle;
+  const DriverGroupBy(this.label, this.subtitle);
+}
 
 class DriversPageProvider extends ChangeNotifier {
   TextEditingController driverSearchFilterController = TextEditingController();
@@ -20,6 +31,95 @@ class DriversPageProvider extends ChangeNotifier {
 
   String _searchQuery = "";
   bool get isSearching => _searchQuery.isNotEmpty;
+
+  /// Filters, applied server-side alongside the search query (see
+  /// [_buildSearchDomain]).
+  final Set<String> selectedFilters = {};
+  int get activeFiltersCount => selectedFilters.length;
+
+  static final Map<String, List<dynamic>> _filterDomains = {
+    'Has Email': [
+      ['email', '!=', false],
+      ['email', '!=', ''],
+    ],
+    'Missing Email': [
+      '|',
+      ['email', '=', false],
+      ['email', '=', ''],
+    ],
+    'Has Phone': [
+      ['phone', '!=', false],
+      ['phone', '!=', ''],
+    ],
+    'Missing Phone': [
+      '|',
+      ['phone', '=', false],
+      ['phone', '=', ''],
+    ],
+  };
+
+  bool isFilterSelected(String filterName) =>
+      selectedFilters.contains(filterName);
+
+  void toggleFilter(String filterName) {
+    if (selectedFilters.contains(filterName)) {
+      selectedFilters.remove(filterName);
+    } else {
+      selectedFilters.add(filterName);
+    }
+    notifyListeners();
+  }
+
+  Future<void> clearAllFilter() async {
+    selectedFilters.clear();
+    notifyListeners();
+    await fetchDrivers(resetPage: true);
+  }
+
+  Future<void> applyFilterAll(BuildContext context) async {
+    Navigator.pop(context);
+    await fetchDrivers(resetPage: true);
+  }
+
+  /// Which field the drivers list is currently grouped by — only meaningful
+  /// against the *current page* of [modelDriverLists], same as the server
+  /// pagination it's layered on top of.
+  DriverGroupBy _groupBy = DriverGroupBy.none;
+  DriverGroupBy get groupBy => _groupBy;
+
+  void setGroupBy(DriverGroupBy value) {
+    if (_groupBy == value) return;
+    _groupBy = value;
+    notifyListeners();
+  }
+
+  String _groupKeyFor(drivers.Record record) {
+    switch (_groupBy) {
+      case DriverGroupBy.city:
+        final city = record.city?.trim() ?? '';
+        return city.isEmpty || city.toLowerCase() == 'false'
+            ? 'Unknown City'
+            : city;
+      case DriverGroupBy.country:
+        final country = record.country?.displayName?.trim() ?? '';
+        return country.isEmpty || country.toLowerCase() == 'false'
+            ? 'Unknown Country'
+            : country;
+      case DriverGroupBy.none:
+        return '';
+    }
+  }
+
+  /// The current page's records split by [groupBy], in first-seen order.
+  /// Empty (and therefore unused) when [groupBy] is [DriverGroupBy.none].
+  Map<String, List<drivers.Record>> get groupedDrivers {
+    if (_groupBy == DriverGroupBy.none) return const {};
+    final Map<String, List<drivers.Record>> grouped = {};
+    for (final record in modelDriverLists?.records ?? const []) {
+      grouped.putIfAbsent(_groupKeyFor(record), () => []).add(record);
+    }
+    return grouped;
+  }
 
   bool isPageChanging = false;
   bool isLoading = false;
@@ -35,7 +135,6 @@ class DriversPageProvider extends ChangeNotifier {
   List<ModelDrivingHistoryVehicles> drivingHistory = [];
 
   Uint8List? uint8list;
-  Timer? timer;
   drivers.ModelDriverLists? modelDriverLists;
   ModelFleetDashboardVehicleData? modelFleetDashboardVehicleData;
   ModelDrivingHistory? modelDrivingHistory;
@@ -102,6 +201,7 @@ class DriversPageProvider extends ChangeNotifier {
             'phone',
             'email',
             'city',
+            'country_id',
           ],
         },
       });
@@ -130,14 +230,21 @@ class DriversPageProvider extends ChangeNotifier {
 
   /// build Search Domains
   List<dynamic> _buildSearchDomain() {
-    if (_searchQuery.isEmpty) return [];
-    return [
-      '|',
-      '|',
-      ['complete_name', 'ilike', _searchQuery],
-      ['phone', 'ilike', _searchQuery],
-      ['email', 'ilike', _searchQuery],
-    ];
+    final List<dynamic> domain = [];
+    for (final filter in selectedFilters) {
+      final leaves = _filterDomains[filter];
+      if (leaves != null) domain.addAll(leaves);
+    }
+    if (_searchQuery.isNotEmpty) {
+      domain.addAll([
+        '|',
+        '|',
+        ['complete_name', 'ilike', _searchQuery],
+        ['phone', 'ilike', _searchQuery],
+        ['email', 'ilike', _searchQuery],
+      ]);
+    }
+    return domain;
   }
 
   /// Fetch user details
@@ -269,15 +376,8 @@ class DriversPageProvider extends ChangeNotifier {
     }
   }
 
-  ImageProvider? safeMemoryImage(Uint8List? bytes) {
-    if (bytes == null) return null;
-    if (bytes.length < 500) return null;
-    try {
-      return MemoryImage(bytes);
-    } catch (e) {
-      return null;
-    }
-  }
+  ImageProvider? safeMemoryImage(Uint8List? bytes) =>
+      safe_image.safeMemoryImage(bytes);
 
   /// Fetch Drivers
   Future<void> fetchDrivers({bool resetPage = false}) async {
@@ -337,12 +437,12 @@ class DriversPageProvider extends ChangeNotifier {
   }
 
   /// Update Driver search
+  ///
+  /// `MoboSearchField` already debounces keystrokes before calling this, so
+  /// it fires the fetch immediately rather than debouncing a second time.
   void updateDriverSearch(String query) {
-    timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 300), () async {
-      _searchQuery = query.trim();
-      await fetchDrivers(resetPage: true);
-    });
+    _searchQuery = query.trim();
+    fetchDrivers(resetPage: true);
   }
 
   /// driving History
@@ -361,10 +461,6 @@ class DriversPageProvider extends ChangeNotifier {
   }
 
   void clearOnLogout() {
-    ///  Cancel debounce timer
-    timer?.cancel();
-    timer = null;
-
     ///  Reset user/session info
     userName = "-";
     uint8list = null;
@@ -377,6 +473,10 @@ class DriversPageProvider extends ChangeNotifier {
     ///  Reset search
     _searchQuery = "";
     driverSearchFilterController.clear();
+
+    ///  Reset filters / group-by
+    selectedFilters.clear();
+    _groupBy = DriverGroupBy.none;
 
     ///  Clear models / cached data
     modelDriverLists = null;

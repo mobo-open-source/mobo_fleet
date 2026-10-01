@@ -38,23 +38,20 @@ class TotpVerifyResult {
   factory TotpVerifyResult.ok({
     required String sessionId,
     required Map<String, dynamic> sessionInfo,
-  }) =>
-      TotpVerifyResult._(
-        success: true,
-        sessionId: sessionId,
-        sessionInfo: sessionInfo,
-      );
+  }) => TotpVerifyResult._(
+    success: true,
+    sessionId: sessionId,
+    sessionInfo: sessionInfo,
+  );
 
   factory TotpVerifyResult.rejected(String message) => TotpVerifyResult._(
-        success: false,
-        errorMessage: message,
-        codeRejected: true,
-      );
+    success: false,
+    errorMessage: message,
+    codeRejected: true,
+  );
 
-  factory TotpVerifyResult.failed(String message) => TotpVerifyResult._(
-        success: false,
-        errorMessage: message,
-      );
+  factory TotpVerifyResult.failed(String message) =>
+      TotpVerifyResult._(success: false, errorMessage: message);
 }
 
 /// Drives Odoo's two-factor (TOTP) login entirely over HTTP, with no
@@ -180,8 +177,9 @@ class OdooTotpService {
         // session cookie; following it would hide that response's headers.
         ..followRedirects = false
         ..headers.addAll(const {'ngrok-skip-browser-warning': 'true'});
-      final response =
-          await http.Response.fromStream(await _client.send(request));
+      final response = await http.Response.fromStream(
+        await _client.send(request),
+      );
       return _sessionIdFrom(response);
     } catch (e) {
       log('odoo_totp: priming the session database failed: $e');
@@ -202,8 +200,10 @@ class OdooTotpService {
     required String password,
   }) async {
     final base = _base(serverUrl);
-    final primedSessionId =
-        await _primeSessionDatabase(base: base, database: database);
+    final primedSessionId = await _primeSessionDatabase(
+      base: base,
+      database: database,
+    );
 
     final uri = Uri.parse('$base/web/session/authenticate');
     final response = await _client.post(
@@ -219,11 +219,7 @@ class OdooTotpService {
       body: jsonEncode({
         'jsonrpc': '2.0',
         'method': 'call',
-        'params': {
-          'db': database,
-          'login': username,
-          'password': password,
-        },
+        'params': {'db': database, 'login': username, 'password': password},
       }),
     );
 
@@ -232,8 +228,10 @@ class OdooTotpService {
     // the primed one when the response repeats no cookie.
     final sessionId = _sessionIdFrom(response) ?? primedSessionId;
     if (sessionId == null) {
-      log('odoo_totp: no session_id cookie on authenticate response '
-          '(status ${response.statusCode})');
+      log(
+        'odoo_totp: no session_id cookie on authenticate response '
+        '(status ${response.statusCode})',
+      );
     }
     return sessionId;
   }
@@ -251,8 +249,9 @@ class OdooTotpService {
           'Cookie': cookieHeader,
           'ngrok-skip-browser-warning': 'true',
         });
-      final response =
-          await http.Response.fromStream(await _client.send(request));
+      final response = await http.Response.fromStream(
+        await _client.send(request),
+      );
       if (response.statusCode >= 300) return null;
       return _csrfTokenFrom(response.body);
     } catch (e) {

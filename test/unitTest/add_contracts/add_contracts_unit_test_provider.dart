@@ -10,7 +10,8 @@ class TestAddContractsLogProvider extends AddContractsLogProvider {
   Future<bool> createContractLog() async {
     if (isSaveLoading) return false;
 
-    if (selectedVehicleId == null || contractStartDateTxtController.text.isEmpty) {
+    if (selectedVehicleId == null ||
+        contractStartDateTxtController.text.isEmpty) {
       validationFailed = true;
       return false;
     }

@@ -43,13 +43,13 @@ class _SplashScreenState extends State<SplashScreen> {
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => GetStartedScreen()),
-            (route) => false,
+        (route) => false,
       );
     } else {
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => AppEntry()),
-            (route) => false,
+        (route) => false,
       );
     }
   }

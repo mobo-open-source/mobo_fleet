@@ -16,8 +16,8 @@ class OdooMetadataService {
         'method': 'search_count',
         'args': [
           [
-            ['model', '=', model]
-          ]
+            ['model', '=', model],
+          ],
         ],
         'kwargs': const {},
       });

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/appsession.dart';
+import '../utils/server_url_utils.dart';
 import 'connectivity_service.dart';
 import 'odoo_session_manager.dart';
 import 'secure_storage_service.dart';
@@ -104,7 +105,8 @@ class SessionService extends ChangeNotifier {
       final index = _storedAccounts.indexWhere(
         (account) =>
             account['userId']?.toString() == session.userId.toString() &&
-            account['serverUrl'] == session.serverUrl &&
+            normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+                normalizeServerUrl(session.serverUrl) &&
             account['database'] == session.database,
       );
       if (index == -1) return;
@@ -117,25 +119,78 @@ class SessionService extends ChangeNotifier {
     } catch (e) {}
   }
 
+  /// Keeps the stored "Switch Accounts" entry for the currently active
+  /// account in step with the live profile.
+  ///
+  /// Without this, editing your name or photo on the Profile screen only
+  /// ever updated `ProfileProvider`'s in-memory copy — the row this same
+  /// account shows as itself in the Switch Accounts list (and the row
+  /// another saved account would see for it) kept showing whatever
+  /// name/photo was captured back when the account was first stored or
+  /// last switched into.
+  Future<void> updateCurrentAccountDisplay({
+    String? name,
+    String? imageBase64,
+  }) async {
+    if (_currentSession == null) return;
+
+    final index = _storedAccounts.indexWhere(
+      (account) =>
+          account['userId']?.toString() == _currentSession!.userId.toString() &&
+          normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+              normalizeServerUrl(_currentSession!.serverUrl) &&
+          account['database'] == _currentSession!.database,
+    );
+    if (index == -1) return;
+
+    var changed = false;
+    if (name != null &&
+        name.isNotEmpty &&
+        _storedAccounts[index]['userName'] != name) {
+      _storedAccounts[index]['userName'] = name;
+      _storedAccounts[index]['name'] = name;
+      changed = true;
+    }
+    if (imageBase64 != null &&
+        imageBase64.isNotEmpty &&
+        _storedAccounts[index]['imageBase64'] != imageBase64) {
+      _storedAccounts[index]['imageBase64'] = imageBase64;
+      changed = true;
+    }
+    if (!changed) return;
+
+    await _saveStoredAccountsWithRetry();
+    notifyListeners();
+  }
+
   void clearSession() {
     _currentSession = null;
     notifyListeners();
   }
 
   Future<void> logout() async {
+    /// Each step clears a different kind of stored state (local session
+    /// cache, the "Switch Accounts" list, cached passwords). Running them in
+    /// one shared try/catch meant a failure in the first step -- e.g.
+    /// `OdooSessionManager.logout()`'s secure-storage delete call throwing on
+    /// a flaky keystore -- silently skipped every step after it, so the
+    /// Switch Accounts list (and the just-logged-out account's own row in
+    /// it) was left exactly as it was before Logout. Each step now runs
+    /// independently so one failing can never skip the rest.
     try {
-      /// Clear the session on the backend
       await OdooSessionManager.logout();
+    } catch (e) {}
 
-      /// Clear stored accounts for privacy
+    try {
       await _clearStoredAccountsData();
+    } catch (e) {}
 
-      /// Clear password caches
+    try {
       await _clearPasswordCaches();
+    } catch (e) {}
 
-      /// Clear session service state
-      clearSession();
-    } catch (e, stackTrace) {}
+    /// Clear session service state
+    clearSession();
   }
 
   /// Account management methods
@@ -174,8 +229,9 @@ class SessionService extends ChangeNotifier {
     /// Check if current session is already stored
     final currentExists = _storedAccounts.any(
       (account) =>
-          account['userId'] == _currentSession!.userId.toString() &&
-          account['serverUrl'] == _currentSession!.serverUrl &&
+          account['userId']?.toString() == _currentSession!.userId.toString() &&
+          normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+              normalizeServerUrl(_currentSession!.serverUrl) &&
           account['database'] == _currentSession!.database,
     );
 
@@ -191,7 +247,9 @@ class SessionService extends ChangeNotifier {
 
     for (final account in _storedAccounts) {
       final userId = account['userId']?.toString() ?? '';
-      final serverUrl = account['serverUrl']?.toString() ?? '';
+      final serverUrl = normalizeServerUrl(
+        account['serverUrl']?.toString() ?? '',
+      );
       final database = account['database']?.toString() ?? '';
 
       if (userId.isEmpty || serverUrl.isEmpty || database.isEmpty) {
@@ -291,11 +349,15 @@ class SessionService extends ChangeNotifier {
         }
       }
 
-      /// Check if account already exists
+      /// Check if account already exists. `url` is normalized on both sides
+      /// -- a raw `==` here let the same server, saved via two different
+      /// screens (one with a trailing slash, one without), compare as
+      /// unequal and get stored as a second, duplicate row.
       final existingIndex = _storedAccounts.indexWhere(
         (account) =>
             account['id'] == accountData['id'] &&
-            account['url'] == accountData['url'] &&
+            normalizeServerUrl(account['url']?.toString() ?? '') ==
+                normalizeServerUrl(accountData['url']?.toString() ?? '') &&
             account['database'] == accountData['database'],
       );
 

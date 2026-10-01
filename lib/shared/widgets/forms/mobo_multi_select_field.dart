@@ -9,7 +9,17 @@ import 'field_label.dart';
 /// The closed field shows the selected values as pale-primary pill chips with a
 /// removal `×`; opening it reveals a panel with a search box, a "Done" action
 /// and square checkboxes — never the native round Material checkbox.
-class MoboMultiSelectField<T> extends StatelessWidget {
+///
+/// The panel is a floating overlay positioned under the field via
+/// [CompositedTransformFollower], not a widget rendered inline in the
+/// surrounding `Column`. It used to render as a plain `if (isOpen)
+/// _buildPanel()` sibling of the closed field — which works visually, but
+/// means opening the panel inserts a real, several-hundred-pixel-tall box
+/// into the page's layout, so the card/form/scroll view containing it
+/// visibly grows by that much every time it opens. An overlay floats above
+/// the content instead, so opening and closing it never changes the size of
+/// anything around it.
+class MoboMultiSelectField<T> extends StatefulWidget {
   final String label;
 
   /// Appends the §6 red required marker to [label].
@@ -73,6 +83,113 @@ class MoboMultiSelectField<T> extends StatelessWidget {
   });
 
   @override
+  State<MoboMultiSelectField<T>> createState() =>
+      _MoboMultiSelectFieldState<T>();
+}
+
+class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
+  final LayerLink _layerLink = LayerLink();
+  final GlobalKey _fieldKey = GlobalKey();
+  OverlayEntry? _overlayEntry;
+
+  /// Height of one option row (12px vertical padding + ~15px text line +
+  /// the 1px separator) — used to cap the popup list to 4 rows.
+  static const double _rowHeight = 41;
+
+  @override
+  void didUpdateWidget(covariant MoboMultiSelectField<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isOpen == oldWidget.isOpen) {
+      /// Still open: refresh the overlay's own content (new search results,
+      /// a newly toggled chip, ...) without touching whether it's shown.
+      ///
+      /// This runs while the framework is still mid-build (e.g. a checkbox
+      /// tap -> notifyListeners -> this Consumer rebuilding), and the
+      /// overlay lives outside this element's subtree, so marking it dirty
+      /// synchronously here throws "setState() called during build". Defer
+      /// it to the next frame instead.
+      if (widget.isOpen) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _overlayEntry?.markNeedsBuild();
+        });
+      }
+      return;
+    }
+    if (widget.isOpen) {
+      _showOverlay();
+    } else {
+      _removeOverlay();
+    }
+  }
+
+  @override
+  void dispose() {
+    _removeOverlay();
+    super.dispose();
+  }
+
+  void _showOverlay() {
+    _removeOverlay();
+    final renderBox =
+        _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    final fieldWidth =
+        renderBox?.size.width ?? MediaQuery.of(context).size.width;
+    final fieldHeight = renderBox?.size.height ?? 44.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    _overlayEntry = OverlayEntry(
+      builder: (overlayContext) => Stack(
+        children: [
+          /// Tapping anywhere outside the panel dismisses it — reusing
+          /// `onTogglePanel` is correct here because it's a toggle: it only
+          /// flips to closed while the panel (and therefore this barrier)
+          /// is actually showing. Opaque, not translucent: a translucent
+          /// full-screen `GestureDetector` still lets the SAME tap reach
+          /// whatever sits underneath it (the field itself when re-tapped to
+          /// close, or another field entirely), and Flutter resolves a tap
+          /// gesture for every detector stacked along that one hit-test ray
+          /// — so both this barrier's `onTogglePanel` *and* the widget below
+          /// it would fire for one tap, instead of the tap cleanly closing
+          /// this panel and stopping there.
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTogglePanel,
+            ),
+          ),
+          Positioned(
+            width: fieldWidth,
+            child: CompositedTransformFollower(
+              link: _layerLink,
+              showWhenUnlinked: false,
+              offset: Offset(0, fieldHeight + 8),
+              child: Material(
+                elevation: 12,
+                color: Colors.transparent,
+                shadowColor: Colors.black.withValues(alpha: 0.2),
+                child: _buildPanel(isDark),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _overlayEntry == null) return;
+      final overlayState = Overlay.maybeOf(context);
+      if (overlayState != null && overlayState.mounted) {
+        overlayState.insert(_overlayEntry!);
+      }
+    });
+  }
+
+  void _removeOverlay() {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -80,13 +197,15 @@ class MoboMultiSelectField<T> extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         buildFieldLabel(
-          label,
-          isRequired: isRequired,
+          widget.label,
+          isRequired: widget.isRequired,
           style: AppTheme.fieldLabelStyle(isDark),
         ),
         const SizedBox(height: 10),
-        _buildClosedField(isDark),
-        if (isOpen) ...[const SizedBox(height: 8), _buildPanel(isDark)],
+        CompositedTransformTarget(
+          link: _layerLink,
+          child: _buildClosedField(isDark),
+        ),
       ],
     );
   }
@@ -95,7 +214,8 @@ class MoboMultiSelectField<T> extends StatelessWidget {
   /// switches to the brand colour while its panel is open.
   Widget _buildClosedField(bool isDark) {
     return InkWell(
-      onTap: onTogglePanel,
+      key: _fieldKey,
+      onTap: widget.onTogglePanel,
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: Container(
         width: double.infinity,
@@ -104,20 +224,20 @@ class MoboMultiSelectField<T> extends StatelessWidget {
           color: AppTheme.inputFill(isDark),
           borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(
-            color: isOpen
+            color: widget.isOpen
                 ? AppTheme.primaryColor
                 : (isDark ? Colors.grey[700]! : Colors.grey[300]!),
-            width: isOpen ? 1.5 : 1,
+            width: widget.isOpen ? 1.5 : 1,
           ),
         ),
         child: Row(
           children: [
             Expanded(
-              child: selected.isEmpty
+              child: widget.selected.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Text(
-                        hintText,
+                        widget.hintText,
                         style: AppTheme.fieldHintStyle(isDark),
                       ),
                     )
@@ -125,8 +245,8 @@ class MoboMultiSelectField<T> extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Icon(
-              isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-              color: isOpen
+              widget.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+              color: widget.isOpen
                   ? AppTheme.primaryColor
                   : AppTheme.secondaryLabelColor(isDark),
             ),
@@ -137,14 +257,14 @@ class MoboMultiSelectField<T> extends StatelessWidget {
   }
 
   Widget _buildChips(bool isDark) {
-    final visible = selected.take(maxVisibleChips).toList();
-    final overflow = selected.length - visible.length;
+    final visible = widget.selected.take(widget.maxVisibleChips).toList();
+    final overflow = widget.selected.length - visible.length;
 
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final item in visible) _chip(labelBuilder(item), item),
+        for (final item in visible) _chip(widget.labelBuilder(item), item),
         if (overflow > 0)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -190,7 +310,7 @@ class MoboMultiSelectField<T> extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           GestureDetector(
-            onTap: () => onRemove(item),
+            onTap: () => widget.onRemove(item),
             child: const Icon(
               Icons.close,
               size: 14,
@@ -219,23 +339,23 @@ class MoboMultiSelectField<T> extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  popupTitle,
+                  widget.popupTitle,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.valueColor(isDark),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
                 /// §7 — popup search box.
                 TextField(
-                  onChanged: onSearch,
+                  onChanged: widget.onSearch,
                   cursorColor: AppTheme.primaryColor,
                   style: TextStyle(
                     fontSize: 14,
@@ -249,12 +369,12 @@ class MoboMultiSelectField<T> extends StatelessWidget {
                         : AppTheme.popupSearchFillLight,
                     prefixIcon: const Icon(Icons.search, size: 20),
                     prefixIconColor: Colors.grey,
-                    hintText: searchHintText,
+                    hintText: widget.searchHintText,
                     hintStyle: TextStyle(
                       fontSize: 14,
                       color: AppTheme.hintColor(isDark),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(AppRadius.numeric),
                       borderSide: BorderSide.none,
@@ -275,7 +395,15 @@ class MoboMultiSelectField<T> extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: onTogglePanel,
+                    onPressed: widget.onTogglePanel,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     child: const Text(
                       'Done',
                       style: TextStyle(
@@ -292,13 +420,13 @@ class MoboMultiSelectField<T> extends StatelessWidget {
             height: 1,
             color: isDark ? Colors.grey[700] : Colors.grey[200],
           ),
-          if (onCreateNew != null) ...[
+          if (widget.onCreateNew != null) ...[
             InkWell(
-              onTap: onCreateNew,
+              onTap: widget.onCreateNew,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 12,
+                  vertical: 10,
                 ),
                 child: Row(
                   children: [
@@ -309,7 +437,7 @@ class MoboMultiSelectField<T> extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      createNewLabel ?? 'Create new',
+                      widget.createNewLabel ?? 'Create new',
                       style: const TextStyle(
                         color: AppTheme.primaryColor,
                         fontWeight: FontWeight.w600,
@@ -325,16 +453,16 @@ class MoboMultiSelectField<T> extends StatelessWidget {
               color: isDark ? Colors.grey[700] : Colors.grey[200],
             ),
           ],
-          if (isLoading)
+          if (widget.isLoading)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (options.isEmpty)
+          else if (widget.options.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
-                emptyText,
+                widget.emptyText,
                 style: TextStyle(
                   fontSize: 14,
                   color: AppTheme.secondaryLabelColor(isDark),
@@ -343,32 +471,37 @@ class MoboMultiSelectField<T> extends StatelessWidget {
             )
           else
             ConstrainedBox(
-              /// §7 — popup list is capped so the sheet stays usable.
-              constraints: const BoxConstraints(maxHeight: 260),
+              /// §7 — popup list only scrolls once it actually needs to: capped
+              /// to 4 rows' worth of height, so 1-3 options size the panel to
+              /// fit exactly (no leftover empty space) and 4+ options scroll
+              /// instead of growing the panel unbounded.
+              constraints: BoxConstraints(
+                maxHeight: _rowHeight * (widget.options.length).clamp(0, 4),
+              ),
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
-                itemCount: options.length,
+                itemCount: widget.options.length,
                 separatorBuilder: (_, __) => Divider(
                   height: 1,
                   color: isDark ? Colors.grey[800] : Colors.grey[100],
                 ),
                 itemBuilder: (context, index) {
-                  final item = options[index];
-                  final checked = isSelected(item);
+                  final item = widget.options[index];
+                  final checked = widget.isSelected(item);
 
                   return InkWell(
-                    onTap: () => onToggle(item),
+                    onTap: () => widget.onToggle(item),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 14,
+                        vertical: 12,
                       ),
                       child: Row(
                         children: [
                           Expanded(
                             child: Text(
-                              labelBuilder(item),
+                              widget.labelBuilder(item),
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: checked
@@ -385,7 +518,7 @@ class MoboMultiSelectField<T> extends StatelessWidget {
                           /// §7 — square checkbox, primary fill when checked.
                           MoboCheckbox(
                             value: checked,
-                            onChanged: (_) => onToggle(item),
+                            onChanged: (_) => widget.onToggle(item),
                             size: 22,
                           ),
                         ],

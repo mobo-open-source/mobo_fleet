@@ -4,7 +4,6 @@ import 'package:mobo_projects/core/exceptions/odoo_error_mapper.dart';
 import 'package:mobo_projects/core/services/connectivity_service.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
-
 /// Centralized error manager that analyzes errors and returns appropriate error info
 class ErrorManager {
   /// Analyze an error and return structured error information
@@ -22,7 +21,7 @@ class ErrorManager {
         type: ErrorType.network,
         title: 'No Internet Connection',
         message: 'Please check your Wi-Fi or mobile data and try again.',
-        icon:Icon(Icons.wifi_off_rounded),
+        icon: Icon(Icons.wifi_off_rounded),
         color: StatusColors.blue,
       );
     }

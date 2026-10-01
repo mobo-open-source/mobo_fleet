@@ -134,7 +134,11 @@ class _ErrorRoute extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.error_outline, size: 80, color: StatusColors.red),
+              const Icon(
+                Icons.error_outline,
+                size: 80,
+                color: StatusColors.red,
+              ),
               const SizedBox(height: 24),
               const Text(
                 'Route Not Found',

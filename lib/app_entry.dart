@@ -64,6 +64,7 @@ class _AppEntryState extends State<AppEntry> {
             'call',
             {},
           );
+
           /// company_id is usually in: sessionInfo['user_companies']['current_company']
           final currentCompany = sessionInfo;
         } catch (e) {
@@ -72,57 +73,49 @@ class _AppEntryState extends State<AppEntry> {
       }
     }
 
-    /// If logged in and session is valid, check if Inventory (stock) module is installed
+    /// If logged in and session is valid, check if the Fleet module is installed
     bool inventoryInstalled = false;
 
-    /// Force true for now
     if (isLoggedIn && sessionValid) {
       try {
-        final client = await OdooSessionManager.getClientEnsured();
-        final sessionInfo = await client.callRPC(
-          '/web/session/get_session_info',
-          'call',
-          {},
-        );
-        final currentCompanyId =
-            sessionInfo['user_companies']?['current_company'];
+        /// `ir.module.module` is only readable by `base.group_system` — an
+        /// ordinary fleet user querying it gets an AccessError, which is
+        /// indistinguishable here from "not installed". That was showing the
+        /// "Module Missing" dialog and forcing a re-login on every app
+        /// restart for non-admin users even with Fleet installed. Probe
+        /// `fleet.vehicle` itself instead: it's readable by anyone who can
+        /// use this app, so a successful `fields_get` is proof enough that
+        /// the module is installed and accessible. Same approach as
+        /// `FleetCapabilities._probeHrFleet`.
+        final result = await OdooSessionManager.callKwWithCompany({
+          'model': 'fleet.vehicle',
+          'method': 'fields_get',
+          'args': [
+            ['id'],
+            ['type'],
+          ],
+          'kwargs': {},
+        });
 
-        if (currentCompanyId == null) {
-          inventoryInstalled = true;
+        inventoryInstalled = result is Map && result.containsKey('id');
 
-          /// ⬅️ IMPORTANT fallback
-        } else {
-          /// 2️⃣ Check module WITH correct company context
-          final count = await client.callKw({
-            'model': 'ir.module.module',
-            'method': 'search_count',
-            'args': [
-              [
-                ['name', '=', 'fleet'],
-                ['state', '=', 'installed'],
-              ],
-            ],
-            'kwargs': {},
-          });
+        if (inventoryInstalled) {
+          try {
+            final sessionService = SessionService.instance;
+            final currentSession = await OdooSessionManager.getCurrentSession();
 
-          inventoryInstalled = (count as num) > 0;
-          if (inventoryInstalled) {
-
-            try {
-              final sessionService = SessionService.instance;
-              final currentSession =
-                  await OdooSessionManager.getCurrentSession();
-
-              if (currentSession != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  context.read<CompanyProvider>().initialize();
-                  context.read<ProfileProvider>().fetchUserProfile();
-                });
-                await sessionService.storeAccount(currentSession, currentSession.password,markAsCurrent: true);
-              }
-            } catch (e) {
+            if (currentSession != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                context.read<CompanyProvider>().initialize();
+                context.read<ProfileProvider>().fetchUserProfile();
+              });
+              await sessionService.storeAccount(
+                currentSession,
+                currentSession.password,
+                markAsCurrent: true,
+              );
             }
-          }
+          } catch (e) {}
         }
       } catch (e) {
         inventoryInstalled = false;
@@ -140,11 +133,9 @@ class _AppEntryState extends State<AppEntry> {
 
   @override
   Widget build(BuildContext context) {
-
     return FutureBuilder<Map<String, dynamic>>(
       future: _initFuture,
       builder: (context, snapshot) {
-
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(body: Center(child: LoadingIndicator()));
         }

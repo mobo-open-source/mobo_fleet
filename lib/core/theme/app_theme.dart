@@ -103,20 +103,90 @@ class AppTheme {
   static TextTheme _buildTextTheme(Color bodyColor, Color mutedColor) {
     final f = GoogleFonts.manrope().fontFamily;
     return TextTheme(
-      displayLarge: TextStyle(fontFamily: f, fontSize: 32, fontWeight: FontWeight.w800, color: bodyColor),
-      displayMedium: TextStyle(fontFamily: f, fontSize: 28, fontWeight: FontWeight.w800, color: bodyColor),
-      headlineLarge: TextStyle(fontFamily: f, fontSize: 25, fontWeight: FontWeight.w700, color: bodyColor),
-      headlineMedium: TextStyle(fontFamily: f, fontSize: 22, fontWeight: FontWeight.w700, color: bodyColor),
-      headlineSmall: TextStyle(fontFamily: f, fontSize: 20, fontWeight: FontWeight.w700, color: bodyColor),
-      titleLarge: TextStyle(fontFamily: f, fontSize: 18, fontWeight: FontWeight.w700, color: bodyColor),
-      titleMedium: TextStyle(fontFamily: f, fontSize: 16, fontWeight: FontWeight.w600, color: bodyColor),
-      titleSmall: TextStyle(fontFamily: f, fontSize: 15, fontWeight: FontWeight.w600, color: bodyColor),
-      bodyLarge: TextStyle(fontFamily: f, fontSize: 14, fontWeight: FontWeight.w500, color: bodyColor),
-      bodyMedium: TextStyle(fontFamily: f, fontSize: 14, fontWeight: FontWeight.w400, color: bodyColor),
-      bodySmall: TextStyle(fontFamily: f, fontSize: 13, fontWeight: FontWeight.w400, color: mutedColor),
-      labelLarge: TextStyle(fontFamily: f, fontSize: 12, fontWeight: FontWeight.w600, color: bodyColor),
-      labelMedium: TextStyle(fontFamily: f, fontSize: 11, fontWeight: FontWeight.w600, color: mutedColor),
-      labelSmall: TextStyle(fontFamily: f, fontSize: 10, fontWeight: FontWeight.w600, color: mutedColor),
+      displayLarge: TextStyle(
+        fontFamily: f,
+        fontSize: 32,
+        fontWeight: FontWeight.w800,
+        color: bodyColor,
+      ),
+      displayMedium: TextStyle(
+        fontFamily: f,
+        fontSize: 28,
+        fontWeight: FontWeight.w800,
+        color: bodyColor,
+      ),
+      headlineLarge: TextStyle(
+        fontFamily: f,
+        fontSize: 25,
+        fontWeight: FontWeight.w700,
+        color: bodyColor,
+      ),
+      headlineMedium: TextStyle(
+        fontFamily: f,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: bodyColor,
+      ),
+      headlineSmall: TextStyle(
+        fontFamily: f,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: bodyColor,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: f,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: bodyColor,
+      ),
+      titleMedium: TextStyle(
+        fontFamily: f,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: bodyColor,
+      ),
+      titleSmall: TextStyle(
+        fontFamily: f,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: bodyColor,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: f,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: bodyColor,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: f,
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        color: bodyColor,
+      ),
+      bodySmall: TextStyle(
+        fontFamily: f,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
+        color: mutedColor,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: f,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: bodyColor,
+      ),
+      labelMedium: TextStyle(
+        fontFamily: f,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: mutedColor,
+      ),
+      labelSmall: TextStyle(
+        fontFamily: f,
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: mutedColor,
+      ),
     );
   }
 
@@ -132,6 +202,7 @@ class AppTheme {
         shadowColor: Colors.transparent,
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
+
         /// §5's vertical 12. Horizontal 16 keeps Flutter's default side
         /// padding for buttons that size to their content — a bare
         /// `symmetric(vertical: 12)` here would zero it app-wide.
@@ -148,6 +219,7 @@ class AppTheme {
       style: OutlinedButton.styleFrom(
         foregroundColor: primaryColor,
         side: const BorderSide(color: primaryColor, width: 1.5),
+
         /// §5's vertical 12. Horizontal 16 keeps Flutter's default side
         /// padding for buttons that size to their content — a bare
         /// `symmetric(vertical: 12)` here would zero it app-wide.
@@ -213,9 +285,7 @@ class AppTheme {
       backgroundColor: isDark ? darkSurface : Colors.grey[50],
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadius.lg),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
       ),
     );
   }
@@ -327,6 +397,7 @@ class AppTheme {
     bottomSheetTheme: _bottomSheetTheme(true),
     popupMenuTheme: _popupMenuTheme(true),
     checkboxTheme: _checkboxTheme(true),
+
     /// §1 — fieldservice's `textDarkSub`; fleet has no named token for this
     /// dark-mode muted-text shade, so it's stated literally here.
     primaryTextTheme: _buildTextTheme(Colors.white, const Color(0xFF9CA3AF)),
@@ -400,9 +471,7 @@ class AppShadows {
 
   static const List<BoxShadow> card = <BoxShadow>[cardShadow];
   static const List<BoxShadow> search = <BoxShadow>[searchShadow];
-  static List<BoxShadow> panel(bool isDark) => <BoxShadow>[
-    panelShadow(isDark),
-  ];
+  static List<BoxShadow> panel(bool isDark) => <BoxShadow>[panelShadow(isDark)];
 }
 
 /// §1 — Status/semantic colours. Use these for every status or stage

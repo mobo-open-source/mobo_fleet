@@ -37,8 +37,8 @@ class AppGroupExpansionTile extends StatelessWidget {
     final displayItemLabel = count == 1
         ? itemLabel
         : (itemLabel.endsWith('y')
-            ? '${itemLabel.substring(0, itemLabel.length - 1)}ies'
-            : '${itemLabel}s');
+              ? '${itemLabel.substring(0, itemLabel.length - 1)}ies'
+              : '${itemLabel}s');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),

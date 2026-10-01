@@ -30,7 +30,10 @@ void main() {
           ChangeNotifierProvider(create: (_) => FleetPermissionProvider()),
         ],
         child: const MaterialApp(
-          home: BottomNavigationBarPage(initialIndex: indexToTest, isTest: true),
+          home: BottomNavigationBarPage(
+            initialIndex: indexToTest,
+            isTest: true,
+          ),
         ),
       ),
     );

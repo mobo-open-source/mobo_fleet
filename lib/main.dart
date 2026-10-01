@@ -111,9 +111,29 @@ class _MyAppState extends State<MyApp> {
           /// Surfaces the offline / back-online / server-unreachable snackbars
           /// app-wide. Without this the handler was never initialised, so a
           /// dropped connection failed silently.
-          builder: (context, child) => ConnectivityListenerWidget(
-            child: child ?? const SizedBox.shrink(),
-          ),
+          ///
+          /// Also applies one app-wide, device-width-aware text scale (see
+          /// `ResponsiveUtils`) on top of whatever the OS accessibility text
+          /// size already is, rather than each of a handful of screens
+          /// declaring its own local, duplicated scaling helper. Clamped at
+          /// both ends so an unusual combination (e.g. a phone-width device
+          /// with the OS's max accessibility text size) can't blow past a
+          /// safe range and break layouts.
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            final systemFactor = mq.textScaler.scale(1.0);
+            final deviceWidthFactor = (mq.size.width / 390.0).clamp(0.9, 1.15);
+            final combinedFactor = (systemFactor * deviceWidthFactor).clamp(
+              0.85,
+              1.6,
+            );
+            return MediaQuery(
+              data: mq.copyWith(textScaler: TextScaler.linear(combinedFactor)),
+              child: ConnectivityListenerWidget(
+                child: child ?? const SizedBox.shrink(),
+              ),
+            );
+          },
           home: const SplashScreen(),
           routes: {
             '/driverDetails': (context) => DriversDetailsPage(),

@@ -4,6 +4,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
@@ -125,27 +126,30 @@ class _DriverDetailsState extends State<DriversDetailsPage> {
               onRefresh: () => _onRefresh(provider),
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    widget.showFromDrivers
-                        ? _buildVehicleDrivingHistory(
-                            provider,
-                            context,
-                            isDarkTheme,
-                          )
-                        : provider.isLoading
-                        ? buildDriverDetailsShimmer(isDarkTheme)
-                        : _driverDetailsWidget(
-                            context: context,
-                            provider: provider,
-                            driverName: driverName,
-                            driverPhone: driverPhone,
-                            driverId: driverId,
-                            isDarkTheme: isDarkTheme,
-                            driverImageProvider: driverImageProvider,
-                          ),
-                  ],
+                child: ResponsiveUtils.constrainedContent(
+                  context,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: [
+                      widget.showFromDrivers
+                          ? _buildVehicleDrivingHistory(
+                              provider,
+                              context,
+                              isDarkTheme,
+                            )
+                          : provider.isLoading
+                          ? buildDriverDetailsShimmer(isDarkTheme)
+                          : _driverDetailsWidget(
+                              context: context,
+                              provider: provider,
+                              driverName: driverName,
+                              driverPhone: driverPhone,
+                              driverId: driverId,
+                              isDarkTheme: isDarkTheme,
+                              driverImageProvider: driverImageProvider,
+                            ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -732,13 +736,18 @@ Widget buildIcon({
 
 Widget buildDrivingHistoryShimmer(bool isDarkTheme) {
   final baseColor = isDarkTheme
-      ? AllDesigns.greyShade800Color
+      ? AllDesigns.greyShade700Color
       : Colors.grey.shade300;
   final highlightColor = isDarkTheme
-      ? AllDesigns.greyShade700Color
+      ? AllDesigns.greyShade600Color
       : Colors.grey.shade100;
   final cardColor = isDarkTheme ? AllDesigns.greyShade800Color : Colors.white;
 
+  /// Only the bone shapes (lines) are wrapped in shimmer below — the card
+  /// itself keeps the real card's own static background, so loading and
+  /// loaded states read as "a card containing grey placeholder lines"
+  /// instead of one flat, undifferentiated block (which is what happens
+  /// when the card background and the bone shapes share the same color).
   Widget line({required double height, double widthFactor = 1.0}) {
     return Align(
       alignment: Alignment.centerLeft,
@@ -747,7 +756,7 @@ Widget buildDrivingHistoryShimmer(bool isDarkTheme) {
         child: Container(
           height: height,
           decoration: BoxDecoration(
-            color: cardColor,
+            color: Colors.white,
             borderRadius: BorderRadius.circular(4),
           ),
         ),
@@ -761,15 +770,15 @@ Widget buildDrivingHistoryShimmer(bool isDarkTheme) {
     itemCount: 5,
     separatorBuilder: (_, __) => const SizedBox(height: 12),
     itemBuilder: (context, index) {
-      return Shimmer.fromColors(
-        baseColor: baseColor,
-        highlightColor: highlightColor,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: cardColor,
-            borderRadius: BorderRadius.circular(12),
-          ),
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Shimmer.fromColors(
+          baseColor: baseColor,
+          highlightColor: highlightColor,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -794,7 +803,7 @@ Widget buildDrivingHistoryShimmer(bool isDarkTheme) {
                         child: Container(
                           height: 12,
                           decoration: BoxDecoration(
-                            color: cardColor,
+                            color: Colors.white,
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
@@ -814,25 +823,31 @@ Widget buildDrivingHistoryShimmer(bool isDarkTheme) {
 }
 
 Widget buildDriverDetailsShimmer(bool isDarkTheme) {
-  return Shimmer.fromColors(
-    baseColor: isDarkTheme ? Colors.grey.shade700 : Colors.grey.shade300,
-    highlightColor: isDarkTheme ? Colors.grey.shade500 : Colors.grey.shade100,
-    child: Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
+  final cardColor = isDarkTheme ? AllDesigns.greyShade800Color : Colors.white;
+  final baseColor = isDarkTheme ? Colors.grey.shade700 : Colors.grey.shade300;
+  final highlightColor = isDarkTheme
+      ? Colors.grey.shade600
+      : Colors.grey.shade100;
+
+  return Column(
+    children: [
+      Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Shimmer.fromColors(
+          baseColor: baseColor,
+          highlightColor: highlightColor,
           child: Row(
             children: [
               Container(
                 width: 50,
                 height: 50,
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.all(Radius.circular(15)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -848,57 +863,79 @@ Widget buildDriverDetailsShimmer(bool isDarkTheme) {
             ],
           ),
         ),
+      ),
 
-        const SizedBox(height: 15),
-        ...List.generate(2, (_) => _vehicleCardShimmer()),
-        const SizedBox(height: 15),
-        ...List.generate(2, (_) => _vehicleCardShimmer()),
-      ],
-    ),
+      const SizedBox(height: 15),
+      ...List.generate(
+        2,
+        (_) => _vehicleCardShimmer(
+          cardColor: cardColor,
+          baseColor: baseColor,
+          highlightColor: highlightColor,
+        ),
+      ),
+      const SizedBox(height: 15),
+      ...List.generate(
+        2,
+        (_) => _vehicleCardShimmer(
+          cardColor: cardColor,
+          baseColor: baseColor,
+          highlightColor: highlightColor,
+        ),
+      ),
+    ],
   );
 }
 
-Widget _vehicleCardShimmer() {
+Widget _vehicleCardShimmer({
+  required Color cardColor,
+  required Color baseColor,
+  required Color highlightColor,
+}) {
   return Container(
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: cardColor,
       borderRadius: BorderRadius.circular(10),
     ),
-    child: Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Container(
-              height: 14,
-              width: 120,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(4),
+    child: Shimmer.fromColors(
+      baseColor: baseColor,
+      highlightColor: highlightColor,
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                height: 14,
+                width: 120,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            Container(
-              height: 20,
-              width: 20,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
+              Container(
+                height: 20,
+                width: 20,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.all(Radius.circular(20)),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          height: 12,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(4),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 10),
+          Container(
+            height: 12,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }

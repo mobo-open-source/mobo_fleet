@@ -338,6 +338,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                     ? Colors.black26
                     : Colors.black54,
               ),
+
               /// Flags an address the field can't accept. Deliberately *not*
               /// the envelope from the prefix: the same glyph on both ends
               /// reads as decoration rather than a warning, so a red copy of

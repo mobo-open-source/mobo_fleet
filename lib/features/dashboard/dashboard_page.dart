@@ -10,6 +10,8 @@ import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/responsive_utils.dart';
+import '../../core/utils/safe_image_bytes.dart';
 import '../../shared/widgets/avatars/initials_avatar.dart';
 import 'package:mobo_projects/models/model_fleet_dashboard_data.dart';
 import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_provider.dart';
@@ -69,126 +71,226 @@ class _DashboardPageState extends State<DashboardPage> {
         color: AppTheme.primaryColor,
         child: Padding(
           padding: const EdgeInsets.all(15),
-          child: Consumer<DashboardProvider>(
-            builder: (context, provider, _) {
-              if (!provider.isDashboardDataLoading &&
-                  provider.modelFleetDashboardData == null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  provider.fetchDashboardNewData(context);
-                });
-              }
-              if (provider.isDashboardDataLoading ||
-                  provider.modelFleetDashboardData == null) {
-                return dashboardShimmerWidget(context, isDarkTheme);
-              }
-              final data = provider.modelFleetDashboardData;
-              if (provider.isDashboardDataLoading || data == null) {
-                return dashboardShimmerWidget(context, isDarkTheme);
-              }
+          child: ResponsiveUtils.constrainedContent(
+            context,
+            Consumer<DashboardProvider>(
+              builder: (context, provider, _) {
+                if (!provider.isDashboardDataLoading &&
+                    provider.modelFleetDashboardData == null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    provider.fetchDashboardNewData(context);
+                  });
+                }
+                if (provider.isDashboardDataLoading ||
+                    provider.modelFleetDashboardData == null) {
+                  return dashboardShimmerWidget(context, isDarkTheme);
+                }
+                final data = provider.modelFleetDashboardData;
+                if (provider.isDashboardDataLoading || data == null) {
+                  return dashboardShimmerWidget(context, isDarkTheme);
+                }
 
-              if (data.quickStats == null) {
-                return Center(
+                if (data.quickStats == null) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          height: 120,
+                          width: 120,
+                          child: Lottie.asset(
+                            'assets/lotties/empty ghost.json',
+                            repeat: true,
+                            animate: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        buildText(
+                          text: "No Records Available",
+                          fontSize: 18,
+                          fontWeight: FontWeight.normal,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                final quickStats = data.quickStats;
+                final costOverview = data.costOverview;
+                final upcoming = data.upcoming;
+
+                return SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        height: 120,
-                        width: 120,
-                        child: Lottie.asset(
-                          'assets/lotties/empty ghost.json',
-                          repeat: true,
-                          animate: true,
+                      buildWelcomeCard(
+                        context: context,
+                        wishText:
+                            "Good ${provider.greetings} ${provider.userName}!",
+                        wishTextFontSize: 19,
+                        subText: "Manage Your Fleet Operation Efficiently",
+                        subTextColor: AppTheme.secondaryColor,
+                        subTextFontSize: 13,
+                        provider: provider,
+                        isDarkTheme: isDarkTheme,
+                      ),
+                      const SizedBox(height: 18),
+                      buildText(
+                        text: "Quick Stats",
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: isDarkTheme ? Colors.white : Colors.black87,
+                      ),
+                      const SizedBox(height: 15),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 8,
+                                bottom: 10,
+                                left: 8,
+                              ),
+                              child: buildWidgetQuickStats(
+                                isDarkTheme: isDarkTheme,
+                                context: context,
+                                count: quickStats?.totalVehicles.toInt() ?? 0,
+                                headText: "Total vehicles",
+                                subtext: "Count of Total vehicles",
+                                color: StatusColors.green,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(FleetTabs.vehicles),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 8),
+                              child: buildWidgetQuickStats(
+                                isDarkTheme: isDarkTheme,
+
+                                context: context,
+                                count: quickStats?.activeDrivers.toInt() ?? 0,
+                                headText: "Active Drivers",
+                                subtext: "Count of Active Drivers",
+                                color: StatusColors.blue,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(FleetTabs.drivers),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 8),
+                              child: buildWidgetQuickStats(
+                                isDarkTheme: isDarkTheme,
+                                context: context,
+                                count:
+                                    quickStats?.vehiclesInService.toInt() ?? 0,
+                                headText: "Vehicle Service",
+                                subtext: "Vehicles in service",
+                                color: StatusColors.orange,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(
+                                      FleetTabs.activity,
+                                      activityTabIndex: ActivityTabs.service,
+                                    ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 8,
+                                bottom: 8,
+                                right: 8,
+                              ),
+                              child: buildWidgetQuickStats(
+                                isDarkTheme: isDarkTheme,
+
+                                context: context,
+                                count: quickStats?.vehiclesInUse.toInt() ?? 0,
+                                headText: "Vehicle (in use)",
+                                subtext: "Vehicles currently in use",
+                                color: Colors.deepPurple,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(FleetTabs.vehicles),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 20),
+
                       buildText(
-                        text: "No Records Available",
+                        text: "Cost Overview",
+                        fontWeight: FontWeight.bold,
                         fontSize: 18,
-                        fontWeight: FontWeight.normal,
+                        color: isDarkTheme ? Colors.white : Colors.black87,
                       ),
-                    ],
-                  ),
-                );
-              }
 
-              final quickStats = data.quickStats;
-              final costOverview = data.costOverview;
-              final upcoming = data.upcoming;
-
-              return SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    buildWelcomeCard(
-                      context: context,
-                      wishText:
-                          "Good ${provider.greetings} ${provider.userName}!",
-                      wishTextFontSize: 19,
-                      subText: "Manage Your Fleet Operation Efficiently",
-                      subTextColor: AppTheme.secondaryColor,
-                      subTextFontSize: 13,
-                      provider: provider,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 18),
-                    buildText(
-                      text: "Quick Stats",
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: isDarkTheme ? Colors.white : Colors.black87,
-                    ),
-                    const SizedBox(height: 15),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                      const SizedBox(height: 10),
+                      StaggeredGrid.count(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: 8,
-                              bottom: 10,
-                              left: 8,
-                            ),
-                            child: buildWidgetQuickStats(
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 1,
+                            child: buildWidgetCostOverview(
                               isDarkTheme: isDarkTheme,
+
                               context: context,
-                              count: quickStats?.totalVehicles.toInt() ?? 0,
-                              headText: "Total vehicles",
-                              subtext: "Count of Total vehicles",
+                              costOverviewCount:
+                                  costOverview?.monthlyFleetCost.toDouble() ??
+                                  0.00,
+                              costOverviewMainText: "Monthly Fleet cost",
+                              costOverviewSubText: "Monthly cost of fleet",
                               color: StatusColors.green,
+                              icon: HugeIcons.strokeRoundedProfile,
                               onTap: () => context
                                   .read<BottomNavigationBarProvider>()
-                                  .openTab(FleetTabs.vehicles),
+                                  .openTab(FleetTabs.activity),
                             ),
                           ),
-                          const SizedBox(width: 12),
-
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8, bottom: 8),
-                            child: buildWidgetQuickStats(
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 1,
+                            child: buildWidgetCostOverview(
                               isDarkTheme: isDarkTheme,
 
                               context: context,
-                              count: quickStats?.activeDrivers.toInt() ?? 0,
-                              headText: "Active Drivers",
-                              subtext: "Count of Active Drivers",
+                              costOverviewCount:
+                                  costOverview?.fuelCost.toDouble() ?? 0.00,
+                              costOverviewMainText: "Fuel Cost",
+                              costOverviewSubText: "Fuel expenses",
                               color: StatusColors.blue,
+                              icon: HugeIcons.strokeRoundedProfile,
                               onTap: () => context
                                   .read<BottomNavigationBarProvider>()
-                                  .openTab(FleetTabs.drivers),
+                                  .openTab(
+                                    FleetTabs.activity,
+                                    activityTabIndex: ActivityTabs.fuel,
+                                  ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8, bottom: 8),
-                            child: buildWidgetQuickStats(
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 2,
+                            child: buildWidgetCostOverview(
                               isDarkTheme: isDarkTheme,
                               context: context,
-                              count: quickStats?.vehiclesInService.toInt() ?? 0,
-                              headText: "Vehicle Service",
-                              subtext: "Vehicles in service",
+                              costOverviewCount:
+                                  costOverview?.serviceAndRepairCost
+                                      .toDouble() ??
+                                  0.00,
+                              costOverviewMainText: "Service & Repair",
+                              costOverviewSubText: "Maintenance expenses",
                               color: StatusColors.orange,
+                              icon: HugeIcons.strokeRoundedProfile,
                               onTap: () => context
                                   .read<BottomNavigationBarProvider>()
                                   .openTab(
@@ -197,205 +299,110 @@ class _DashboardPageState extends State<DashboardPage> {
                                   ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: 8,
-                              bottom: 8,
-                              right: 8,
-                            ),
-                            child: buildWidgetQuickStats(
-                              isDarkTheme: isDarkTheme,
-
-                              context: context,
-                              count: quickStats?.vehiclesInUse.toInt() ?? 0,
-                              headText: "Vehicle (in use)",
-                              subtext: "Vehicles currently in use",
-                              color: Colors.deepPurple,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(FleetTabs.vehicles),
-                            ),
-                          ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 20),
+                      const SizedBox(height: 20),
 
-                    buildText(
-                      text: "Cost Overview",
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: isDarkTheme ? Colors.white : Colors.black87,
-                    ),
-
-                    const SizedBox(height: 10),
-                    StaggeredGrid.count(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      children: [
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 1,
-                          child: buildWidgetCostOverview(
-                            isDarkTheme: isDarkTheme,
-
-                            context: context,
-                            costOverviewCount:
-                                costOverview?.monthlyFleetCost.toDouble() ??
-                                0.00,
-                            costOverviewMainText: "Monthly Fleet cost",
-                            costOverviewSubText: "Monthly cost of fleet",
-                            color: StatusColors.green,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(FleetTabs.activity),
+                      buildText(
+                        text: "Cost Analysis",
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: isDarkTheme ? Colors.white : Colors.black87,
+                      ),
+                      const SizedBox(height: 10),
+                      buildCostTrendChart(
+                        isDarkTheme: isDarkTheme,
+                        data: data.monthlyCostTrend,
+                      ),
+                      const SizedBox(height: 10),
+                      buildCostBreakdownCard(
+                        isDarkTheme: isDarkTheme,
+                        fuelCost: costOverview?.fuelCost.toDouble() ?? 0.0,
+                        serviceCost:
+                            (costOverview?.serviceAndRepairCost.toDouble() ??
+                                0.0) -
+                            (costOverview?.fuelCost.toDouble() ?? 0.0),
+                        contractCost:
+                            costOverview?.contractCost.toDouble() ?? 0.0,
+                      ),
+                      const SizedBox(height: 20),
+                      buildText(
+                        text: "Upcoming",
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: isDarkTheme ? Colors.white : Colors.black87,
+                      ),
+                      const SizedBox(height: 10),
+                      StaggeredGrid.count(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        children: [
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 1,
+                            child: buildWidgetUpcoming(
+                              isDarkTheme: isDarkTheme,
+                              context: context,
+                              upcomingCount:
+                                  upcoming?.contractRenewal.toDouble() ?? 0.00,
+                              upcomingMainText: "Contract renewals",
+                              upcomingSubText: "Contracts to renew",
+                              color: StatusColors.green,
+                              icon: HugeIcons.strokeRoundedProfile,
+                              onTap: () => context
+                                  .read<BottomNavigationBarProvider>()
+                                  .openTab(
+                                    FleetTabs.activity,
+                                    activityTabIndex: ActivityTabs.contract,
+                                  ),
+                            ),
                           ),
-                        ),
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 1,
-                          child: buildWidgetCostOverview(
-                            isDarkTheme: isDarkTheme,
-
-                            context: context,
-                            costOverviewCount:
-                                costOverview?.fuelCost.toDouble() ?? 0.00,
-                            costOverviewMainText: "Fuel Cost",
-                            costOverviewSubText: "Fuel expenses",
-                            color: StatusColors.blue,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(
-                                  FleetTabs.activity,
-                                  activityTabIndex: ActivityTabs.fuel,
-                                ),
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 1,
+                            child: buildWidgetUpcoming(
+                              isDarkTheme: isDarkTheme,
+                              context: context,
+                              upcomingCount:
+                                  upcoming?.serviceDues.toDouble() ?? 0.00,
+                              upcomingMainText: "Services due",
+                              upcomingSubText: "Pending services",
+                              color: StatusColors.blue,
+                              icon: HugeIcons.strokeRoundedProfile,
+                              onTap: () => context
+                                  .read<BottomNavigationBarProvider>()
+                                  .openTab(
+                                    FleetTabs.activity,
+                                    activityTabIndex: ActivityTabs.service,
+                                  ),
+                            ),
                           ),
-                        ),
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 2,
-                          child: buildWidgetCostOverview(
-                            isDarkTheme: isDarkTheme,
-                            context: context,
-                            costOverviewCount:
-                                costOverview?.serviceAndRepairCost.toDouble() ??
-                                0.00,
-                            costOverviewMainText: "Service & Repair",
-                            costOverviewSubText: "Maintenance expenses",
-                            color: StatusColors.orange,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(
-                                  FleetTabs.activity,
-                                  activityTabIndex: ActivityTabs.service,
-                                ),
+                          StaggeredGridTile.fit(
+                            crossAxisCellCount: 2,
+                            child: buildWidgetUpcoming(
+                              isDarkTheme: isDarkTheme,
+                              context: context,
+                              upcomingCount:
+                                  upcoming?.insuranceExpiry.toDouble() ?? 0.00,
+                              upcomingMainText: "Insurance expiry",
+                              upcomingSubText: "Insurance expiration",
+                              color: StatusColors.orange,
+                              icon: HugeIcons.strokeRoundedProfile,
+                              onTap: () => context
+                                  .read<BottomNavigationBarProvider>()
+                                  .openTab(
+                                    FleetTabs.activity,
+                                    activityTabIndex: ActivityTabs.contract,
+                                  ),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    buildText(
-                      text: "Cost Analysis",
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: isDarkTheme ? Colors.white : Colors.black87,
-                    ),
-                    const SizedBox(height: 10),
-                    buildCostTrendChart(
-                      isDarkTheme: isDarkTheme,
-                      data: data.monthlyCostTrend,
-                    ),
-                    const SizedBox(height: 10),
-                    buildCostBreakdownCard(
-                      isDarkTheme: isDarkTheme,
-                      fuelCost: costOverview?.fuelCost.toDouble() ?? 0.0,
-                      serviceCost:
-                          (costOverview?.serviceAndRepairCost.toDouble() ??
-                              0.0) -
-                          (costOverview?.fuelCost.toDouble() ?? 0.0),
-                      contractCost:
-                          costOverview?.contractCost.toDouble() ?? 0.0,
-                    ),
-                    const SizedBox(height: 20),
-                    buildText(
-                      text: "Upcoming",
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: isDarkTheme ? Colors.white : Colors.black87,
-                    ),
-                    const SizedBox(height: 10),
-                    StaggeredGrid.count(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      children: [
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 1,
-                          child: buildWidgetUpcoming(
-                            isDarkTheme: isDarkTheme,
-                            context: context,
-                            upcomingCount:
-                                upcoming?.contractRenewal.toDouble() ?? 0.00,
-                            upcomingMainText: "Contract renewals",
-                            upcomingSubText: "Contracts to renew",
-                            color: StatusColors.green,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(
-                                  FleetTabs.activity,
-                                  activityTabIndex: ActivityTabs.contract,
-                                ),
-                          ),
-                        ),
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 1,
-                          child: buildWidgetUpcoming(
-                            isDarkTheme: isDarkTheme,
-                            context: context,
-                            upcomingCount:
-                                upcoming?.serviceDues.toDouble() ?? 0.00,
-                            upcomingMainText: "Services due",
-                            upcomingSubText: "Pending services",
-                            color: StatusColors.blue,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(
-                                  FleetTabs.activity,
-                                  activityTabIndex: ActivityTabs.service,
-                                ),
-                          ),
-                        ),
-                        StaggeredGridTile.fit(
-                          crossAxisCellCount: 2,
-                          child: buildWidgetUpcoming(
-                            isDarkTheme: isDarkTheme,
-                            context: context,
-                            upcomingCount:
-                                upcoming?.insuranceExpiry.toDouble() ?? 0.00,
-                            upcomingMainText: "Insurance expiry",
-                            upcomingSubText: "Insurance expiration",
-                            color: StatusColors.orange,
-                            icon: HugeIcons.strokeRoundedProfile,
-                            onTap: () => context
-                                .read<BottomNavigationBarProvider>()
-                                .openTab(
-                                  FleetTabs.activity,
-                                  activityTabIndex: ActivityTabs.contract,
-                                ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
+                          const SizedBox(height: 10),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -440,8 +447,21 @@ Widget buildWelcomeCard({
   required DashboardProvider provider,
   required bool isDarkTheme,
 }) {
-  final hasAvatar =
-      provider.uint8list != null && provider.uint8list!.isNotEmpty;
+  /// Odoo's `image_1920` returns `false` (not simply absent) when unset, and
+  /// a stale/truncated sync can leave a few garbage bytes behind either way
+  /// — both read as "non-null"/"non-empty" to a bare check, but neither
+  /// decodes as an image, which throws an uncaught "Invalid image data"
+  /// exception on every frame even though the `errorBuilder` below already
+  /// recovers visually.
+  final safeAvatarBytes = safeImageBytes(provider.uint8list);
+  final hasAvatar = safeAvatarBytes != null;
+
+  /// The user's name/greeting/avatar load in a second, separate step after
+  /// the dashboard's own stats/charts (see `fetchUserDetails` in
+  /// `initState`), so this card can still be asked to render before that
+  /// step finishes — showing "Good !" next to a bare "?" placeholder rather
+  /// than the shimmer the rest of the dashboard shows while loading.
+  final isUserDataLoading = provider.userName.isEmpty;
 
   return Container(
     key: const Key('welcome_card'),
@@ -452,54 +472,114 @@ Widget buildWelcomeCard({
     ),
     child: Padding(
       padding: const EdgeInsets.only(left: 15, right: 15, top: 28, bottom: 28),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: isUserDataLoading
+          ? _buildWelcomeCardShimmer()
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  wishText ?? '',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        wishText ?? '',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                      ),
+                      Text(
+                        subText ?? '',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w400,
+                          color: Colors.white,
+                        ),
+                        overflow: TextOverflow.visible,
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  subText ?? '',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w400,
-                    color: Colors.white,
-                  ),
-                  overflow: TextOverflow.visible,
-                ),
+                hasAvatar
+                    ? ClipOval(
+                        key: const Key('welcome_avatar'),
+                        child: Image.memory(
+                          safeAvatarBytes,
+
+                          /// Matches the no-photo `InitialsAvatar` fallback
+                          /// below (and the shimmer placeholder) exactly —
+                          /// they used to be 50px against this branch's 68px,
+                          /// so the whole card visibly shrank the moment a
+                          /// user with a real profile photo finished loading.
+                          height: 68,
+                          width: 68,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) {
+                            return InitialsAvatar(
+                              name: provider.userName,
+                              diameter: 68,
+                            );
+                          },
+                        ),
+                      )
+                    : InitialsAvatar(
+                        key: const Key('welcome_avatar'),
+                        name: provider.userName,
+                        diameter: 68,
+                      ),
               ],
             ),
-          ),
-          hasAvatar
-              ? ClipOval(
-                  key: const Key('welcome_avatar'),
-                  child: Image.memory(
-                    provider.uint8list!,
-                    height: 50,
-                    width: 50,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return InitialsAvatar(
-                        name: provider.userName,
-                        diameter: 50,
-                      );
-                    },
-                  ),
-                )
-              : InitialsAvatar(
-                  key: const Key('welcome_avatar'),
-                  name: provider.userName,
-                  diameter: 68,
+    ),
+  );
+}
+
+/// Shimmer placeholder for [buildWelcomeCard] while the user's name/avatar
+/// are still loading — white opacity pairs on the card's own primary-color
+/// background per the dashboard greeting card's loading spec, matching the
+/// two-line text block and the avatar circle it stands in for.
+Widget _buildWelcomeCardShimmer() {
+  return Shimmer.fromColors(
+    key: const Key('welcome_card_shimmer'),
+    baseColor: Colors.white.withValues(alpha: 0.25),
+    highlightColor: Colors.white.withValues(alpha: 0.5),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 18,
+                width: 190,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
                 ),
-        ],
-      ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                height: 13,
+                width: 220,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Container(
+          width: 68,
+          height: 68,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white,
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -532,11 +612,16 @@ Widget buildWidgetQuickStats({
   VoidCallback? onTap,
 }) {
   final size = MediaQuery.of(context).size;
+
+  /// Capped so this card doesn't balloon into an oversized tile on a
+  /// tablet or landscape phone, where 70% of the screen is a much larger
+  /// absolute width than on the portrait phone this fraction was tuned for.
+  final cardWidth = ResponsiveUtils.cappedFractionalWidth(context, 0.7);
   return _tappableTile(
     onTap: onTap,
     child: Container(
       key: const Key('test_case_quick_stats_container_key'),
-      width: size.width * 0.7,
+      width: cardWidth,
       decoration: BoxDecoration(
         color: isDarkTheme
             ? AllDesigns.greyShade800Color
@@ -569,7 +654,7 @@ Widget buildWidgetQuickStats({
             buildText(
               text: count.toString(),
               fontWeight: FontWeight.w800,
-              fontSize: 30,
+              fontSize: 20,
               height: 1.1,
             ),
             const SizedBox(height: 10),
@@ -641,7 +726,7 @@ Widget buildWidgetCostOverview({
                     fit: BoxFit.scaleDown,
                     child: buildText(
                       text: costOverviewCount.toString(),
-                      fontSize: 30,
+                      fontSize: 20,
                       fontWeight: FontWeight.w800,
                       height: 1.1,
                     ),
@@ -1013,7 +1098,7 @@ Widget buildWidgetUpcoming({
                     fit: BoxFit.scaleDown,
                     child: buildText(
                       text: upcomingCount.toString(),
-                      fontSize: 30,
+                      fontSize: 20,
                       fontWeight: FontWeight.w800,
                       height: 1.1,
                     ),
@@ -1094,7 +1179,7 @@ Widget dashboardShimmerWidget(BuildContext context, bool isDarkTheme) {
                 (_) => Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: _box(
-                    width: size.width * 0.7,
+                    width: ResponsiveUtils.cappedFractionalWidth(context, 0.7),
                     height: 120,
                     color: boxColor,
                   ),

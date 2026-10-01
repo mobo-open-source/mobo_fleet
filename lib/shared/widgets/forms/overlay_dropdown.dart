@@ -29,7 +29,8 @@ class OverlayDropdownField<T> extends StatefulWidget {
   });
 
   @override
-  State<OverlayDropdownField<T>> createState() => _OverlayDropdownFieldState<T>();
+  State<OverlayDropdownField<T>> createState() =>
+      _OverlayDropdownFieldState<T>();
 }
 
 class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
@@ -56,18 +57,28 @@ class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
     if (widget.options.isEmpty) return;
 
     final renderBox = context.findRenderObject() as RenderBox?;
-    final fieldWidth = renderBox?.size.width ?? MediaQuery.of(context).size.width;
+    final fieldWidth =
+        renderBox?.size.width ?? MediaQuery.of(context).size.width;
     final isDark = widget.isDark;
 
     const double itemHeight = 44.0;
-    const double listPadding = 16.0; /// 8 + 8
+    const double listPadding = 16.0;
+
+    /// 8 + 8
 
     _overlayEntry = OverlayEntry(
       builder: (overlayContext) => Stack(
         children: [
+          /// Opaque, not translucent: a translucent full-screen
+          /// `GestureDetector` still lets the SAME tap reach the field
+          /// underneath, whose own `onTap` is `_toggleOverlay` — checking
+          /// `_overlayEntry == null` to decide open vs. close. Since this
+          /// barrier's `_removeOverlay` fires first (being on top) and nulls
+          /// that field, the field's own handler would then see "closed" and
+          /// immediately reopen it for the very same tap meant to close it.
           Positioned.fill(
             child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onTap: _removeOverlay,
             ),
           ),
@@ -183,7 +194,8 @@ class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
                 });
               }
 
-              final String display = (current != null && current.label.isNotEmpty)
+              final String display =
+                  (current != null && current.label.isNotEmpty)
                   ? current.label
                   : widget.hintText;
               final bool isEmpty = current == null || current.label.isEmpty;
@@ -207,7 +219,9 @@ class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
                       ),
                     ),
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF2A2A2A) : const Color(0xffF8FAFB),
+                    fillColor: isDark
+                        ? const Color(0xFF2A2A2A)
+                        : const Color(0xffF8FAFB),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 14,
@@ -224,9 +238,15 @@ class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
                           style: TextStyle(
                             color: isEmpty
                                 ? (isDark ? Colors.white54 : Colors.grey[600])
-                                : (isDark ? Colors.white70 : const Color(0xff000000)),
-                            fontStyle: isEmpty ? FontStyle.italic : FontStyle.normal,
-                            fontWeight: isEmpty ? FontWeight.w400 : FontWeight.w600,
+                                : (isDark
+                                      ? Colors.white70
+                                      : const Color(0xff000000)),
+                            fontStyle: isEmpty
+                                ? FontStyle.italic
+                                : FontStyle.normal,
+                            fontWeight: isEmpty
+                                ? FontWeight.w400
+                                : FontWeight.w600,
                           ),
                         ),
                       ),
@@ -235,7 +255,9 @@ class _OverlayDropdownFieldState<T> extends State<OverlayDropdownField<T>> {
                             ? Icons.keyboard_arrow_down
                             : Icons.keyboard_arrow_up,
                         size: 20,
-                        color: widget.enabled ? Colors.black54 : Colors.black26,
+                        color: widget.enabled
+                            ? (isDark ? Colors.white70 : Colors.black54)
+                            : (isDark ? Colors.white24 : Colors.black26),
                       ),
                     ],
                   ),

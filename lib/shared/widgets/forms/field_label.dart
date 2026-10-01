@@ -8,10 +8,7 @@ import '../../../core/theme/app_theme.dart';
 /// size and family and stays visually attached to it.
 const TextSpan kRequiredMarker = TextSpan(
   text: ' *',
-  style: TextStyle(
-    color: StatusColors.red,
-    fontWeight: FontWeight.bold,
-  ),
+  style: TextStyle(color: StatusColors.red, fontWeight: FontWeight.bold),
 );
 
 /// Builds a field label, appending the §6 required marker when [isRequired].

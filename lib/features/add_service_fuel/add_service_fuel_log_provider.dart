@@ -1,6 +1,7 @@
 import 'dart:developer';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
+import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 import 'package:mobo_projects/models/model_service_type_list.dart';
 import 'package:mobo_projects/models/model_vehicles_list.dart';
 import 'package:mobo_projects/models/model_vendors_list.dart';
@@ -176,53 +177,60 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
   ///Toggle List
   Future<void> toggleVehicleList(BuildContext context) async {
-    if (!showVehicleList &&
-        (modelVehicleList == null || modelVehicleList!.records.isEmpty)) {
-      await fetchVehiclesList();
-    }
+    final opening = !showVehicleList;
 
     ///  validate when closing dropdown
-    if (showVehicleList) {
+    if (!opening) {
       validateTypedVehicle(context);
     }
 
     showVehicleList = !showVehicleList;
     notifyListeners();
+
+    if (opening &&
+        (modelVehicleList == null || modelVehicleList!.records.isEmpty)) {
+      await fetchVehiclesList();
+    }
   }
 
   Future<void> toggleServiceList(BuildContext context) async {
-    if (!showServiceList &&
-        (modelServiceTypeList == null ||
-            modelServiceTypeList!.records.isEmpty)) {
-      await fetchServiceList();
-    }
+    final opening = !showServiceList;
 
     ///  validate when closing dropdown
-    if (showServiceList) {
+    if (!opening) {
       validateTypedService(context);
     }
 
     showServiceList = !showServiceList;
     notifyListeners();
+
+    if (opening &&
+        (modelServiceTypeList == null ||
+            modelServiceTypeList!.records.isEmpty)) {
+      await fetchServiceList();
+    }
   }
 
   Future<void> toggleVendorsList() async {
-    if (!showVendorsList &&
+    final opening = !showVendorsList;
+    showVendorsList = !showVendorsList;
+    notifyListeners();
+
+    if (opening &&
         (modelVendorsList == null || modelVendorsList!.records.isEmpty)) {
       await fetchVendorsList();
     }
-    showVendorsList = !showVendorsList;
-    notifyListeners();
   }
 
   Future<void> toggleDriversList() async {
-    if (!showDriversList &&
+    final opening = !showDriversList;
+    showDriversList = !showDriversList;
+    notifyListeners();
+
+    if (opening &&
         (modelDriversList == null || modelDriversList!.records.isEmpty)) {
       await fetchDriversList();
     }
-
-    showDriversList = !showDriversList;
-    notifyListeners();
   }
 
   /// Update Search
@@ -482,38 +490,33 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
+  /// Sets the log date from [MoboDateField]'s `onChanged`, writing
+  /// `dateController.text` in the exact same `yyyy-MM-dd` format
+  /// [chooseDate] always has — what `createServiceLog`/`updateServiceLog`
+  /// send straight to Odoo as the `date` field. `null` (a cleared field)
+  /// empties the controller.
+  void setSelectedDate(DateTime? date) {
+    if (date == null) {
+      dateController.clear();
+    } else {
+      initialDate = date;
+      dateController.text =
+          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
+    }
+    notifyListeners();
+  }
+
   /// Date Picker
   Future<void> chooseDate(BuildContext context) async {
     final DateTime today = DateTime.now();
     final DateTime safeInitialDate = initialDate.isBefore(today)
         ? today
         : initialDate;
-    final DateTime? pickedDate = await showDatePicker(
+    final DateTime? pickedDate = await MoboDatePicker.show(
       context: context,
       initialDate: safeInitialDate,
       firstDate: today,
       lastDate: DateTime(2100),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Theme.of(context).primaryColor,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black87,
-            ),
-            datePickerTheme: DatePickerThemeData(
-              dividerColor: Colors.transparent,
-              headerBackgroundColor: Theme.of(context).primaryColor,
-              headerForegroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
     if (pickedDate != null) {
       initialDate = pickedDate;

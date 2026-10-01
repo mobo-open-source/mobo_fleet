@@ -38,8 +38,7 @@ class EmptyState extends StatelessWidget {
       color: isDark ? Colors.grey[600] : Colors.grey[400],
     );
 
-    final Widget illustration =
-        (lottieAsset != null && lottieAsset!.isNotEmpty)
+    final Widget illustration = (lottieAsset != null && lottieAsset!.isNotEmpty)
         ? Lottie.asset(
             lottieAsset!,
             width: 220,

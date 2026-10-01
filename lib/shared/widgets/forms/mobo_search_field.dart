@@ -1,17 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/app_theme.dart';
 
 /// The app's list search bar.
 ///
 /// Two separate card-like surfaces sitting side by side: the search field,
-/// and a square filter button to its right. Both share a 10px corner radius,
+/// and a square filter button to its right. Both share a 12px corner radius,
 /// are borderless at rest and carry the same soft drop shadow. Focus brings
 /// up a brand-coloured ring on the field only.
 ///
-/// The filter button is always rendered, with or without [onFilterTap], so
-/// the toolbar never changes shape between screens or between tabs on the
-/// same screen; it simply doesn't respond to taps when no handler is wired up.
+/// The filter button is only rendered when [onFilterTap] is supplied — a
+/// screen (or tab) with no filter sheet gets a full-width search field
+/// instead of a dead button, matching the reference search workflow.
+///
+/// Typing debounces for 450ms before [onChanged] fires, so a fast typist
+/// collapses into a single request instead of one per keystroke; pressing
+/// the keyboard's search action bypasses the wait and fires immediately.
 class MoboSearchField extends StatefulWidget {
   final TextEditingController controller;
   final String hintText;
@@ -22,12 +29,8 @@ class MoboSearchField extends StatefulWidget {
   final VoidCallback? onClear;
 
   /// When set, the trailing filter button opens the screen's filter sheet.
-  /// With no handler the same button is shown but is purely decorative, so
-  /// the toolbar's look never changes based on this.
+  /// With no handler the button is omitted entirely.
   final VoidCallback? onFilterTap;
-
-  /// Shows the small primary dot on the filter button.
-  final bool hasActiveFilters;
 
   final bool enabled;
   final FocusNode? focusNode;
@@ -41,7 +44,6 @@ class MoboSearchField extends StatefulWidget {
     this.onSubmitted,
     this.onClear,
     this.onFilterTap,
-    this.hasActiveFilters = false,
     this.enabled = true,
     this.focusNode,
     this.autofocus = false,
@@ -63,6 +65,15 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
   FocusNode get _focusNode =>
       widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
+  /// How long to wait after the user stops typing before actually searching.
+  /// Firing a request on every keystroke means several requests can be in
+  /// flight at once, and a stale one for an earlier, broader query could
+  /// resolve after a newer one and silently overwrite it with outdated
+  /// results. Waiting for typing to pause collapses a whole word into a
+  /// single request.
+  static const Duration _debounce = Duration(milliseconds: 450);
+  Timer? _debounceTimer;
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +83,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     widget.controller.removeListener(_onTextChanged);
     _focusNode.removeListener(_onFocusChanged);
     _internalFocusNode?.dispose();
@@ -87,23 +99,39 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
     if (mounted) setState(() => _hasFocus = _focusNode.hasFocus);
   }
 
+  void _onFieldChanged(String value) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(_debounce, () => widget.onChanged?.call(value));
+  }
+
+  void _onFieldSubmitted(String value) {
+    // The keyboard's search/done action means typing is definitely
+    // complete — search right away instead of waiting out the debounce.
+    _debounceTimer?.cancel();
+    widget.onChanged?.call(value);
+    widget.onSubmitted?.call(value);
+  }
+
   static const double _height = 48;
 
   /// Field and button share one corner radius so the two surfaces read as a
   /// matched pair.
-  static const double _fieldRadius = 10;
-  static const double _buttonRadius = 10;
+  static const double _fieldRadius = 12;
+  static const double _buttonRadius = 12;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasFilter = widget.onFilterTap != null;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: _buildField(isDark)),
-        const SizedBox(width: 12),
-        _buildFilterButton(isDark),
+        if (hasFilter) ...[
+          const SizedBox(width: 12),
+          _buildFilterButton(isDark),
+        ],
       ],
     );
   }
@@ -126,7 +154,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(_fieldRadius),
-        boxShadow: AppShadows.search,
+        boxShadow: isDark ? const [] : AppShadows.search,
       ),
       child: SizedBox(
         height: _height,
@@ -139,6 +167,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
               width: 2,
             ),
           ),
+
           /// The icon and the input are laid out by this Row rather than by
           /// `InputDecoration`'s prefixIcon. `InputDecorator` derives its own
           /// content height from the tallest of (prefix, input, suffix) and
@@ -164,8 +193,13 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
                     focusNode: _focusNode,
                     autofocus: widget.autofocus,
                     enabled: widget.enabled,
-                    onChanged: widget.onChanged,
-                    onSubmitted: widget.onSubmitted,
+                    onChanged: widget.onChanged == null
+                        ? null
+                        : _onFieldChanged,
+                    onSubmitted:
+                        widget.onChanged == null && widget.onSubmitted == null
+                        ? null
+                        : _onFieldSubmitted,
                     textInputAction: TextInputAction.search,
                     cursorColor: AppTheme.primaryColor,
 
@@ -203,11 +237,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
                 ),
                 if (hasText)
                   IconButton(
-                    icon: Icon(
-                      Icons.clear_rounded,
-                      color: iconColor,
-                      size: 18,
-                    ),
+                    icon: Icon(Icons.clear_rounded, color: iconColor, size: 18),
                     tooltip: 'Clear search',
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
@@ -217,6 +247,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
                     padding: EdgeInsets.zero,
                     onPressed: widget.enabled
                         ? () {
+                            _debounceTimer?.cancel();
                             widget.controller.clear();
                             widget.onChanged?.call('');
                             widget.onClear?.call();
@@ -233,10 +264,11 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
   }
 
   Widget _buildFilterButton(bool isDark) {
+    final iconColor = isDark ? Colors.white : const Color(0xFF5F5F5F);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(_buttonRadius),
-        boxShadow: AppShadows.search,
+        boxShadow: isDark ? const [] : AppShadows.search,
       ),
       child: Material(
         color: isDark ? Colors.grey[850] : Colors.white,
@@ -247,27 +279,13 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
           child: SizedBox(
             width: _height,
             height: _height,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(
-                  Icons.filter_alt_outlined,
-                  size: 22,
-                  color: isDark ? Colors.white70 : const Color(0xFF5F5F5F),
-                ),
-                if (widget.hasActiveFilters)
-                  const Positioned(
-                    top: 12,
-                    right: 12,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryColor,
-                        shape: BoxShape.circle,
-                      ),
-                      child: SizedBox(width: 7, height: 7),
-                    ),
-                  ),
-              ],
+            child: Center(
+              child: SvgPicture.asset(
+                'assets/icons/new_filter.svg',
+                width: 18,
+                height: 18,
+                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+              ),
             ),
           ),
         ),

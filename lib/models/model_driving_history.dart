@@ -21,7 +21,6 @@ class ModelDrivingHistory {
   };
 }
 
-
 class Record {
   Record({
     required this.id,
@@ -91,7 +90,6 @@ class Record {
       dateEnd == null ? "-" : DateFormat('dd MMM yyyy').format(dateEnd!);
 }
 
-
 class Id {
   Id({required this.id, required this.displayName});
 
@@ -102,15 +100,13 @@ class Id {
     return Id(
       id: json["id"] ?? 0,
       displayName:
-      (json["display_name"] == null || json["display_name"] == false)
+          (json["display_name"] == null || json["display_name"] == false)
           ? "-"
           : json["display_name"],
     );
   }
 
-  Map<String, dynamic> toJson() =>
-      {"id": id, "display_name": displayName};
+  Map<String, dynamic> toJson() => {"id": id, "display_name": displayName};
 
   String get safeName => displayName.isEmpty ? "-" : displayName;
 }
-

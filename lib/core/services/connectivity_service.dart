@@ -47,8 +47,12 @@ class ConnectivityService {
   final StreamController<bool> _serverController =
       StreamController<bool>.broadcast();
 
-  bool _lastInternetReachable = true; /// optimistic until the first probe lands
-  bool _lastServerReachable = true; /// default optimistic until checked
+  bool _lastInternetReachable = true;
+
+  /// optimistic until the first probe lands
+  bool _lastServerReachable = true;
+
+  /// default optimistic until checked
   String? _currentServerUrl;
 
   int _internetFailStreak = 0;

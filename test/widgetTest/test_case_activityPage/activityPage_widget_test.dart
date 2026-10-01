@@ -164,6 +164,17 @@ void main() {
     expect(fakeProvider.refreshCalled, true);
     fakeProvider.refreshCalled = false;
 
+    /// The tab strip is a horizontally-scrolling row (it always has been —
+    /// a phone-width screen never fit all four tabs at once), so a real
+    /// user scrolls it into view before tapping. Tapping by key alone only
+    /// happened to work here when this test ran at flutter_test's default
+    /// (unrealistically wide, non-capped) canvas size; `ensureVisible`
+    /// makes the interaction correct regardless of viewport width.
+    /// A plain `pump()` rather than `pumpAndSettle()`: this screen has a
+    /// continuously-repeating shimmer animation elsewhere in the tree while
+    /// data loads, which `pumpAndSettle()` would wait forever for.
+    await tester.ensureVisible(find.byKey(const Key('activity_tab_3')));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const Key('activity_tab_3')));
     await tester.pump();
     expect(fakeProvider.selectedActivityIndex, 3);

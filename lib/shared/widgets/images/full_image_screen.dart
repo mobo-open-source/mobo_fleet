@@ -88,8 +88,8 @@ class _FullImageScreenState extends State<FullImageScreen> {
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: HugeIcon(icon:
-            HugeIcons.strokeRoundedArrowLeft01,
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
             color: isDark ? Colors.white : Colors.black,
           ),
         ),
@@ -116,7 +116,9 @@ class _FullImageScreenState extends State<FullImageScreen> {
                     errorBuilder: (context, error, stackTrace) => Center(
                       child: Icon(
                         Icons.error,
-                        color: isDark ? StatusColors.errorIcon : StatusColors.red,
+                        color: isDark
+                            ? StatusColors.errorIcon
+                            : StatusColors.red,
                         size: 48,
                       ),
                     ),

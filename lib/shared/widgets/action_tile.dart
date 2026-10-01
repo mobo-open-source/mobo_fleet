@@ -36,12 +36,19 @@ class ActionTile extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: ListTile(
-        leading: HugeIcon(icon: icon, color: iconColor),
+        leading: SizedBox(
+          width: 36,
+          height: 36,
+          child: Center(
+            child: HugeIcon(icon: icon, color: iconColor, size: 22),
+          ),
+        ),
         title: Text(
           title,
           style: TextStyle(
             color: titleColor,
-            fontWeight: destructive ? FontWeight.w600 : FontWeight.w500,
+            fontWeight: destructive ? FontWeight.w600 : FontWeight.normal,
+            fontSize: 16,
           ),
         ),
         subtitle: subtitle.isNotEmpty
@@ -55,16 +62,12 @@ class ActionTile extends StatelessWidget {
             : null,
         trailing:
             trailing ??
-            HugeIcon(
-              icon: HugeIcons.strokeRoundedArrowRight01,
-              size: 18,
-              color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
+            Icon(
+              Icons.chevron_right_rounded,
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
             ),
         onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 4,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
     );
   }

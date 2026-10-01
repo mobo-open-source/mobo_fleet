@@ -121,6 +121,7 @@ class OdooDropdownTile extends StatelessWidget {
         trailing: (isLoading && options.isEmpty)
             ? _buildShimmerBox(
                 context,
+
                 /// Match the real dropdown's own width (below) so the
                 /// loading and loaded states don't visibly jump in size.
                 width: MediaQuery.of(context).size.width * .35,
@@ -158,7 +159,8 @@ class OdooDropdownTile extends StatelessWidget {
                   },
                   items: effectiveOptions.map((Map<String, dynamic> option) {
                     final String displayText =
-                        (option[displayKey] ?? option[valueKey] ?? '').toString();
+                        (option[displayKey] ?? option[valueKey] ?? '')
+                            .toString();
 
                     return DropdownMenuItem<String>(
                       value: option[valueKey],

@@ -4,10 +4,6 @@ class TestVehiclesProvider extends VehiclesProvider {
   List<dynamic>? lastDomain;
   bool fetchedCalled = false;
 
-  TestVehiclesProvider() {
-    searchFilterController.addListener(onSearchChanged);
-  }
-
   @override
   Future<void> fetchUserDetails() async {}
 

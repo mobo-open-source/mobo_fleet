@@ -10,6 +10,49 @@ import 'dart:typed_data';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+enum FuelGroupBy {
+  none('None', 'No grouping — a plain list'),
+  vehicle('Vehicle', 'Group by vehicle'),
+  fuelType('Fuel Type', 'Group by fuel type'),
+  state('Status', 'Group by log status');
+
+  final String label;
+  final String subtitle;
+  const FuelGroupBy(this.label, this.subtitle);
+}
+
+enum OdometerGroupBy {
+  none('None', 'No grouping — a plain list'),
+  vehicle('Vehicle', 'Group by vehicle'),
+  driver('Driver', 'Group by driver');
+
+  final String label;
+  final String subtitle;
+  const OdometerGroupBy(this.label, this.subtitle);
+}
+
+enum ServiceGroupBy {
+  none('None', 'No grouping — a plain list'),
+  vehicle('Vehicle', 'Group by vehicle'),
+  serviceType('Service Type', 'Group by service type'),
+  state('Status', 'Group by log status');
+
+  final String label;
+  final String subtitle;
+  const ServiceGroupBy(this.label, this.subtitle);
+}
+
+enum ContractGroupBy {
+  none('None', 'No grouping — a plain list'),
+  vehicle('Vehicle', 'Group by vehicle'),
+  insurer('Insurer', 'Group by insurer'),
+  state('Status', 'Group by contract status');
+
+  final String label;
+  final String subtitle;
+  const ContractGroupBy(this.label, this.subtitle);
+}
+
 class ActivityPageProvider extends ChangeNotifier {
   TextEditingController searchActivityText = TextEditingController();
 
@@ -111,6 +154,142 @@ class ActivityPageProvider extends ChangeNotifier {
   bool get canContractNext =>
       (_contractCurrentPage + 1) * _contractPageSize < _contractTotalCount;
   bool get canContractPrevious => _contractCurrentPage > 0;
+
+  /// Which field each tab's list is currently grouped by — "None" keeps the
+  /// plain flat list; the others split that tab's records into collapsible
+  /// sections (see the matching `groupedXxxLogs` getter below).
+  FuelGroupBy _fuelGroupBy = FuelGroupBy.none;
+  FuelGroupBy get fuelGroupBy => _fuelGroupBy;
+  void setFuelGroupBy(FuelGroupBy value) {
+    if (_fuelGroupBy == value) return;
+    _fuelGroupBy = value;
+    notifyListeners();
+  }
+
+  OdometerGroupBy _odometerGroupBy = OdometerGroupBy.none;
+  OdometerGroupBy get odometerGroupBy => _odometerGroupBy;
+  void setOdometerGroupBy(OdometerGroupBy value) {
+    if (_odometerGroupBy == value) return;
+    _odometerGroupBy = value;
+    notifyListeners();
+  }
+
+  ServiceGroupBy _serviceGroupBy = ServiceGroupBy.none;
+  ServiceGroupBy get serviceGroupBy => _serviceGroupBy;
+  void setServiceGroupBy(ServiceGroupBy value) {
+    if (_serviceGroupBy == value) return;
+    _serviceGroupBy = value;
+    notifyListeners();
+  }
+
+  ContractGroupBy _contractGroupBy = ContractGroupBy.none;
+  ContractGroupBy get contractGroupBy => _contractGroupBy;
+  void setContractGroupBy(ContractGroupBy value) {
+    if (_contractGroupBy == value) return;
+    _contractGroupBy = value;
+    notifyListeners();
+  }
+
+  String _normalizedOrFallback(String value, String fallback) {
+    final trimmed = value.trim();
+    return (trimmed.isEmpty ||
+            trimmed.toLowerCase() == 'false' ||
+            trimmed == '-')
+        ? fallback
+        : trimmed;
+  }
+
+  String _fuelGroupKeyFor(ServiceLog log) {
+    switch (_fuelGroupBy) {
+      case FuelGroupBy.vehicle:
+        return _normalizedOrFallback(log.vehicle, 'Unknown');
+      case FuelGroupBy.fuelType:
+        return _normalizedOrFallback(log.serviceType, 'Unknown');
+      case FuelGroupBy.state:
+        return _normalizedOrFallback(log.state, 'Unknown');
+      case FuelGroupBy.none:
+        return '';
+    }
+  }
+
+  /// [modelActivityFuelLog]'s records split by [fuelGroupBy], in first-seen
+  /// order. Empty (and therefore unused) when [fuelGroupBy] is
+  /// [FuelGroupBy.none].
+  Map<String, List<ServiceLog>> get groupedFuelLogs {
+    if (_fuelGroupBy == FuelGroupBy.none) return const {};
+    final Map<String, List<ServiceLog>> grouped = {};
+    for (final log in modelActivityFuelLog?.records ?? const <ServiceLog>[]) {
+      grouped.putIfAbsent(_fuelGroupKeyFor(log), () => []).add(log);
+    }
+    return grouped;
+  }
+
+  String _odometerGroupKeyFor(OdometerLogItem log) {
+    switch (_odometerGroupBy) {
+      case OdometerGroupBy.vehicle:
+        return _normalizedOrFallback(log.vehicle.name, 'Unknown');
+      case OdometerGroupBy.driver:
+        return _normalizedOrFallback(log.driver.name, 'Unassigned');
+      case OdometerGroupBy.none:
+        return '';
+    }
+  }
+
+  Map<String, List<OdometerLogItem>> get groupedOdometerLogs {
+    if (_odometerGroupBy == OdometerGroupBy.none) return const {};
+    final Map<String, List<OdometerLogItem>> grouped = {};
+    for (final log
+        in modelActivityOdometerLog?.records ?? const <OdometerLogItem>[]) {
+      grouped.putIfAbsent(_odometerGroupKeyFor(log), () => []).add(log);
+    }
+    return grouped;
+  }
+
+  String _serviceGroupKeyFor(ServiceFuelLogItem log) {
+    switch (_serviceGroupBy) {
+      case ServiceGroupBy.vehicle:
+        return _normalizedOrFallback(log.vehicle.name, 'Unknown');
+      case ServiceGroupBy.serviceType:
+        return _normalizedOrFallback(log.serviceType.name, 'Unknown');
+      case ServiceGroupBy.state:
+        return _normalizedOrFallback(log.state, 'Unknown');
+      case ServiceGroupBy.none:
+        return '';
+    }
+  }
+
+  Map<String, List<ServiceFuelLogItem>> get groupedServiceLogs {
+    if (_serviceGroupBy == ServiceGroupBy.none) return const {};
+    final Map<String, List<ServiceFuelLogItem>> grouped = {};
+    for (final log
+        in modelActivityServiceLog?.records ?? const <ServiceFuelLogItem>[]) {
+      grouped.putIfAbsent(_serviceGroupKeyFor(log), () => []).add(log);
+    }
+    return grouped;
+  }
+
+  String _contractGroupKeyFor(VehicleContractItem log) {
+    switch (_contractGroupBy) {
+      case ContractGroupBy.vehicle:
+        return _normalizedOrFallback(log.vehicle.name, 'Unknown');
+      case ContractGroupBy.insurer:
+        return _normalizedOrFallback(log.insurer.name, 'Unknown');
+      case ContractGroupBy.state:
+        return _normalizedOrFallback(log.state, 'Unknown');
+      case ContractGroupBy.none:
+        return '';
+    }
+  }
+
+  Map<String, List<VehicleContractItem>> get groupedContractLogs {
+    if (_contractGroupBy == ContractGroupBy.none) return const {};
+    final Map<String, List<VehicleContractItem>> grouped = {};
+    for (final log
+        in modelActivityContractLog?.records ?? const <VehicleContractItem>[]) {
+      grouped.putIfAbsent(_contractGroupKeyFor(log), () => []).add(log);
+    }
+    return grouped;
+  }
 
   /// Filter Length
   int get activeServiceFilterCount => selectedServiceFilters.length;
@@ -771,6 +950,11 @@ class ActivityPageProvider extends ChangeNotifier {
 
     selectedServiceFilters.clear();
     selectedContractFilters.clear();
+
+    _fuelGroupBy = FuelGroupBy.none;
+    _odometerGroupBy = OdometerGroupBy.none;
+    _serviceGroupBy = ServiceGroupBy.none;
+    _contractGroupBy = ContractGroupBy.none;
 
     selectedActivityIndex = 0;
     _hasInitialized = false;

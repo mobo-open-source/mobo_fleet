@@ -104,10 +104,7 @@ class MoboQuantityField extends StatelessWidget {
               borderSide: const BorderSide(color: StatusColors.red, width: 2),
               borderRadius: BorderRadius.circular(AppRadius.numeric),
             ),
-            errorStyle: const TextStyle(
-              color: StatusColors.red,
-              fontSize: 12,
-            ),
+            errorStyle: const TextStyle(color: StatusColors.red, fontSize: 12),
           ),
         ),
       ],

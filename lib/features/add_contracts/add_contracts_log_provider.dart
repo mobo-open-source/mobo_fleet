@@ -7,6 +7,7 @@ import 'package:mobo_projects/features/add_contracts/fetched_fleet_drivers.dart'
 import 'package:mobo_projects/models/model_service_type_list.dart';
 import 'package:mobo_projects/models/model_vehicles_list.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
 import '../../shared/widgets/snackbars/custom_snackbar.dart';
@@ -622,32 +623,11 @@ class AddContractsLogProvider extends ChangeNotifier {
     final today = DateTime.now();
     final initialDate = _selectedDates[controller] ?? today;
 
-    final pickedDate = await showDatePicker(
+    final pickedDate = await MoboDatePicker.show(
       context: context,
       initialDate: initialDate.isBefore(today) ? today : initialDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Theme.of(context).primaryColor,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black87,
-            ),
-            datePickerTheme: DatePickerThemeData(
-              dividerColor: Colors.transparent,
-              headerBackgroundColor: Theme.of(context).primaryColor,
-              headerForegroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
 
     if (pickedDate != null) {
@@ -655,6 +635,25 @@ class AddContractsLogProvider extends ChangeNotifier {
       controller.text = _formatDate(pickedDate);
       notifyListeners();
     }
+  }
+
+  /// The source of truth `MoboDateField` reads/writes through — `.text` is
+  /// just a display copy kept in sync here, while [formatOdooDate] (what the
+  /// save payload actually sends) reads from [_selectedDates]. Writing only
+  /// `.text` from a date field would leave this map stale and silently send
+  /// an empty date to Odoo.
+  DateTime? selectedDateFor(TextEditingController controller) =>
+      _selectedDates[controller];
+
+  void setDate(TextEditingController controller, DateTime? date) {
+    if (date == null) {
+      _selectedDates.remove(controller);
+      controller.text = '';
+    } else {
+      _selectedDates[controller] = date;
+      controller.text = _formatDate(date);
+    }
+    notifyListeners();
   }
 
   void setSelectedActivityLog(int index) {

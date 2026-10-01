@@ -7,9 +7,14 @@ class ModelFleetDashboardVehicleData {
 
   ModelFleetDashboardVehicleData({required this.length, required this.records});
 
-  factory ModelFleetDashboardVehicleData.fromJson(List<Map<String, dynamic>> jsonList) {
+  factory ModelFleetDashboardVehicleData.fromJson(
+    List<Map<String, dynamic>> jsonList,
+  ) {
     final records = jsonList.map((e) => FleetVehicle.fromJson(e)).toList();
-    return ModelFleetDashboardVehicleData(length: records.length, records: records);
+    return ModelFleetDashboardVehicleData(
+      length: records.length,
+      records: records,
+    );
   }
 }
 

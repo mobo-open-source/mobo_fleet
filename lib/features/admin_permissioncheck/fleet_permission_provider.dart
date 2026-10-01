@@ -72,7 +72,6 @@ class FleetPermissionProvider extends ChangeNotifier {
       }
       isFleetAdmin = hasFleetAdmin;
       canAccessFleet = hasFleetAdmin || hasFleetUser;
-
     } catch (e) {
       canAccessFleet = false;
       isFleetAdmin = false;

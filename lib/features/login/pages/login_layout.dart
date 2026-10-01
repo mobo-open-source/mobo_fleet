@@ -70,9 +70,9 @@ class LoginLayout extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 16.0),
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          minHeight:
-                              viewportConstraints.maxHeight -
-                              180, /// Account for header height
+                          minHeight: viewportConstraints.maxHeight - 180,
+
+                          /// Account for header height
                         ),
                         child: Center(
                           child: ConstrainedBox(
@@ -347,24 +347,34 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
   void _showDropdownOverlay() {
     final uniqueItems = widget.items.toSet().toList();
     if (uniqueItems.isEmpty) return;
-    if (_overlayEntry != null) return; /// already open
+    if (_overlayEntry != null) return;
+
+    /// already open
 
     /// Calculate field width
     final renderBox = context.findRenderObject() as RenderBox?;
     final fieldWidth =
         renderBox?.size.width ?? (MediaQuery.of(context).size.width - 48);
+
     /// Calculate dynamic height so the dropdown doesn't hit the bottom of the screen
     final fieldOffset = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
     final screenHeight = MediaQuery.of(context).size.height;
     final fieldHeight = renderBox?.size.height ?? 0;
-    final availableBelow =
-        screenHeight - (fieldOffset.dy + fieldHeight) - 16; /// keep 16px margin
+    final availableBelow = screenHeight - (fieldOffset.dy + fieldHeight) - 16;
+
+    /// keep 16px margin
     /// Limit visible items to 5 rows (others scroll)
-    const double itemHeight = 44.0; /// consistent row height
-    const double listVerticalPadding = 16.0; /// 8 top + 8 bottom
+    const double itemHeight = 44.0;
+
+    /// consistent row height
+    const double listVerticalPadding = 16.0;
+
+    /// 8 top + 8 bottom
     final double heightForFiveItems = itemHeight * 5 + listVerticalPadding;
     final double maxDropdownHeight = math.max(
-      120.0, /// minimum sensible height (~2 items)
+      120.0,
+
+      /// minimum sensible height (~2 items)
       math.min(availableBelow, heightForFiveItems),
     );
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -585,6 +595,7 @@ class LoginErrorDisplay extends StatelessWidget {
                     Expanded(
                       child: Text(
                         error!,
+
                         /// §2 — no fontFamily here: 'Montserrat' was never
                         /// declared in pubspec, so it silently fell back to the
                         /// platform font. Inheriting gives Manrope.
@@ -619,6 +630,7 @@ class LoginUrlTextField extends StatefulWidget {
   final String selectedProtocol;
   final ValueChanged<String>? onProtocolChanged;
   final bool isLoading;
+
   /// Notifies parent when user typed/pasted a full URL with protocol (http/https)
   final VoidCallback? onProtocolAutoDetected;
 
@@ -650,6 +662,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
   @override
   void initState() {
     super.initState();
+
     /// Listen for user typing/pasting a full URL including protocol
     widget.controller.addListener(_handleTypedProtocolInField);
   }
@@ -693,6 +706,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
           widget.controller
             ..text = domain
             ..selection = TextSelection.collapsed(offset: domain.length);
+
           /// Propagate sanitized value to parent listeners
           widget.onChanged?.call(domain);
         }
@@ -756,7 +770,6 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
   @override
   Widget build(BuildContext context) {
     return TextFormField(
-
       cursorColor: Colors.black,
       style: GoogleFonts.manrope(
         fontSize: 14,
@@ -789,6 +802,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
                 color: widget.enabled ? Colors.black54 : Colors.black26,
               ),
             ),
+
             /// Protocol dropdown
             Container(
               decoration: BoxDecoration(

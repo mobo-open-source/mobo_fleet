@@ -110,6 +110,7 @@ flutter:
     - assets/images/app-logo/
     - assets/lotties/
     - assets/splashVideo/
+    - assets/icons/
 #     - images/a_dot_burr.jpeg
 #     - images/a_dot_ham.jpeg
 

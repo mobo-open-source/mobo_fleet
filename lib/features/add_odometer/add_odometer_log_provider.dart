@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
+import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 
 import 'package:mobo_projects/models/model_vehicles_list.dart';
 import 'package:mobo_projects/features/activity/activity_page_provider.dart';
@@ -332,35 +333,30 @@ class AddOdometerLogProvider extends ChangeNotifier {
     }
   }
 
+  /// Sets the log date from [MoboDateField]'s `onChanged`, writing
+  /// `dateController.text` in the exact same `yyyy-MM-dd` format
+  /// [chooseDate]/[setTodayDateIfEmpty] always have — this is what
+  /// `createOdometerLog`/`updateOdometerLog` send straight to Odoo as the
+  /// `date` field. `null` (a cleared field) empties the controller.
+  void setSelectedDate(DateTime? date) {
+    if (date == null) {
+      dateController.clear();
+    } else {
+      _selectedDate = date;
+      dateController.text =
+          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
+    }
+    notifyListeners();
+  }
+
   Future<void> chooseDate(BuildContext context) async {
     final DateTime today = DateTime.now();
 
-    final DateTime? pickedDate = await showDatePicker(
+    final DateTime? pickedDate = await MoboDatePicker.show(
       context: context,
       initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Theme.of(context).primaryColor,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black87,
-            ),
-            datePickerTheme: DatePickerThemeData(
-              dividerColor: Colors.transparent,
-              headerBackgroundColor: Theme.of(context).primaryColor,
-              headerForegroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
 
     if (pickedDate != null) {

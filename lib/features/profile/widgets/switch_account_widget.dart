@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:developer';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_page.dart';
 import 'package:mobo_projects/features/company/providers/company_provider.dart';
 import 'package:mobo_projects/features/profile/providers/profile_provider.dart';
@@ -15,6 +14,7 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../core/models/appsession.dart';
 import '../../../core/services/session_service.dart';
+import '../../../core/utils/server_url_utils.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/biometric_context_service.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
@@ -22,8 +22,19 @@ import '../../login/pages/credentials_screen.dart';
 import '../../../core/routing/page_transition.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
-class SwitchAccountWidget extends StatelessWidget {
+class SwitchAccountWidget extends StatefulWidget {
   const SwitchAccountWidget({super.key});
+
+  @override
+  State<SwitchAccountWidget> createState() => _SwitchAccountWidgetState();
+}
+
+class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
+  /// Drives the trailing chevron so it flips between the collapsed and
+  /// expanded arrow instead of staying a static down-arrow --
+  /// `ExpansionTile.trailing` overriding the default icon means the tile
+  /// won't auto-rotate it the way it would with no override.
+  bool _isExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -33,38 +44,63 @@ class SwitchAccountWidget extends StatelessWidget {
 
     return Consumer<SessionService>(
       builder: (context, sessionService, child) {
+        final currentSession = sessionService.currentSession;
+
         /// Filter out current user - show only other accounts
-
         final otherAccounts = sessionService.storedAccounts.where((account) {
-          final currentSession = sessionService.currentSession;
           if (currentSession == null) return false;
-          if (account['userId'] == currentSession.userId) return false;
-
           return !_isCurrentAccount(account, sessionService);
-
-          /// ✅ Show all accounts except current one (ANY URL / DB)
-          //  return !isSameUser;
         }).toList();
 
         final accountCount = otherAccounts.length;
 
-        /// Its own Material: this tile sits inside the profile card's
-        /// decorated Container, which would otherwise swallow the ink.
-        return Material(
-          type: MaterialType.transparency,
+        /// Base this on the ambient theme instead of a bare ThemeData() -- a
+        /// from-scratch ThemeData carries Flutter's default font (Roboto)
+        /// and default colour scheme, not the app's Manrope text theme. A
+        /// mismatched line-height would make this row a different height
+        /// than the Settings/Logout tiles around it, so its chevron would
+        /// sit on a different horizontal band than theirs.
+        return Theme(
+          data: Theme.of(context).copyWith(
+            dividerColor: Colors.transparent,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+          ),
           child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: const EdgeInsets.only(left: 16, right: 22),
+            onExpansionChanged: (expanded) =>
+                setState(() => _isExpanded = expanded),
             leading: HugeIcon(
               icon: HugeIcons.strokeRoundedUserSwitch,
+              size: 22,
               color: iconColor,
             ),
-            title: const Text(
+
+            /// A bare Icon, styled like the Settings tile's chevron but
+            /// swapped by hand between the collapsed/expanded arrow --
+            /// overriding `trailing` opts out of ExpansionTile's own
+            /// auto-rotating icon (which measures/positions differently to a
+            /// plain Icon and would put the two chevrons on different
+            /// horizontal bands, which is why this stays a bare Icon rather
+            /// than reverting to the default).
+            trailing: Icon(
+              _isExpanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              color: isDark ? Colors.grey[400] : Colors.black54,
+            ),
+            title: Text(
               'Switch Accounts',
-              style: TextStyle(fontWeight: FontWeight.w500),
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black87,
+                fontWeight: FontWeight.normal,
+                fontSize: 16,
+              ),
             ),
             subtitle: Text(
-              accountCount > 0
-                  ? '$accountCount other account${accountCount != 1 ? 's' : ''} available'
-                  : 'Add multiple accounts to switch quickly',
+              'Manage and switch between accounts',
               style: TextStyle(color: subtitleColor),
             ),
             children: [
@@ -96,8 +132,15 @@ class SwitchAccountWidget extends StatelessWidget {
     final currentSession = sessionService.currentSession;
     if (currentSession == null) return false;
 
+    /// `serverUrl` is normalized on both sides before comparing -- a raw
+    /// `==` here previously meant the SAME server, saved via two different
+    /// screens (e.g. one with a trailing slash, one without), compared as
+    /// unequal. That let a stale duplicate row for the account you're
+    /// already on fail to match, so it stayed visible as an "other" account
+    /// in its own switch list.
     return account['userId']?.toString() == currentSession.userId.toString() &&
-        account['serverUrl'] == currentSession.serverUrl &&
+        normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+            normalizeServerUrl(currentSession.serverUrl) &&
         account['database'] == currentSession.database;
   }
 
@@ -108,6 +151,21 @@ class SwitchAccountWidget extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(
         children: [
+          Container(
+            width: 60,
+            height: 60,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: HugeIcon(
+              icon: HugeIcons.strokeRoundedUserAdd01,
+              size: 30,
+              color: Theme.of(context).primaryColor,
+            ),
+          ),
+          const SizedBox(height: 16),
           Text(
             'No Other Accounts',
             style: TextStyle(
@@ -165,132 +223,133 @@ class SwitchAccountWidget extends StatelessWidget {
             horizontal: 16,
             vertical: 8,
           ),
-        leading: _buildUserAvatar(account, isCurrent, isDark),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                account['userName'] ?? 'Unknown User',
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
-                  fontSize: 14,
-                  fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+          leading: _buildUserAvatar(account, isCurrent, isDark),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  account['userName'] ?? 'Unknown User',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black87,
+                    fontSize: 14,
+                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-            if (isCurrent)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor,
-                  borderRadius: BorderRadius.circular(12),
+              if (isCurrent)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle, size: 14, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Current',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            ],
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text(
+                account['database'] ?? 'Unknown Database',
+                style: TextStyle(
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  fontSize: 12,
+                ),
+              ),
+              if (!isCurrent &&
+                  (account['needsReauth']?.toString() == 'true' ||
+                      account['password']?.toString().isEmpty == true))
+                Row(
                   children: [
-                    Icon(Icons.check_circle, size: 14, color: Colors.white),
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 12,
+                      color: StatusColors.orange,
+                    ),
                     const SizedBox(width: 4),
                     Text(
-                      'Current',
+                      'Needs re-authentication',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: StatusColors.orange,
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
-              ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              account['database'] ?? 'Unknown Database',
-              style: TextStyle(
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-                fontSize: 12,
-              ),
-            ),
-            if (!isCurrent &&
-                (account['needsReauth']?.toString() == 'true' ||
-                    account['password']?.toString().isEmpty == true))
-              Row(
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 12,
-                    color: StatusColors.orange,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Needs re-authentication',
-                    style: TextStyle(
-                      color: StatusColors.orange,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
+            ],
+          ),
+
+          /// Removal lives behind this menu, with a confirmation dialog,
+          /// rather than a swipe gesture. The account in use has no entry to
+          /// offer: signing out is what removes that one.
           trailing: isCurrent
               ? null
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onTap: () async {
-                        await ClearProviders.clearAllProviders(context);
-                        await _switchAccount(context, account, sessionService);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        child: Text(
-                          "Switch",
-                          style: TextStyle(
-                            color: AllDesigns.appColor,
-                            fontWeight: FontWeight.w500,
-                            fontSize: 13,
+              : PopupMenuButton<String>(
+                  position: PopupMenuPosition.under,
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 20,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                  color: isDark ? Colors.grey[850] : Colors.white,
+                  surfaceTintColor: Colors.transparent,
+                  onSelected: (value) {
+                    if (value == 'remove') {
+                      _removeAccount(context, account, sessionService);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'remove',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const HugeIcon(
+                            icon: HugeIcons.strokeRoundedDelete02,
+                            size: 18,
+                            color: Colors.red,
                           ),
-                        ),
-                      ),
-                    ),
-
-                    /// Removal lives behind the row menu, with a confirmation
-                    /// dialog, rather than a swipe gesture. The account in use
-                    /// has no entry to offer: signing out is what removes that
-                    /// one.
-                    PopupMenuButton<String>(
-                      position: PopupMenuPosition.under,
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Icons.more_vert,
-                        size: 20,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                      onSelected: (value) {
-                        if (value == 'remove') {
-                          _removeAccount(context, account, sessionService);
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        PopupMenuItem<String>(
-                          value: 'remove',
-                          child: Text(
+                          const SizedBox(width: 8),
+                          const Text(
                             'Remove',
-                            style: TextStyle(
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
+                            style: TextStyle(color: Colors.red, fontSize: 14),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
+
+          /// The whole row switches accounts now that "Switch" is no longer
+          /// a separate button — tapping anywhere on a non-current account's
+          /// tile does it, matching the reference app.
+          onTap: isCurrent
+              ? null
+              : () async {
+                  await ClearProviders.clearAllProviders(context);
+                  await _switchAccount(context, account, sessionService);
+                },
         ),
       ),
     );
@@ -335,7 +394,7 @@ class SwitchAccountWidget extends StatelessWidget {
           shadowColor: Colors.transparent,
           backgroundColor: Theme.of(context).primaryColor,
           foregroundColor: Colors.white,
-          shape: const StadiumBorder(),
+          // shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(vertical: 16),
         ),
       ),
@@ -506,10 +565,15 @@ class SwitchAccountWidget extends StatelessWidget {
     if (confirmed == true) {
       /// Matched on all three keys: the same user id can exist on another
       /// server or database, and removing the wrong row would be silent.
+      /// `serverUrl` is normalized on both sides for the same reason as
+      /// `_isCurrentAccount` above -- a raw `==` can fail to match a legacy,
+      /// differently-formatted duplicate row for what is otherwise the
+      /// identical account.
       final accountIndex = sessionService.storedAccounts.indexWhere(
         (stored) =>
             stored['userId']?.toString() == account['userId']?.toString() &&
-            stored['serverUrl'] == account['serverUrl'] &&
+            normalizeServerUrl(stored['serverUrl']?.toString() ?? '') ==
+                normalizeServerUrl(account['serverUrl']?.toString() ?? '') &&
             stored['database'] == account['database'],
       );
 
@@ -578,13 +642,26 @@ class SwitchAccountWidget extends StatelessWidget {
       return _buildDefaultAvatar(isCurrent, isDark, account);
     }
 
-    /// Try avatar URL
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    /// Try avatar URL. This request MUST be scoped to this row's own
+    /// account, not whatever session the shared HTTP client is currently
+    /// carrying -- without an explicit session cookie, Odoo resolves the
+    /// request against the ambient/active session and can happily serve
+    /// back a DIFFERENT account's photo for this row. The cache key is
+    /// likewise scoped to server+database+user (not a per-build timestamp,
+    /// which defeated caching entirely) so two different accounts can never
+    /// collide on the same cached image even if their numeric user ids
+    /// happen to coincide across databases.
     final avatarUrl =
-        '$serverUrl/web/image?model=res.users&id=$userId&field=image_128&unique=$timestamp';
+        '$serverUrl/web/image?model=res.users&id=$userId&field=image_128';
+    final sessionId = account?['sessionId'] as String?;
+    final database = account?['database'] as String?;
 
     return CachedNetworkImage(
       imageUrl: avatarUrl,
+      cacheKey: '${serverUrl}_${database}_${userId}_avatar',
+      httpHeaders: (sessionId != null && sessionId.isNotEmpty)
+          ? {'Cookie': 'session_id=$sessionId'}
+          : null,
       fit: BoxFit.cover,
       fadeInDuration: const Duration(milliseconds: 200),
       placeholder: (context, url) {
