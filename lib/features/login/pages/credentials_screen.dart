@@ -216,6 +216,10 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
   }
 
   Future<bool> _addNewAccount(LoginProvider provider) async {
+    /// `login()` drives the button's loading state itself; this path runs
+    /// its own auth flow instead, so it has to set it the same way or the
+    /// Add Account button never shows the loading spinner/label.
+    provider.setLoading(true);
     try {
       /// Mark as account operation to prevent biometric prompt
       final biometricContext = BiometricContextService();
@@ -341,6 +345,8 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
       final biometricContext = BiometricContextService();
       biometricContext.endAccountOperation('add_account');
       return false;
+    } finally {
+      provider.setLoading(false);
     }
   }
 
@@ -374,27 +380,34 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
             subtitle: widget.isAddingAccount
                 ? 'Enter credentials for the new account'
                 : 'Enter your credentials to continue',
-            backButton: Positioned(
-              top: 24,
-              left: 0,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () => Navigator.of(context).pop(),
-                  borderRadius: BorderRadius.circular(32),
-                  child: Container(
-                    height: 64,
-                    width: 64,
-                    alignment: Alignment.center,
-                    child: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedArrowLeft01,
-                      color: Colors.white,
-                      size: 24,
+
+            /// Only shown when this screen was reached through "Add Account"
+            /// (from the already-logged-in Switch Account sheet) — a fresh
+            /// Sign In has nowhere meaningful to go back to, so it stays hidden
+            /// there.
+            backButton: widget.isAddingAccount
+                ? Positioned(
+                    top: 24,
+                    left: 0,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).pop(),
+                        borderRadius: BorderRadius.circular(32),
+                        child: Container(
+                          height: 64,
+                          width: 64,
+                          alignment: Alignment.center,
+                          child: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowLeft01,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-            ),
+                  )
+                : null,
             child: Form(
               key: provider.formKey,
               child: AutofillGroup(

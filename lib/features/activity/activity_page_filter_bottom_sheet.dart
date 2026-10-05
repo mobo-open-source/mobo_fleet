@@ -8,9 +8,11 @@ import 'package:provider/provider.dart';
 /// sectioned choice chips, and a Clear All/Apply footer, matching the shared
 /// filter+group-by shell used across the app's list screens.
 ///
-/// Fuel and Odometer have no filter chips of their own (only Service and
-/// Contract do), so their Filter tab shows a short explanatory placeholder
-/// instead of an empty `Wrap` — the Group By tab is available on all four.
+/// Every tab has both a Filter and a Group By tab. Fuel shares Service's
+/// "Archived" filter (both read `fleet.vehicle.log.services.active`); Service
+/// and Contract each have their own filter sets; Odometer's one filter,
+/// "No Driver", is the one meaningful thing left to filter on a model with
+/// no `active`/`state` field of its own.
 class ActivityPageFilterBottomSheet extends StatefulWidget {
   final bool isDarkTheme;
   final int activityIndex;
@@ -60,9 +62,15 @@ class _ActivityPageFilterBottomSheetState
   void _clearAll(ActivityPageProvider provider) {
     Navigator.pop(context);
     if (_isFuel) {
+      provider.clearFuelFilters();
       provider.setFuelGroupBy(FuelGroupBy.none);
+      provider.resetFuelPagination();
+      provider.fetchFuelLogActivity(resetPage: true);
     } else if (_isOdometer) {
+      provider.clearOdometerFilters();
       provider.setOdometerGroupBy(OdometerGroupBy.none);
+      provider.resetOdometerPagination();
+      provider.fetchOdometerActivityDetails(resetPage: true);
     } else if (_isService) {
       provider.clearServiceFilters();
       provider.setServiceGroupBy(ServiceGroupBy.none);
@@ -80,8 +88,12 @@ class _ActivityPageFilterBottomSheetState
     Navigator.pop(context);
     if (_isFuel) {
       provider.setFuelGroupBy(_fuelGroupBy);
+      provider.resetFuelPagination();
+      provider.fetchFuelLogActivity(resetPage: true);
     } else if (_isOdometer) {
       provider.setOdometerGroupBy(_odometerGroupBy);
+      provider.resetOdometerPagination();
+      provider.fetchOdometerActivityDetails(resetPage: true);
     } else if (_isService) {
       provider.setServiceGroupBy(_serviceGroupBy);
       provider.resetServicePagination();
@@ -303,25 +315,20 @@ class _ActivityPageFilterBottomSheetState
   }
 
   Widget _buildFilterTab(bool isDark, ActivityPageProvider provider) {
-    if (_isFuel || _isOdometer) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            'No filters available for this log type.\nUse Group By instead.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-            ),
-          ),
-        ),
-      );
-    }
-
-    final activeFilters = _isService
+    final activeFilters = _isFuel
+        ? provider.selectedFuelFilters
+        : _isOdometer
+        ? provider.selectedOdometerFilters
+        : _isService
         ? provider.selectedServiceFilters
         : provider.selectedContractFilters;
+
+    VoidCallback toggleFor(String filter) {
+      if (_isFuel) return () => provider.toggleFuelFilter(filter);
+      if (_isOdometer) return () => provider.toggleOdometerFilter(filter);
+      if (_isService) return () => provider.toggleServiceFilter(filter);
+      return () => provider.toggleContractFilter(filter);
+    }
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -343,20 +350,28 @@ class _ActivityPageFilterBottomSheetState
               spacing: 8,
               runSpacing: 8,
               children: activeFilters
-                  .map(
-                    (f) => _buildActiveChip(
-                      f,
-                      isDark,
-                      () => _isService
-                          ? provider.toggleServiceFilter(f)
-                          : provider.toggleContractFilter(f),
-                    ),
-                  )
+                  .map((f) => _buildActiveChip(f, isDark, toggleFor(f)))
                   .toList(),
             ),
             const SizedBox(height: 4),
           ],
-          if (_isService)
+          if (_isFuel)
+            _buildSection(
+              'Filters',
+              provider.fuelFilterDomains.keys.toList(),
+              isDark,
+              provider.isFuelFilterSelected,
+              provider.toggleFuelFilter,
+            )
+          else if (_isOdometer)
+            _buildSection(
+              'Filters',
+              provider.odometerFilterDomains.keys.toList(),
+              isDark,
+              provider.isOdometerFilterSelected,
+              provider.toggleOdometerFilter,
+            )
+          else if (_isService)
             _buildSection(
               'Filters',
               provider.serviceFilterDomains.keys.toList(),

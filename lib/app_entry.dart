@@ -77,50 +77,67 @@ class _AppEntryState extends State<AppEntry> {
     bool inventoryInstalled = false;
 
     if (isLoggedIn && sessionValid) {
-      try {
-        /// `ir.module.module` is only readable by `base.group_system` — an
-        /// ordinary fleet user querying it gets an AccessError, which is
-        /// indistinguishable here from "not installed". That was showing the
-        /// "Module Missing" dialog and forcing a re-login on every app
-        /// restart for non-admin users even with Fleet installed. Probe
-        /// `fleet.vehicle` itself instead: it's readable by anyone who can
-        /// use this app, so a successful `fields_get` is proof enough that
-        /// the module is installed and accessible. Same approach as
-        /// `FleetCapabilities._probeHrFleet`.
-        final result = await OdooSessionManager.callKwWithCompany({
-          'model': 'fleet.vehicle',
-          'method': 'fields_get',
-          'args': [
-            ['id'],
-            ['type'],
-          ],
-          'kwargs': {},
-        });
-
-        inventoryInstalled = result is Map && result.containsKey('id');
-
-        if (inventoryInstalled) {
-          try {
-            final sessionService = SessionService.instance;
-            final currentSession = await OdooSessionManager.getCurrentSession();
-
-            if (currentSession != null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                context.read<CompanyProvider>().initialize();
-                context.read<ProfileProvider>().fetchUserProfile();
-              });
-              await sessionService.storeAccount(
-                currentSession,
-                currentSession.password,
-                markAsCurrent: true,
-              );
-            }
-          } catch (e) {}
+      /// `ir.module.module` is only readable by `base.group_system` — an
+      /// ordinary fleet user querying it gets an AccessError, which is
+      /// indistinguishable here from "not installed". That was showing the
+      /// "Module Missing" dialog and forcing a re-login on every app
+      /// restart for non-admin users even with Fleet installed. Probe
+      /// `fleet.vehicle` itself instead: it's readable by anyone who can
+      /// use this app, so a successful `fields_get` is proof enough that
+      /// the module is installed and accessible. Same approach as
+      /// `FleetCapabilities._probeHrFleet`.
+      ///
+      /// One retry, with any error other than a genuine "model doesn't
+      /// exist" response treated as installed rather than missing: a cold
+      /// server, a slow network, or any other transient hiccup on this one
+      /// RPC was otherwise indistinguishable from the module actually being
+      /// absent, and intermittently threw already-logged-in users into the
+      /// "Module Missing" dialog on an ordinary app restart even though
+      /// Fleet was there all along.
+      Object? lastError;
+      for (var attempt = 0; attempt < 2 && !inventoryInstalled; attempt++) {
+        if (attempt > 0) {
+          await Future.delayed(const Duration(seconds: 1));
         }
-      } catch (e) {
-        inventoryInstalled = false;
+        try {
+          final result = await OdooSessionManager.callKwWithCompany({
+            'model': 'fleet.vehicle',
+            'method': 'fields_get',
+            'args': [
+              ['id'],
+              ['type'],
+            ],
+            'kwargs': {},
+          });
 
-        /// Keep as false; the MissingInventoryScreen will allow retry
+          inventoryInstalled = result is Map && result.containsKey('id');
+          lastError = null;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+
+      if (lastError != null) {
+        inventoryInstalled = !_isModuleDefinitelyMissing(lastError);
+      }
+
+      if (inventoryInstalled) {
+        try {
+          final sessionService = SessionService.instance;
+          final currentSession = await OdooSessionManager.getCurrentSession();
+
+          if (currentSession != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              context.read<CompanyProvider>().initialize();
+              context.read<ProfileProvider>().fetchUserProfile();
+            });
+            await sessionService.storeAccount(
+              currentSession,
+              currentSession.password,
+              markAsCurrent: true,
+            );
+          }
+        } catch (e) {}
       }
     }
 
@@ -129,6 +146,23 @@ class _AppEntryState extends State<AppEntry> {
       'biometricEnabled': biometricEnabled,
       'inventoryInstalled': inventoryInstalled,
     };
+  }
+
+  /// True only for signals that `fleet.vehicle` genuinely doesn't exist on
+  /// this server — a `KeyError` on the model name, or an explicit "model ...
+  /// not found/does not exist" message, mirroring `OdooErrorMapper`'s own
+  /// detection. Everything else (timeouts, dropped connections, a 500 from a
+  /// momentarily overloaded server, an unrecognized error shape) is treated
+  /// as "can't tell right now" rather than "not installed", since the user
+  /// already has a valid, previously-working session.
+  bool _isModuleDefinitelyMissing(Object error) {
+    final raw = error.toString();
+    if (RegExp(r"KeyError: '?fleet\.vehicle'?").hasMatch(raw)) return true;
+    if (raw.contains('fleet.vehicle') &&
+        (raw.contains('not found') || raw.contains('does not exist'))) {
+      return true;
+    }
+    return false;
   }
 
   @override

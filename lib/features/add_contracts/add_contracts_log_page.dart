@@ -406,7 +406,7 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                                 const SizedBox(height: 10),
                               ],
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 15),
                             SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(
@@ -433,7 +433,9 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                               ),
                             ),
 
-                            const SizedBox(height: 15),
+                            // The view card carries its own 12px top margin, giving the
+                            // same 15 above / 12 below tab-bar rhythm as the vehicle
+                            // details page.
                             _buildSwitchContractsView(provider, isDarkTheme),
                             if (isEditMode) ...[
                               const SizedBox(height: 15),

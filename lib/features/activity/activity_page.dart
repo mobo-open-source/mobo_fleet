@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_speed_dial/flutter_speed_dial.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
+import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/features/activity/activity_page_filter_bottom_sheet.dart';
@@ -182,7 +183,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 /// Refresh indicator for selected Index
                 Expanded(
                   child: RefreshIndicator(
-                    onRefresh: () => provider.onRefresh(),
+                    onRefresh: () => provider.pullRefresh(),
                     displacement: 60,
                     edgeOffset: 10,
                     child: Container(
@@ -203,6 +204,23 @@ class _ActivityPageState extends State<ActivityPage> {
           floatingActionButton: Consumer<FleetPermissionProvider>(
             builder: (context, perm, _) {
               if (!perm.isFleetAdmin) {
+                return const SizedBox.shrink();
+              }
+
+              /// Hidden while the currently selected tab's shimmer skeleton
+              /// is showing (same "no data yet, still loading" condition
+              /// each tab uses for its own shimmer) so it doesn't float
+              /// over it — reappears once that tab's list or empty state
+              /// is on screen.
+              final bool isShimmering =
+                  switch (provider.selectedActivityIndex) {
+                    0 => provider.showFuelShimmer,
+                    1 => provider.showOdometerShimmer,
+                    2 => provider.showServiceShimmer,
+                    3 => provider.showContractShimmer,
+                    _ => false,
+                  };
+              if (isShimmering) {
                 return const SizedBox.shrink();
               }
               return _buildSpeedDial(context, isDarkTheme);
@@ -425,8 +443,7 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _buildActivityFuelLogs({required bool isDarkTheme}) {
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
-        if (provider.modelActivityFuelLog == null &&
-            provider.isFuelDataLoading) {
+        if (provider.showFuelShimmer) {
           return Column(
             children: [
               Expanded(
@@ -445,7 +462,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
         final fuelLogData = provider.modelActivityFuelLog?.records;
 
-        if (!provider.isFuelDataLoading &&
+        if (!provider.showFuelShimmer &&
             (fuelLogData == null || fuelLogData.isEmpty)) {
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -509,13 +526,28 @@ class _ActivityPageState extends State<ActivityPage> {
           );
         }
 
+        final int activeFilterCount = provider.activeFuelFilterCount;
         final bool hasGroupBy = provider.fuelGroupBy != FuelGroupBy.none;
 
         return Column(
           children: [
             Row(
               children: [
-                if (hasGroupBy) _groupByPill(provider.fuelGroupBy.label),
+                Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ActiveFiltersBadge(
+                        count: activeFilterCount,
+                        groupByPillVisible: hasGroupBy,
+                      ),
+                      if (activeFilterCount > 0 && hasGroupBy)
+                        const SizedBox(width: 8),
+                      if (hasGroupBy) _groupByPill(provider.fuelGroupBy.label),
+                    ],
+                  ),
+                ),
                 const Spacer(),
                 fuelPaginationWidget(provider, isDarkTheme),
               ],
@@ -571,54 +603,21 @@ class _ActivityPageState extends State<ActivityPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              buildText(
-                text: "Fuel Logs",
-                fontSize: 16,
-                color: AllDesigns.appColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0,
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  color: AllDesigns.greyShade300Color.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AllDesigns.greyShade500Color),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedCalendar04,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 5),
-                      buildText(
-                        text: fuelData.date ?? "-",
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        letterSpacing: 0,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          buildText(
+            text: "Fuel Logs",
+            fontSize: 16,
+            color: AllDesigns.appColor,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0,
           ),
           const SizedBox(height: 10),
-
+          buildRowWidget(
+            icon: HugeIcons.strokeRoundedCalendar04,
+            keyText: "Date: ",
+            valueText: AppDate.fromString(fuelData.date),
+            isDarkTheme: isDarkTheme,
+          ),
+          const SizedBox(height: 5),
           buildRowWidget(
             icon: HugeIcons.strokeRoundedUser,
             keyText: "Driver: ",
@@ -666,7 +665,7 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.serviceTotalCount == 0) return const SizedBox();
+    if (provider.serviceTotalCount <= 20) return const SizedBox();
     return activityPaginationBase(
       text:
           '${provider.serviceStartIndex}-${provider.serviceEndIndex}/${provider.serviceTotalCount}',
@@ -707,7 +706,7 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.contractTotalCount == 0) return const SizedBox();
+    if (provider.contractTotalCount <= 20) return const SizedBox();
 
     return activityPaginationBase(
       text:
@@ -722,7 +721,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// Widget Fuel Pagination
   Widget fuelPaginationWidget(ActivityPageProvider provider, bool isDarkTheme) {
-    if (provider.fuelTotalCount == 0) return const SizedBox();
+    if (provider.fuelTotalCount <= 20) return const SizedBox();
     return activityPaginationBase(
       text:
           '${provider.fuelStartIndex}-${provider.fuelEndIndex}/${provider.fuelTotalCount}',
@@ -740,10 +739,10 @@ class _ActivityPageState extends State<ActivityPage> {
 
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
-        if (provider.isOdometerInitialLoad &&
-            provider.isOdometerDataLoading &&
-            provider.modelActivityOdometerLog == null) {
+        if (provider.showOdometerShimmer) {
           return ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
             separatorBuilder: (context, index) => const SizedBox(height: 12),
             itemCount: 10,
             itemBuilder: (_, __) => activityShimmerItem(context, isDarkTheme),
@@ -790,6 +789,7 @@ class _ActivityPageState extends State<ActivityPage> {
           );
         }
 
+        final int activeFilterCount = provider.activeOdometerFilterCount;
         final bool hasGroupBy =
             provider.odometerGroupBy != OdometerGroupBy.none;
 
@@ -797,7 +797,22 @@ class _ActivityPageState extends State<ActivityPage> {
           children: [
             Row(
               children: [
-                if (hasGroupBy) _groupByPill(provider.odometerGroupBy.label),
+                Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ActiveFiltersBadge(
+                        count: activeFilterCount,
+                        groupByPillVisible: hasGroupBy,
+                      ),
+                      if (activeFilterCount > 0 && hasGroupBy)
+                        const SizedBox(width: 8),
+                      if (hasGroupBy)
+                        _groupByPill(provider.odometerGroupBy.label),
+                    ],
+                  ),
+                ),
                 const Spacer(),
                 odometerPaginationWidget(provider, isDarkTheme),
               ],
@@ -858,52 +873,21 @@ class _ActivityPageState extends State<ActivityPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              buildText(
-                text: "Odometer Logs",
-                fontSize: 16,
-                color: AllDesigns.appColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  color: AllDesigns.greyShade300Color.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AllDesigns.greyShade500Color),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 15,
-                  ),
-                  child: Row(
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedCalendar04,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 5),
-                      buildText(
-                        text: odometer.date ?? "-",
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        letterSpacing: 0,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          buildText(
+            text: "Odometer Logs",
+            fontSize: 16,
+            color: AllDesigns.appColor,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
           ),
+          const SizedBox(height: 10),
+          buildRowWidget(
+            icon: HugeIcons.strokeRoundedCalendar04,
+            keyText: "Date: ",
+            valueText: AppDate.fromString(odometer.date),
+            isDarkTheme: isDarkTheme,
+          ),
+          const SizedBox(height: 5),
           const SizedBox(height: 5),
           buildRowWidget(
             icon: HugeIcons.strokeRoundedUser,
@@ -989,9 +973,7 @@ class _ActivityPageState extends State<ActivityPage> {
     required List serviceData,
     required bool isDarkTheme,
   }) {
-    if (provider.isServiceInitialLoad &&
-        provider.isServiceDataLoading &&
-        provider.modelActivityServiceLog == null) {
+    if (provider.showServiceShimmer) {
       return ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: 10,
@@ -1110,55 +1092,21 @@ class _ActivityPageState extends State<ActivityPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              buildText(
-                text: "Service Logs",
-                fontSize: 16,
-                color: AllDesigns.appColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  color: AllDesigns.greyShade300Color.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AllDesigns.greyShade500Color),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 15,
-                  ),
-                  child: Row(
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedCalendar04,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 5),
-                      buildText(
-                        text: service.date ?? "-",
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        letterSpacing: 0,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          buildText(
+            text: "Service Logs",
+            fontSize: 16,
+            color: AllDesigns.appColor,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
           ),
-
           const SizedBox(height: 10),
-
+          buildRowWidget(
+            icon: HugeIcons.strokeRoundedCalendar04,
+            keyText: "Date: ",
+            valueText: AppDate.fromString(service.date),
+            isDarkTheme: isDarkTheme,
+          ),
+          const SizedBox(height: 5),
           buildRowWidget(
             icon: HugeIcons.strokeRoundedNotebook02,
             keyText: "Description: ",
@@ -1276,9 +1224,7 @@ class _ActivityPageState extends State<ActivityPage> {
     required List contractData,
     required bool isDarkTheme,
   }) {
-    if (provider.isContractInitialLoad &&
-        provider.isContractDataLoading &&
-        provider.modelActivityContractLog == null) {
+    if (provider.showContractShimmer) {
       return ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: 10,
@@ -1399,59 +1345,25 @@ class _ActivityPageState extends State<ActivityPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              buildText(
-                text: "Contracts Logs",
-                fontSize: 16,
-                color: AllDesigns.appColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  color: AllDesigns.greyShade300Color.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AllDesigns.greyShade500Color),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 5,
-                    horizontal: 15,
-                  ),
-                  child: Row(
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedCalendar04,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 5),
-                      buildText(
-                        text: contract.startDate ?? "-",
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.greyShade700Color,
-                        letterSpacing: 0,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          buildText(
+            text: "Contracts Logs",
+            fontSize: 16,
+            color: AllDesigns.appColor,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
           ),
-
           const SizedBox(height: 10),
-
+          buildRowWidget(
+            icon: HugeIcons.strokeRoundedCalendar04,
+            keyText: "Start Date: ",
+            valueText: AppDate.fromString(contract.startDate),
+            isDarkTheme: isDarkTheme,
+          ),
+          const SizedBox(height: 5),
           buildRowWidget(
             icon: HugeIcons.strokeRoundedCalendar04,
             keyText: "Expiration Date: ",
-            valueText: contract.expirationDate,
+            valueText: AppDate.fromString(contract.expirationDate),
             isDarkTheme: isDarkTheme,
           ),
           const SizedBox(height: 5),
@@ -1505,7 +1417,7 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.odometerTotalCount == 0) return const SizedBox();
+    if (provider.odometerTotalCount <= 20) return const SizedBox();
 
     return activityPaginationBase(
       text:
@@ -1518,65 +1430,25 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Speed Dial
+  /// Create actions — a speed dial (2+ actions), via [MoboFab].
   Widget _buildSpeedDial(BuildContext context, isDarkTheme) {
-    return SpeedDial(
-      icon: Icons.add,
-      activeIcon: Icons.close,
-      backgroundColor: AllDesigns.appColor,
-      foregroundColor: Colors.white,
-      overlayColor: Colors.black,
-      overlayOpacity: 0.3,
-      spacing: 12,
-      spaceBetweenChildren: 12,
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-
-      children: [
-        SpeedDialChild(
-          child: HugeIcon(
-            icon: HugeIcons.strokeRoundedConfiguration01,
-            color: AllDesigns.white,
-            size: 25,
-          ),
-          backgroundColor: AllDesigns.appColor,
+    return MoboFab(
+      isDark: isDarkTheme,
+      actions: [
+        MoboFabAction(
+          icon: HugeIcons.strokeRoundedFuelStation,
           label: 'Create Fuel/Service Log',
-          labelStyle: TextStyle(
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-          ),
-          onTap: () {
-            Navigator.pushNamed(context, '/addFuelLog');
-          },
+          onTap: () => Navigator.pushNamed(context, '/addFuelLog'),
         ),
-        SpeedDialChild(
-          child: HugeIcon(
-            icon: HugeIcons.strokeRoundedDashboardSpeed02,
-            color: AllDesigns.white,
-            size: 25,
-          ),
-          backgroundColor: AllDesigns.appColor,
+        MoboFabAction(
+          icon: HugeIcons.strokeRoundedDashboardSpeed02,
           label: 'Create Odometer Log',
-          labelStyle: TextStyle(
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-          ),
-          onTap: () {
-            Navigator.pushNamed(context, '/addOdometerLog');
-          },
+          onTap: () => Navigator.pushNamed(context, '/addOdometerLog'),
         ),
-        SpeedDialChild(
-          child: HugeIcon(
-            icon: HugeIcons.strokeRoundedBook02,
-            color: AllDesigns.white,
-            size: 25,
-          ),
-          backgroundColor: AllDesigns.appColor,
+        MoboFabAction(
+          icon: HugeIcons.strokeRoundedAgreement01,
           label: 'Create Contract Log',
-          labelStyle: TextStyle(
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-          ),
-          onTap: () {
-            Navigator.pushNamed(context, '/addContractLog');
-          },
+          onTap: () => Navigator.pushNamed(context, '/addContractLog'),
         ),
       ],
     );

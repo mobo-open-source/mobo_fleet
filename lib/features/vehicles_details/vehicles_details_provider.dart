@@ -1,3 +1,6 @@
+import 'package:mobo_projects/core/utils/app_date.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
 import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
@@ -14,6 +17,7 @@ import 'package:mobo_projects/models/model_fleet_vehicle_details.dart';
 import 'package:intl/intl.dart';
 import 'package:mobo_projects/models/model_fleet_vehicle_tags.dart';
 import 'package:mobo_projects/core/services/odoo_field_support.dart';
+import 'package:mobo_projects/core/utils/remote_search.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 
@@ -74,6 +78,13 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   /// Searches
   String _search = "";
   String _tagsSearch = "";
+  Timer? _tagsSearchDebounce;
+  int _tagsRequestId = 0;
+  final RemoteSearch _vehicleRemote = RemoteSearch();
+  final RemoteSearch _categoryRemote = RemoteSearch();
+  final RemoteSearch _driverRemote = RemoteSearch();
+  final RemoteSearch _futureDriverRemote = RemoteSearch();
+  final RemoteSearch _fleetManagerRemote = RemoteSearch();
   String _vehicleCategorySearch = "";
   String _driverSearch = "";
   String _futureDriverSearch = "";
@@ -364,17 +375,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
 
   /// Vehicles Fetching for Dropdown
 
-  List<vehiclesList.VehicleItem> get filteredVehicles {
-    if (_vehicleList == null) return [];
-    if (_search.isEmpty) {
-      return _vehicleList!.records;
-    }
-    final q = _search.toLowerCase();
-    return _vehicleList!.records.where((v) {
-      return v.model.name.toLowerCase().contains(q) ||
-          v.licensePlate.toLowerCase().contains(q);
-    }).toList();
-  }
+  /// Results come straight from the server search (see [fetchVehiclesList]).
+  List<vehiclesList.VehicleItem> get filteredVehicles =>
+      _vehicleList?.records ?? const [];
 
   void validateTypedVehicle(BuildContext context) {
     final typedText = vehicleController.text.trim().toLowerCase();
@@ -406,44 +409,49 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   Future<void> toggleVehicleList(BuildContext context) async {
     final opening = !showVehicleList;
     showVehicleList = !showVehicleList;
+    _vehicleRemote.cancelPending();
+    _search = "";
     notifyListeners();
 
-    if (opening && _vehicleList == null) {
-      await fetchVehiclesList();
-    }
+    if (opening) await fetchVehiclesList();
   }
 
   void updateVehicleSearch(String value) {
     _search = value;
-    fetchVehiclesList(query: value);
-    notifyListeners();
+
+    /// Emptying the text (e.g. backspacing a chosen value away) means
+    /// nothing is chosen any more — drop the selection so the list stops
+    /// marking it and the form doesn't keep submitting it.
+    if (value.trim().isEmpty && selectedVehicle != null) {
+      selectedVehicle = null;
+      notifyListeners();
+    }
+    _vehicleRemote.schedule(() => fetchVehiclesList(query: _search));
   }
 
   Future<void> fetchVehiclesList({String query = ""}) async {
-    if (isVehicleLoading) return;
+    final token = _vehicleRemote.begin();
     try {
       isVehicleLoading = true;
       vehicleError = false;
       notifyListeners();
-      _vehicleList = await FetchFleetManager.fetchVehicles(query: query);
+      final result = await FetchFleetManager.fetchVehicles(query: query);
+      if (!_vehicleRemote.isLatest(token)) return;
+      _vehicleList = result;
     } catch (e) {
+      if (!_vehicleRemote.isLatest(token)) return;
       vehicleError = true;
     } finally {
-      isVehicleLoading = false;
-      notifyListeners();
+      if (_vehicleRemote.isLatest(token)) {
+        isVehicleLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Vehicles Category for Dropdown
 
-  List<VehicleCategoryItem> get filteredCategory {
-    if (_vehicleCategorySearch.isEmpty) return vehicleCategories;
-
-    final query = _vehicleCategorySearch.toLowerCase();
-    return vehicleCategories
-        .where((c) => c.name.toLowerCase().contains(query))
-        .toList();
-  }
+  List<VehicleCategoryItem> get filteredCategory => vehicleCategories;
 
   void selectVehicleCategory(VehicleCategoryItem category) {
     vehicleCategoryItem = category;
@@ -502,36 +510,47 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   Future<void> toggleVehicleCategoryList() async {
     final opening = !showVehicleCategoryList;
     showVehicleCategoryList = !showVehicleCategoryList;
+    _categoryRemote.cancelPending();
+    _vehicleCategorySearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelVehicleCategory == null ||
-            modelVehicleCategory!.records.isEmpty)) {
-      await fetchVehicleCategories();
-    }
+    if (opening) await fetchVehicleCategories();
   }
 
   void updateVehicleCategorySearch(String value) {
     _vehicleCategorySearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty && vehicleCategoryItem != null) {
+      vehicleCategoryItem = null;
+      notifyListeners();
+    }
+    _categoryRemote.schedule(
+      () => fetchVehicleCategories(query: _vehicleCategorySearch),
+    );
   }
 
   List<VehicleCategoryItem> vehicleCategories = [];
 
-  Future<void> fetchVehicleCategories() async {
-    if (isVehicleCategoryLoading) return;
+  Future<void> fetchVehicleCategories({String query = ''}) async {
+    final token = _categoryRemote.begin();
 
     try {
       isVehicleCategoryLoading = true;
       vehicleCategoryError = false;
       notifyListeners();
-      modelVehicleCategory = await FetchFleetManager.fetchVehicleCategories();
-      vehicleCategories = modelVehicleCategory!.records;
+      final result = await FetchFleetManager.fetchVehicleCategories(
+        query: query,
+      );
+      if (!_categoryRemote.isLatest(token)) return;
+      modelVehicleCategory = result;
+      vehicleCategories = result.records;
     } catch (e) {
+      if (!_categoryRemote.isLatest(token)) return;
       vehicleCategoryError = true;
     } finally {
-      isVehicleCategoryLoading = false;
-      notifyListeners();
+      if (_categoryRemote.isLatest(token)) {
+        isVehicleCategoryLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -590,52 +609,63 @@ class VehiclesDetailsProvider extends ChangeNotifier {
 
   /// Tags fetching for Dropdown
 
-  Future<void> fetchVehiclesTags() async {
-    if (isTagsLoading) return;
+  Future<void> fetchVehiclesTags({String query = ''}) async {
+    /// Latest request wins: a slow response for an older keystroke must not
+    /// overwrite the results of a newer one.
+    final requestId = ++_tagsRequestId;
 
     try {
       isTagsLoading = true;
       tagsError = false;
       notifyListeners();
 
-      modelFleetVehicleTags = await FetchFleetManager.fetchTags();
+      final result = await FetchFleetManager.fetchTags(
+        query: query,
+      ).timeout(const Duration(seconds: 20));
+      if (requestId != _tagsRequestId) return;
+      modelFleetVehicleTags = result;
     } catch (e) {
+      if (requestId != _tagsRequestId) return;
       tagsError = true;
     } finally {
-      isTagsLoading = false;
-      notifyListeners();
+      if (requestId == _tagsRequestId) {
+        isTagsLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  List<FleetTagItem> get filteredTags {
-    if (modelFleetVehicleTags == null) return [];
-
-    if (_tagsSearch.isEmpty) {
-      return modelFleetVehicleTags!.records;
-    }
-
-    final query = _tagsSearch.toLowerCase();
-
-    return modelFleetVehicleTags!.records.where((tags) {
-      return tags.name.toLowerCase().contains(query);
-    }).toList();
-  }
+  /// Results come straight from the server search, no client-side filtering.
+  List<FleetTagItem> get filteredTags =>
+      modelFleetVehicleTags?.records ?? const [];
 
   Future<void> toggleTagsList() async {
     final opening = !showTagsList;
     showTagsList = !showTagsList;
+    _tagsSearchDebounce?.cancel();
+    _tagsSearch = "";
+
+    if (!opening) {
+      /// Closing abandons any in-flight request, so a late response (or its
+      /// loading flag) can't leak into the next time the panel opens.
+      _tagsRequestId++;
+      isTagsLoading = false;
+    }
     notifyListeners();
 
-    if (opening &&
-        (modelFleetVehicleTags == null ||
-            modelFleetVehicleTags!.records.isEmpty)) {
-      await fetchVehiclesTags();
-    }
+    /// Reload from Odoo on every open so a previous search's results — or
+    /// tags created since — are always reflected.
+    if (opening) await fetchVehiclesTags();
   }
 
   void updateTagsSearch(String value) {
     _tagsSearch = value;
-    notifyListeners();
+    if (!showTagsList) return;
+    _tagsSearchDebounce?.cancel();
+    _tagsSearchDebounce = Timer(
+      const Duration(milliseconds: 400),
+      () => fetchVehiclesTags(query: _tagsSearch),
+    );
   }
 
   void toggleTagSelection(FleetTagItem tag) {
@@ -692,21 +722,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     }
   }
 
-  List<Record> get filteredDrivers {
-    if (modelSeparateDriverList == null) return [];
-
-    if (_driverSearch.isEmpty) {
-      return modelSeparateDriverList!.records;
-    }
-
-    final query = _driverSearch.toLowerCase();
-
-    return modelSeparateDriverList!.records.where((d) {
-      return (d.completeName ?? "").toLowerCase().contains(query) ||
-          (d.email ?? "").toLowerCase().contains(query) ||
-          (d.phone ?? "").toLowerCase().contains(query);
-    }).toList();
-  }
+  List<Record> get filteredDrivers => _driverResults;
 
   void selectDriver(Record driver) {
     selectedDriver = driver;
@@ -721,51 +737,54 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   Future<void> toggleDriverList() async {
     final opening = !showDriverList;
     showDriverList = !showDriverList;
+    _driverRemote.cancelPending();
+    _driverSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelSeparateDriverList == null ||
-            modelSeparateDriverList!.records.isEmpty)) {
-      await fetchDriversList();
-    }
+    if (opening) await fetchDriversList();
   }
 
   void updateDriverSearch(String value) {
     _driverSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty && (selectedDriver != null || driverId != null)) {
+      selectedDriver = null;
+      driverId = null;
+      notifyListeners();
+    }
+    _driverRemote.schedule(() => fetchDriversList(query: _driverSearch));
   }
 
-  Future<void> fetchDriversList() async {
-    if (isDriverLoading) return;
+  /// Each driver picker keeps its own result list — they used to share one,
+  /// so searching in one overwrote the other's options.
+  List<Record> _driverResults = [];
+  List<Record> _futureDriverResults = [];
+
+  Future<void> fetchDriversList({String query = ''}) async {
+    final token = _driverRemote.begin();
 
     try {
       isDriverLoading = true;
+      driverError = false;
       notifyListeners();
 
-      modelSeparateDriverList = await FetchedFleetDrivers.fetchDrivers();
+      final result = await FetchedFleetDrivers.fetchDrivers(query: query);
+      if (!_driverRemote.isLatest(token)) return;
+      modelSeparateDriverList = result;
+      _driverResults = result.records;
     } catch (e) {
+      if (!_driverRemote.isLatest(token)) return;
       driverError = true;
     } finally {
-      isDriverLoading = false;
-      notifyListeners();
+      if (_driverRemote.isLatest(token)) {
+        isDriverLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Future Driving Fetching
 
-  List<Record> get filteredFutureDrivers {
-    if (modelSeparateDriverList == null) return [];
-
-    if (_futureDriverSearch.isEmpty) {
-      return modelSeparateDriverList!.records;
-    }
-    final query = _futureDriverSearch.toLowerCase();
-    return modelSeparateDriverList!.records.where((d) {
-      return (d.completeName ?? "").toLowerCase().contains(query) ||
-          (d.email ?? "").toLowerCase().contains(query) ||
-          (d.phone ?? "").toLowerCase().contains(query);
-    }).toList();
-  }
+  List<Record> get filteredFutureDrivers => _futureDriverResults;
 
   void selectFutureDriver(Record futureDriver) {
     selectedFutureDriver = futureDriver;
@@ -780,51 +799,53 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   Future<void> toggleFutureDriverList() async {
     final opening = !showFutureDriverList;
     showFutureDriverList = !showFutureDriverList;
+    _futureDriverRemote.cancelPending();
+    _futureDriverSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelSeparateDriverList == null ||
-            modelSeparateDriverList!.records.isEmpty)) {
-      await fetchDriversList();
-    }
+    if (opening) await fetchFutureDriversList();
   }
 
   void updateFutureDriverSearch(String value) {
     _futureDriverSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty &&
+        (selectedFutureDriver != null || futureDriverId != null)) {
+      selectedFutureDriver = null;
+      futureDriverId = null;
+      notifyListeners();
+    }
+    _futureDriverRemote.schedule(
+      () => fetchFutureDriversList(query: _futureDriverSearch),
+    );
   }
 
-  Future<void> fetchFutureDriversList() async {
-    if (isFutureDriverLoading) return;
+  Future<void> fetchFutureDriversList({String query = ''}) async {
+    final token = _futureDriverRemote.begin();
 
     try {
       isFutureDriverLoading = true;
+      futureDriverError = false;
       notifyListeners();
 
-      modelSeparateDriverList = await FetchedFleetDrivers.fetchDrivers();
+      final result = await FetchedFleetDrivers.fetchDrivers(query: query);
+      if (!_futureDriverRemote.isLatest(token)) return;
+      modelSeparateDriverList = result;
+      _futureDriverResults = result.records;
     } catch (e) {
+      if (!_futureDriverRemote.isLatest(token)) return;
       futureDriverError = true;
     } finally {
-      isFutureDriverLoading = false;
-      notifyListeners();
+      if (_futureDriverRemote.isLatest(token)) {
+        isFutureDriverLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fleet Manager Fetching
 
-  List<UserRecord> get filteredFleetManagers {
-    if (modelFetchFleetManager == null) return [];
-
-    if (_fleetManagerSearch.isEmpty) {
-      return modelFetchFleetManager!.records;
-    }
-
-    final query = _fleetManagerSearch.toLowerCase();
-
-    return modelFetchFleetManager!.records.where((user) {
-      return user.name.toLowerCase().contains(query);
-    }).toList();
-  }
+  List<UserRecord> get filteredFleetManagers =>
+      modelFetchFleetManager?.records ?? const [];
 
   void selectFleetManager(UserRecord fleetManager) {
     selectedFleetManager = fleetManager;
@@ -842,35 +863,46 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   Future<void> toggleFleetManagerList() async {
     final opening = !showFleetManagerList;
     showFleetManagerList = !showFleetManagerList;
+    _fleetManagerRemote.cancelPending();
+    _fleetManagerSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelFetchFleetManager == null ||
-            modelFetchFleetManager!.records.isEmpty)) {
-      await fetchFleetManager();
-    }
+    if (opening) await fetchFleetManager();
   }
 
   void updateFleetManagerSearch(String value) {
     if (!showFleetManagerList) return;
     _fleetManagerSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty &&
+        (selectedFleetManager != null || fleetManagerId != null)) {
+      selectedFleetManager = null;
+      fleetManagerId = null;
+      notifyListeners();
+    }
+    _fleetManagerRemote.schedule(
+      () => fetchFleetManager(query: _fleetManagerSearch),
+    );
   }
 
-  Future<void> fetchFleetManager() async {
-    if (isFleetManagerLoading) return;
+  Future<void> fetchFleetManager({String query = ''}) async {
+    final token = _fleetManagerRemote.begin();
 
     try {
       isFleetManagerLoading = true;
       fleetManagerError = false;
       notifyListeners();
 
-      modelFetchFleetManager = await FetchFleetManager.fetchUsers();
+      final result = await FetchFleetManager.fetchUsers(query: query);
+      if (!_fleetManagerRemote.isLatest(token)) return;
+      modelFetchFleetManager = result;
     } catch (e) {
+      if (!_fleetManagerRemote.isLatest(token)) return;
       fleetManagerError = true;
     } finally {
-      isFleetManagerLoading = false;
-      notifyListeners();
+      if (_fleetManagerRemote.isLatest(token)) {
+        isFleetManagerLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -887,11 +919,11 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       driverController.text = v.driver?.name ?? "";
     }
     if (v.futureDriver != null) {
-      futureDriverId = v.futureDriver?.id ?? 0;
+      futureDriverId = v.futureDriver?.id;
       futureDriverController.text = v.futureDriver?.name ?? "";
     }
     if (v.manager != null) {
-      fleetManagerId = v.manager?.id ?? 0;
+      fleetManagerId = v.manager?.id;
       fleetManagerController.text = v.manager?.name ?? "";
     }
 
@@ -901,6 +933,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     vehicleController.text = v?.model?.name.toString() ?? "";
     categoryController.text = v?.category?.name.toString() ?? "";
     lastOdometerController.text = v?.odometer.toString() ?? "";
+    _loadedOdometer = v?.odometer.toString() ?? "";
     licensePlateController.text = v?.licensePlate?.toString() ?? "";
     horsePowerTaxationController.text = v?.horsepowerTax?.toString() ?? "";
     firstContractDateController.text = formatDate(
@@ -949,6 +982,30 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     modelColorController.text = v?.color.toString() ?? "";
     engineFuelTypeController.text = v?.fuelType.toString() ?? "";
     engineTransmissionController.text = v?.transmission.toString() ?? "";
+
+    /// Remember the stored keys, not just the text. The save sends
+    /// `fuel_type`/`transmission` from these, and they used to be set only by
+    /// picking from the dropdown — so saving any other tab's edit wrote
+    /// `false` over both, wiping them on the vehicle.
+    final fuelKey = v?.fuelType.toString().trim() ?? "";
+    selectedFuelTypeKey = (fuelKey.isEmpty || fuelKey == "false")
+        ? null
+        : fuelKey;
+    final transmissionKey = v?.transmission.toString().trim() ?? "";
+    selectedTransmissionTypeKey =
+        (transmissionKey.isEmpty || transmissionKey == "false")
+        ? null
+        : transmissionKey;
+    for (final item in fuelTypes) {
+      if (item.key == selectedFuelTypeKey) {
+        engineFuelTypeController.text = item.label;
+      }
+    }
+    for (final item in transmissionTypes) {
+      if (item.key == selectedTransmissionTypeKey) {
+        engineTransmissionController.text = item.label;
+      }
+    }
     enginePowerController.text = v?.power.toString() ?? "";
     engineRangeController.text = v?.vehicleRange.toString() ?? "";
     engineC02EmissionController.text = v?.co2.toString() ?? "";
@@ -956,17 +1013,25 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     vehicleDetailsNotes.text = v?.description.toString() ?? "";
   }
 
+  /// Tapping the pencil while already editing is a cancel: put every field
+  /// back to what was loaded from Odoo instead of leaving the unsaved edits
+  /// sitting in the (now read-only) fields.
   void toggleTaxInfoEditMode() {
+    if (isTaxInfoEdit) reassignFromModel();
     isTaxInfoEdit = !isTaxInfoEdit;
+    closeAllDropdowns();
     notifyListeners();
   }
 
   void toggleModelInfoEdit() {
+    if (isModelInfoEdit) reassignFromModel();
     isModelInfoEdit = !isModelInfoEdit;
+    closeAllDropdowns();
     notifyListeners();
   }
 
   void toggleNotesInfoEdit() {
+    if (isNotesInfoEdit) reassignFromModel();
     isNotesInfoEdit = !isNotesInfoEdit;
     notifyListeners();
   }
@@ -1361,8 +1426,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'model_year': modelYearController.text.trim().isEmpty
             ? false
             : modelYearController.text.trim(),
-        'fuel_type': selectedFuelTypeKey ?? false,
-        'transmission': selectedTransmissionTypeKey ?? false,
+        if (selectedFuelTypeKey != null) 'fuel_type': selectedFuelTypeKey,
+        if (selectedTransmissionTypeKey != null)
+          'transmission': selectedTransmissionTypeKey,
 
         'vehicle_range': engineRangeController.text.trim().isEmpty
             ? false
@@ -1374,9 +1440,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'co2_standard': engineEmissionStandardController.text.trim().isEmpty
             ? false
             : engineEmissionStandardController.text.trim(),
-        'driver_id': driverId ?? false,
-        'future_driver_id': futureDriverId ?? false,
-        'manager_id': fleetManagerId ?? false,
+        'driver_id': _idOrFalse(driverId),
+        'future_driver_id': _idOrFalse(futureDriverId),
+        'manager_id': _idOrFalse(fleetManagerId),
       };
 
       /// Same reason as the `write` in [updateVehicleDetails]: one key the
@@ -1445,6 +1511,27 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     return value;
   }
 
+  /// A many2one value for a write: the id, or `false` to clear it.
+  ///
+  /// Never `0`: Odoo stores that as a real (non-existent) record id, and on
+  /// Odoo 20 `hr_fleet`'s `_compute_future_driver_employee_id` then crashes
+  /// with `AttributeError: 'int' object has no attribute 'origin'`, failing
+  /// the whole save.
+  /// What the odometer field held when the vehicle was loaded. `odometer` is
+  /// a computed field whose inverse CREATES a new odometer log on every
+  /// write, so it is only sent when the user actually changed it — otherwise
+  /// each unrelated save would add a duplicate log entry.
+  String _loadedOdometer = "";
+  bool get _odometerChanged {
+    final text = lastOdometerController.text.trim();
+    if (text.isEmpty) return false;
+    final now = double.tryParse(text);
+    final before = double.tryParse(_loadedOdometer);
+    return now != null && now != before;
+  }
+
+  dynamic _idOrFalse(int? id) => (id == null || id <= 0) ? false : id;
+
   Future<bool> updateVehicleDetails() async {
     if (isVehiclesDetailsUpdating) return false;
     if (!validateVehicleModel()) return false;
@@ -1506,9 +1593,8 @@ class VehiclesDetailsProvider extends ChangeNotifier {
             ? false
             : chassisNumberController.text.trim(),
 
-        'odometer': lastOdometerController.text.trim().isEmpty
-            ? false
-            : double.tryParse(lastOdometerController.text.trim()),
+        if (_odometerChanged)
+          'odometer': double.tryParse(lastOdometerController.text.trim()),
 
         'location': locationController.text.trim().isEmpty
             ? false
@@ -1556,8 +1642,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
 
         'trailer_hook': _isChecked,
 
-        'fuel_type': selectedFuelTypeKey ?? false,
-        'transmission': selectedTransmissionTypeKey ?? false,
+        if (selectedFuelTypeKey != null) 'fuel_type': selectedFuelTypeKey,
+        if (selectedTransmissionTypeKey != null)
+          'transmission': selectedTransmissionTypeKey,
 
         'power': enginePowerController.text.trim().isEmpty
             ? false
@@ -1575,9 +1662,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
             ? false
             : engineEmissionStandardController.text.trim(),
 
-        'driver_id': driverId ?? false,
-        'future_driver_id': futureDriverId ?? false,
-        'manager_id': fleetManagerId ?? false,
+        'driver_id': _idOrFalse(driverId),
+        'future_driver_id': _idOrFalse(futureDriverId),
+        'manager_id': _idOrFalse(fleetManagerId),
 
         if (selectedVehicleType == 'bike') ...{
           'frame_type': selectedBikeFrameTypeKey ?? false,
@@ -1755,8 +1842,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       return "";
     }
     try {
-      final parsedDate = DateTime.parse(date);
-      return DateFormat('MMM dd yyyy').format(parsedDate);
+      return AppDate.format(DateTime.parse(date));
     } catch (e) {
       return "";
     }
@@ -1832,6 +1918,8 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     _search = '';
     modelVehicleCategory = null;
     modelSeparateDriverList = null;
+    _driverResults = [];
+    _futureDriverResults = [];
     modelFetchFleetManager = null;
 
     vehicleTags.clear();
@@ -1864,6 +1952,12 @@ class VehiclesDetailsProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _tagsSearchDebounce?.cancel();
+    _vehicleRemote.dispose();
+    _categoryRemote.dispose();
+    _driverRemote.dispose();
+    _futureDriverRemote.dispose();
+    _fleetManagerRemote.dispose();
     vehicleController.dispose();
     categoryController.dispose();
     fleetManagerController.dispose();

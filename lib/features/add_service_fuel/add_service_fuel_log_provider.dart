@@ -1,5 +1,6 @@
 import 'dart:developer';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/utils/remote_search.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
 import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 import 'package:mobo_projects/models/model_service_type_list.dart';
@@ -14,6 +15,10 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   String _vehicleSearch = "";
   String _serviceTypeSearch = "";
   String _vendorSearch = "";
+  final RemoteSearch _vehicleRemote = RemoteSearch();
+  final RemoteSearch _serviceRemote = RemoteSearch();
+  final RemoteSearch _vendorRemote = RemoteSearch();
+  final RemoteSearch _driverRemote = RemoteSearch();
 
   bool isVehicleLoading = false;
   bool isServiceLoading = false;
@@ -123,57 +128,15 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       selectedServiceType != null || _prefilledServiceTypeId != null;
 
   ///Filters search
-  List<VehicleItem> get filteredVehicles {
-    if (modelVehicleList == null) return [];
+  List<VehicleItem> get filteredVehicles =>
+      modelVehicleList?.records ?? const [];
 
-    if (_vehicleSearch.isEmpty) {
-      return modelVehicleList!.records;
-    }
+  List<ServiceTypeItem> get filteredServiceTypes =>
+      modelServiceTypeList?.records ?? const [];
 
-    final query = _vehicleSearch.toLowerCase();
+  List<VendorItem> get filteredVendors => modelVendorsList?.records ?? const [];
 
-    return modelVehicleList!.records.where((v) {
-      return v.model.name.toLowerCase().contains(query) ||
-          v.licensePlate.toLowerCase().contains(query) ||
-          v.driver.name.toLowerCase().contains(query);
-    }).toList();
-  }
-
-  List<ServiceTypeItem> get filteredServiceTypes {
-    if (modelServiceTypeList == null) return [];
-    if (_serviceTypeSearch.isEmpty) {
-      return modelServiceTypeList!.records;
-    }
-    final query = _serviceTypeSearch.toLowerCase();
-    return modelServiceTypeList!.records.where((v) {
-      return v.name.toLowerCase().contains(query);
-    }).toList();
-  }
-
-  List<VendorItem> get filteredVendors {
-    if (modelVendorsList == null) return [];
-    if (_vendorSearch.isEmpty) {
-      return modelVendorsList!.records;
-    }
-    final query = _vendorSearch.toLowerCase();
-    return modelVendorsList!.records.where((v) {
-      return v.name.toLowerCase().contains(query);
-    }).toList();
-  }
-
-  List<DriverItem> get filteredDrivers {
-    if (modelDriversList == null) return [];
-
-    if (_driverSearch.isEmpty) {
-      return modelDriversList!.records;
-    }
-
-    final query = _driverSearch.toLowerCase();
-    return modelDriversList!.records.where((d) {
-      return d.name.toLowerCase().contains(query) ||
-          d.phone.toLowerCase().contains(query);
-    }).toList();
-  }
+  List<DriverItem> get filteredDrivers => modelDriversList?.records ?? const [];
 
   ///Toggle List
   Future<void> toggleVehicleList(BuildContext context) async {
@@ -185,12 +148,11 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
 
     showVehicleList = !showVehicleList;
+    _vehicleRemote.cancelPending();
+    _vehicleSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelVehicleList == null || modelVehicleList!.records.isEmpty)) {
-      await fetchVehiclesList();
-    }
+    if (opening) await fetchVehiclesList();
   }
 
   Future<void> toggleServiceList(BuildContext context) async {
@@ -202,56 +164,80 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
 
     showServiceList = !showServiceList;
+    _serviceRemote.cancelPending();
+    _serviceTypeSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelServiceTypeList == null ||
-            modelServiceTypeList!.records.isEmpty)) {
-      await fetchServiceList();
-    }
+    if (opening) await fetchServiceList();
   }
 
   Future<void> toggleVendorsList() async {
     final opening = !showVendorsList;
     showVendorsList = !showVendorsList;
+    _vendorRemote.cancelPending();
+    _vendorSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelVendorsList == null || modelVendorsList!.records.isEmpty)) {
-      await fetchVendorsList();
-    }
+    if (opening) await fetchVendorsList();
   }
 
   Future<void> toggleDriversList() async {
     final opening = !showDriversList;
     showDriversList = !showDriversList;
+    _driverRemote.cancelPending();
+    _driverSearch = "";
     notifyListeners();
 
-    if (opening &&
-        (modelDriversList == null || modelDriversList!.records.isEmpty)) {
-      await fetchDriversList();
-    }
+    if (opening) await fetchDriversList();
   }
 
   /// Update Search
   void updateVehicleSearch(String value) {
     _vehicleSearch = value;
-    notifyListeners();
+
+    /// Emptying the text means nothing is chosen any more — drop the
+    /// selection so the list stops marking it and it isn't submitted.
+    if (value.trim().isEmpty &&
+        (selectedVehicle != null || _prefilledVehicleId != null)) {
+      selectedVehicle = null;
+      _prefilledVehicleId = null;
+      notifyListeners();
+    }
+    _vehicleRemote.schedule(() => fetchVehiclesList(query: _vehicleSearch));
   }
 
   void updateServiceTypeSearch(String value) {
     _serviceTypeSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty &&
+        (selectedServiceType != null || _prefilledServiceTypeId != null)) {
+      selectedServiceType = null;
+      _prefilledServiceTypeId = null;
+      notifyListeners();
+    }
+    _serviceRemote.schedule(() => fetchServiceList(query: _serviceTypeSearch));
   }
 
   void updateVendorsSearch(String value) {
     _vendorSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty &&
+        (selectedVendor != null || _prefilledVendorId != null)) {
+      selectedVendor = null;
+      _prefilledVendorId = null;
+      notifyListeners();
+    }
+    _vendorRemote.schedule(() => fetchVendorsList(query: _vendorSearch));
   }
 
   void updateDriverSearch(String value) {
     _driverSearch = value;
-    notifyListeners();
+    if (value.trim().isEmpty &&
+        (selectedDriver != null || _prefilledDriverId != null)) {
+      selectedDriver = null;
+      _prefilledDriverId = null;
+      _prefilledPurchaserEmployeeId = null;
+      notifyListeners();
+    }
+    _driverRemote.schedule(() => fetchDriversList(query: _driverSearch));
   }
 
   ///Select Vehicle from dropdown
@@ -355,8 +341,9 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   }
 
   /// Fetch Vehicles List
-  Future<void> fetchVehiclesList() async {
-    if (isVehicleLoading) return;
+  Future<void> fetchVehiclesList({String query = ''}) async {
+    final token = _vehicleRemote.begin();
+    final term = query.trim();
 
     try {
       isVehicleLoading = true;
@@ -369,8 +356,16 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       final List<dynamic> response = await odooClient({
         'model': 'fleet.vehicle',
         'method': 'search_read',
-        'args': [],
+        'args': [
+          if (term.isNotEmpty)
+            [
+              '|',
+              ['license_plate', 'ilike', term],
+              ['model_id', 'ilike', term],
+            ],
+        ],
         'kwargs': {
+          'limit': 20,
           'fields': [
             'id',
             'active',
@@ -396,18 +391,23 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         },
       });
 
+      if (!_vehicleRemote.isLatest(token)) return;
       modelVehicleList = ModelVehicleList.fromJson(response);
     } catch (e) {
+      if (!_vehicleRemote.isLatest(token)) return;
       vehicleListError = true;
     } finally {
-      isVehicleLoading = false;
-      notifyListeners();
+      if (_vehicleRemote.isLatest(token)) {
+        isVehicleLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Service List
-  Future<void> fetchServiceList() async {
-    if (isServiceLoading) return;
+  Future<void> fetchServiceList({String query = ''}) async {
+    final token = _serviceRemote.begin();
+    final term = query.trim();
     try {
       isServiceLoading = true;
       serviceListError = false;
@@ -416,23 +416,34 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       final List<dynamic> response = await odooClient({
         'model': 'fleet.service.type',
         'method': 'search_read',
-        'args': [],
+        'args': [
+          if (term.isNotEmpty)
+            [
+              ['name', 'ilike', term],
+            ],
+        ],
         'kwargs': {
+          'limit': 20,
           'fields': ['id', 'name', 'category'],
         },
       });
+      if (!_serviceRemote.isLatest(token)) return;
       modelServiceTypeList = ModelServiceTypeList.fromJson(response);
     } catch (e) {
+      if (!_serviceRemote.isLatest(token)) return;
       serviceListError = true;
     } finally {
-      isServiceLoading = false;
-      notifyListeners();
+      if (_serviceRemote.isLatest(token)) {
+        isServiceLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Vendors List
-  Future<void> fetchVendorsList() async {
-    if (isVendorLoading) return;
+  Future<void> fetchVendorsList({String query = ''}) async {
+    final token = _vendorRemote.begin();
+    final term = query.trim();
     try {
       isVendorLoading = true;
       vendorListError = false;
@@ -441,8 +452,16 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       final List<dynamic> response = await odooClient({
         'model': 'res.partner',
         'method': 'search_read',
-        'args': [],
+        'args': [
+          if (term.isNotEmpty)
+            [
+              '|',
+              ['complete_name', 'ilike', term],
+              ['phone', 'ilike', term],
+            ],
+        ],
         'kwargs': {
+          'limit': 20,
           'fields': [
             'id',
             'avatar_128',
@@ -455,18 +474,23 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
           ],
         },
       });
+      if (!_vendorRemote.isLatest(token)) return;
       modelVendorsList = ModelVendorsList.fromJson(response);
     } catch (e) {
+      if (!_vendorRemote.isLatest(token)) return;
       vendorListError = true;
     } finally {
-      isVendorLoading = false;
-      notifyListeners();
+      if (_vendorRemote.isLatest(token)) {
+        isVendorLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Drivers List
-  Future<void> fetchDriversList() async {
-    if (isDriverLoading) return;
+  Future<void> fetchDriversList({String query = ''}) async {
+    final token = _driverRemote.begin();
+    final term = query.trim();
     try {
       isDriverLoading = true;
       driverListError = false;
@@ -475,18 +499,29 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       final List<dynamic> response = await odooClient({
         'model': 'res.partner',
         'method': 'search_read',
-        'args': [],
+        'args': [
+          if (term.isNotEmpty)
+            [
+              '|',
+              ['name', 'ilike', term],
+              ['phone', 'ilike', term],
+            ],
+        ],
         'kwargs': {
-          'domain': [],
+          'limit': 20,
           'fields': ['id', 'name', 'phone', 'email', 'avatar_128'],
         },
       });
+      if (!_driverRemote.isLatest(token)) return;
       modelDriversList = ModelAddLogDriversList.fromJson(response);
     } catch (e) {
+      if (!_driverRemote.isLatest(token)) return;
       driverListError = true;
     } finally {
-      isDriverLoading = false;
-      notifyListeners();
+      if (_driverRemote.isLatest(token)) {
+        isDriverLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -539,6 +574,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
       final odooClient = await OdooSessionManager.callKwWithCompany;
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
+      final dateField = await OdooSessionManager.fleetServiceDateField();
       final List<dynamic> response = await odooClient({
         'model': 'fleet.vehicle.log.services',
         'method': 'read',
@@ -547,7 +583,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         ],
         'kwargs': {
           'fields': [
-            'date',
+            dateField,
             'description',
             'service_type_id',
             'vehicle_id',
@@ -571,7 +607,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       logId = id;
       serviceState = record['state'] is String ? record['state'] : null;
 
-      dateController.text = record['date']?.toString() ?? '';
+      dateController.text = record[dateField]?.toString() ?? '';
       descriptionController.text = record['description'] is String
           ? record['description']
           : '';
@@ -691,8 +727,9 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
+      final dateField = await OdooSessionManager.fleetServiceDateField();
       final Map<String, dynamic> values = {
-        'date': dateController.text.isNotEmpty
+        dateField: dateController.text.isNotEmpty
             ? dateController.text
             : DateTime.now().toIso8601String().split('T').first,
         'description': descriptionController.text.isEmpty
@@ -750,8 +787,9 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
+      final dateField = await OdooSessionManager.fleetServiceDateField();
       final Map<String, dynamic> values = {
-        'date': dateController.text.isNotEmpty
+        dateField: dateController.text.isNotEmpty
             ? dateController.text
             : DateTime.now().toIso8601String().split('T').first,
         'description': descriptionController.text.isEmpty
@@ -800,20 +838,26 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
   /// Auto select Driver when Vehicle selected
   void autoSelectDriverFromVehicle(VehicleItem vehicle) {
-    if (modelDriversList == null) return;
-    if (vehicle.driver.id == null) return;
-    try {
-      final matchedDriver = modelDriversList!.records.firstWhere(
-        (driver) => driver.id == vehicle.driver.id,
-      );
-      selectedDriver = matchedDriver;
-      driverController.text = matchedDriver.name;
-      _driverSearch = "";
-      showDriversList = false;
-    } catch (e) {
-      selectedDriver = null;
-      driverController.clear();
-    }
+    final driverId = vehicle.driver.id;
+    if (driverId == null) return;
+
+    /// The driver list is now a server-side search result (first 20 matches),
+    /// so the vehicle's driver may not be in it — fall back to the vehicle's
+    /// own driver reference instead of clearing the field.
+    final matched = modelDriversList?.records
+        .where((driver) => driver.id == driverId)
+        .firstOrNull;
+    selectedDriver =
+        matched ??
+        DriverItem(
+          id: driverId,
+          name: vehicle.driver.name,
+          phone: "-",
+          email: "-",
+        );
+    driverController.text = selectedDriver!.name;
+    _driverSearch = "";
+    showDriversList = false;
   }
 
   /// Validate Vehicle
@@ -941,6 +985,10 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _vehicleRemote.dispose();
+    _serviceRemote.dispose();
+    _vendorRemote.dispose();
+    _driverRemote.dispose();
     descriptionController.dispose();
     vehicleController.dispose();
     driverController.dispose();

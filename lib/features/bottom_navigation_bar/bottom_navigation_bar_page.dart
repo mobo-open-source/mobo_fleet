@@ -37,7 +37,8 @@ class BottomNavigationBarPage extends StatefulWidget {
       _BottomNavigationBarPageState();
 }
 
-class _BottomNavigationBarPageState extends State<BottomNavigationBarPage> {
+class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
+    with WidgetsBindingObserver {
   static const List<String> appBarTitles = [
     'Dashboard',
     'Vehicles',
@@ -60,6 +61,8 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage> {
     );
     if (widget.isTest) return;
 
+    WidgetsBinding.instance.addObserver(this);
+
     /// Offer the rating prompt from the home shell, so it isn't gated behind
     /// the Fleet permission check or the dashboard's data fetches. Mirrors the
     /// event app's HomeScaffold.
@@ -68,9 +71,37 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage> {
       await ReviewService().printReviewStats();
     });
 
+    /// This shell only ever mounts fresh once per login/app launch — a
+    /// resumed app brings this same widget straight back to the foreground
+    /// without rebuilding it, so [didChangeAppLifecycleState] below is what
+    /// covers "reopening the app" from the background.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ProfileProvider>().fetchUserProfile();
+      _refreshAppBarData();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _refreshAppBarData();
+    }
+  }
+
+  /// Refetches the AppBar's company list and user profile — the two pieces
+  /// of state that can go stale while the app sits in the background (the
+  /// user's company/profile changed server-side, or from another device)
+  /// but that nothing else routinely re-fetches once this shell is already
+  /// mounted.
+  void _refreshAppBarData() {
+    context.read<CompanyProvider>().initialize();
+    context.read<ProfileProvider>().fetchUserProfile(forceRefresh: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   List<Widget> screensFor(BottomNavigationBarProvider nav) => [

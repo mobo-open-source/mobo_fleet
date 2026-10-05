@@ -1,4 +1,4 @@
-import 'package:intl/intl.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
 
 class ModelDrivingHistoryVehicles {
   final int id;
@@ -89,5 +89,5 @@ String parseM2OName(dynamic value) {
 
 String formatDate(DateTime? date) {
   if (date == null) return "";
-  return DateFormat('MMM dd yyyy').format(date);
+  return AppDate.format(date);
 }

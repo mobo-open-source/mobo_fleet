@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
@@ -146,7 +147,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               actions: [
                 buildIcon(
                   key: Key('edit_icon_key'),
-                  icon: HugeIcons.strokeRoundedPencilEdit01,
+                  icon: HugeIcons.strokeRoundedPencilEdit02,
                   color: isDarkTheme
                       ? AllDesigns.whiteColor
                       : AllDesigns.greyShade600Color,
@@ -374,10 +375,9 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                                   vehicle?.category?.name.toString() ?? "",
                               isDarkTheme: isDarkTheme,
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 15),
                             SingleChildScrollView(
-                              scrollDirection: Axis.vertical,
-                              reverse: true,
+                              scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: [
                                   buildWidgetVehicleDetailsLog(
@@ -404,19 +404,19 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                                     index: 2,
                                     isDarkTheme: isDarkTheme,
                                   ),
+                                  buildWidgetVehicleDetailsLog(
+                                    context: context,
+                                    headText: "Attachments",
+                                    index: 3,
+                                    isDarkTheme: isDarkTheme,
+                                  ),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             buildBottomDetailsContainer(
                               context: context,
                               provider: provider,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                            const SizedBox(height: 10),
-                            AttachmentsSection(
-                              resModel: 'fleet.vehicle',
-                              resId: widget.vehicleId,
                               isDarkTheme: isDarkTheme,
                             ),
                           ],
@@ -770,24 +770,58 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     final formattedRegistrationDate = provider.formatTextDate(registrationDate);
     final formattedCancellationDate = provider.formatTextDate(cancellationDate);
 
+    final bool isCar = vehicleType == 'car';
+    final bool isBike = vehicleType == 'bike';
+    final bool planToChange = isCar
+        ? provider.planToChangeCar
+        : provider.planToChangeBike;
+    final String shortUnit = switch (odometerUnit.toLowerCase().trim()) {
+      'kilometers' || 'kilometres' || 'kilometer' => 'km',
+      'miles' || 'mile' => 'mi',
+      final u => u,
+    };
+    final String odometerText = provider.displayValue(lastOdometer) == "-"
+        ? "-"
+        : '${provider.displayValue(lastOdometer)} $shortUnit'.trim();
+
     return MoboCard(
       margin: EdgeInsets.zero,
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          /// Header: name + category, status badge on the right.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: buildText(
-                  driverName,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AllDesigns.appColor,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      driverName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor,
+                      ),
+                    ),
+                    if (provider.displayValue(category) != "-")
+                      Text(
+                        provider.displayValue(category),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.secondaryLabelColor(isDarkTheme),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              const SizedBox(width: 8),
               StatusColors.buildStatusBadge(
                 state,
                 isDark: isDarkTheme,
@@ -796,141 +830,314 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          buildRowWidget(
-            keyText: "Driver",
-            valueText: provider.displayValue(driverName),
-            icon: HugeIcons.strokeRoundedPrisonGuard,
-            isDarkTheme: isDarkTheme,
+          const SizedBox(height: 14),
+
+          /// Key figures as three small tiles.
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _statTile("ODOMETER", odometerText, isDarkTheme),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _statTile(
+                    "CHASSIS / VIN",
+                    provider.displayValue(chassisNo),
+                    isDarkTheme,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _statTile(
+                    "LOCATION",
+                    provider.displayValue(location),
+                    isDarkTheme,
+                  ),
+                ),
+              ],
+            ),
           ),
-          buildRowWidget(
-            keyText: "Future Driver",
-            valueText: provider.displayValue(futureDriver),
+
+          _sectionDivider(isDarkTheme),
+          _sectionLabel("PERSONNEL & ASSIGNMENT", isDarkTheme),
+          _personRow(
+            label: "Driver",
+            value: provider.displayValue(driverName),
+            icon: HugeIcons.strokeRoundedUser,
+            isDarkTheme: isDarkTheme,
+            initialsFor: driverName,
+          ),
+          _personRow(
+            label: "Future Driver",
+            value: provider.displayValue(futureDriver),
             icon: HugeIcons.strokeRoundedUserMinus01,
             isDarkTheme: isDarkTheme,
+            unassignedPill: true,
           ),
-          if (vehicleType == 'car')
-            Row(
-              children: [
-                buildIcon(
-                  icon: HugeIcons.strokeRoundedCar05,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade700Color,
-                  size: 15,
-                ),
-                const SizedBox(width: 8),
-                buildText(
-                  "Plan To Change Car",
-                  fontSize: 13,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade600Color,
-                  fontWeight: FontWeight.w400,
-                ),
-                const Spacer(),
-                Checkbox(
-                  value: provider.planToChangeCar,
-                  onChanged: null,
-                  checkColor: AllDesigns.whiteColor,
-                  activeColor: AllDesigns.appColor,
-                  fillColor: MaterialStateProperty.resolveWith<Color>((states) {
-                    if (states.contains(MaterialState.selected)) {
-                      return AllDesigns.appColor;
-                    }
-                    return AllDesigns.whiteColor;
-                  }),
-                ),
-              ],
-            ),
-          if (vehicleType == 'bike')
-            Row(
-              children: [
-                buildIcon(
-                  icon: HugeIcons.strokeRoundedScooter03,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade700Color,
-                  size: 15,
-                ),
-                const SizedBox(width: 8),
-                buildText(
-                  "Plan To Change Bike",
-                  fontSize: 13,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade600Color,
-                  fontWeight: FontWeight.w400,
-                ),
-                const Spacer(),
-                Checkbox(
-                  value: provider.planToChangeBike,
-                  onChanged: null,
-                  checkColor: AllDesigns.whiteColor,
-                  activeColor: AllDesigns.appColor,
-                  fillColor: MaterialStateProperty.resolveWith<Color>((states) {
-                    if (states.contains(MaterialState.selected)) {
-                      return AllDesigns.appColor;
-                    }
-                    return AllDesigns.whiteColor;
-                  }),
-                ),
-              ],
-            ),
-
-          buildRowWidget(
-            keyText: "Assignment Date",
-            valueText: provider.displayValue(formattedAssignedDate),
-            icon: HugeIcons.strokeRoundedCalendar03,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Category",
-            valueText: provider.displayValue(category),
-            icon: HugeIcons.strokeRoundedIdentityCard,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Order Date",
-            valueText: provider.displayValue(formattedOrderDate),
-            icon: HugeIcons.strokeRoundedCalendar03,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Registration Date",
-            valueText: provider.displayValue(formattedRegistrationDate),
-            icon: HugeIcons.strokeRoundedCalendar03,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Cancellation Date",
-            valueText: provider.displayValue(formattedCancellationDate),
-            icon: HugeIcons.strokeRoundedCalendar03,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Chassis Number",
-            valueText: provider.displayValue(chassisNo),
-            icon: HugeIcons.strokeRoundedIdentityCard,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Last Odometer",
-            valueText: '${provider.displayValue(lastOdometer)}  $odometerUnit',
-            icon: HugeIcons.strokeRoundedDashboardSpeed02,
-            isDarkTheme: isDarkTheme,
-          ),
-          buildRowWidget(
-            keyText: "Fleet Manager",
-            valueText: provider.displayValue(fleetManager),
+          _personRow(
+            label: "Fleet Manager",
+            value: provider.displayValue(fleetManager),
             icon: HugeIcons.strokeRoundedPrisonGuard,
             isDarkTheme: isDarkTheme,
+            unassignedPill: true,
           ),
-          buildRowWidget(
-            keyText: "Location",
-            valueText: provider.displayValue(location),
-            icon: HugeIcons.strokeRoundedLocation04,
+          _personRow(
+            label: "Assignment Date",
+            value: provider.displayValue(formattedAssignedDate),
+            icon: HugeIcons.strokeRoundedCalendar03,
             isDarkTheme: isDarkTheme,
+          ),
+
+          /// "Plan to change" is shown as a plain Yes / No badge — it is
+          /// read-only here, so a toggle would only suggest it can be flipped.
+          if (isCar || isBike) ...[
+            _sectionDivider(isDarkTheme),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.inputFill(isDarkTheme),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isCar ? "Plan To Change Car" : "Plan To Change Bike",
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.valueColor(isDarkTheme),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          "Flag vehicle for upcoming renewal",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.secondaryLabelColor(isDarkTheme),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusColors.buildStatusBadge(
+                    planToChange ? "Yes" : "No",
+                    isDark: isDarkTheme,
+                    label: planToChange ? "Yes" : "No",
+                    color: planToChange
+                        ? StatusColors.green
+                        : StatusColors.grey,
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          _sectionDivider(isDarkTheme),
+          _sectionLabel("LIFECYCLE DATES", isDarkTheme),
+          _plainRow(
+            "Registration Date",
+            provider.displayValue(formattedRegistrationDate),
+            isDarkTheme,
+          ),
+          _plainRow(
+            "Order Date",
+            provider.displayValue(formattedOrderDate),
+            isDarkTheme,
+          ),
+          _plainRow(
+            "Cancellation Date",
+            provider.displayValue(formattedCancellationDate),
+            isDarkTheme,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Sections are separated by whitespace only — no divider lines.
+  Widget _sectionDivider(bool isDarkTheme) => const SizedBox(height: 22);
+
+  /// Small uppercase caption above a group of rows.
+  Widget _sectionLabel(String text, bool isDarkTheme) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.8,
+        color: AppTheme.secondaryLabelColor(isDarkTheme),
+      ),
+    ),
+  );
+
+  /// Key-figure tile: tiny caption over a bold value, on the input-fill grey.
+  Widget _statTile(String caption, String value, bool isDarkTheme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.inputFill(isDarkTheme),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            caption,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+              color: AppTheme.secondaryLabelColor(isDarkTheme),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.25,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.valueColor(isDarkTheme),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Row with a tinted 30px leading circle (initials for a named driver,
+  /// otherwise an icon), a label, and the value — or an "Unassigned" pill.
+  Widget _personRow({
+    required String label,
+    required String value,
+    required List<List<dynamic>> icon,
+    required bool isDarkTheme,
+    String? initialsFor,
+    bool unassignedPill = false,
+  }) {
+    final bool empty = value == "-";
+    final String? initials =
+        (initialsFor != null && initialsFor.trim().isNotEmpty)
+        ? initialsFor
+              .trim()
+              .split(RegExp(r'\s+'))
+              .take(2)
+              .map((w) => w[0].toUpperCase())
+              .join()
+        : null;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: initials != null && !empty
+                  ? AppTheme.primaryColor
+                  : AppTheme.primaryColor.withValues(alpha: 0.1),
+            ),
+            child: initials != null && !empty
+                ? Text(
+                    initials,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  )
+                : buildIcon(icon: icon, color: AppTheme.primaryColor, size: 16),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.secondaryLabelColor(isDarkTheme),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: empty && unassignedPill
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.inputFill(isDarkTheme),
+                        borderRadius: BorderRadius.circular(AppRadius.badge),
+                      ),
+                      child: Text(
+                        "Unassigned",
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontStyle: FontStyle.italic,
+                          color: AppTheme.secondaryLabelColor(isDarkTheme),
+                        ),
+                      ),
+                    )
+                  : Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.valueColor(isDarkTheme),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Plain label / value row (no icon) for the lifecycle dates.
+  Widget _plainRow(String label, String value, bool isDarkTheme) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 34),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.secondaryLabelColor(isDarkTheme),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.valueColor(isDarkTheme),
+              ),
+            ),
           ),
         ],
       ),
@@ -1037,17 +1244,45 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       height: size.height * 0.5,
       child: MoboCard(
         margin: EdgeInsets.zero,
-        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+
+        /// The Attachments tab lays out its own header/divider/panel
+        /// padding edge to edge, so the card adds none for it.
+        padding: provider.selectedVehicleDetailsIndex == 3
+            ? EdgeInsets.zero
+            : const EdgeInsets.fromLTRB(20, 10, 20, 15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: _buildSelectedContent(
-                  provider.selectedVehicleDetailsIndex,
-                  isDarkTheme,
-                  provider,
+                padding: provider.selectedVehicleDetailsIndex == 3
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    /// Fixed above the scrollable content below (not inside
+                    /// it) so it stays visible — and at a consistent
+                    /// position across all three tabs that have one —
+                    /// instead of scrolling away with whichever tab's
+                    /// fields happen to be tall enough to scroll. Hidden on
+                    /// the Attachments tab, which already has its own "+"
+                    /// action in its own header.
+                    if (provider.selectedVehicleDetailsIndex != 3) ...[
+                      _buildTabEditIcon(
+                        provider: provider,
+                        isDarkTheme: isDarkTheme,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Expanded(
+                      child: _buildSelectedContent(
+                        provider.selectedVehicleDetailsIndex,
+                        isDarkTheme,
+                        provider,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1079,12 +1314,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                           );
                           await dashboardProvider.refreshDashboard(context);
                         } else {
+                          final reason = provider.saveErrorMessage;
                           CustomSnackbar.showError(
                             context,
-                            "Vehicle update failed",
+                            reason == null
+                                ? "Vehicle update failed"
+                                : "Vehicle update failed: $reason",
                           );
                         }
-                        provider.editClearFunction();
+                        if (success) provider.editClearFunction();
                         provider.closeAllDropdowns();
                       },
                 child: Container(
@@ -1161,7 +1399,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppTheme.primaryColor
+              ? (isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor)
               : AppTheme.surface(isDarkTheme),
           borderRadius: BorderRadius.circular(AppRadius.md),
           boxShadow: AppShadows.card,
@@ -1174,7 +1412,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             color: isSelected
-                ? AllDesigns.whiteColor
+                ? (isDarkTheme ? AllDesigns.blackColor : AllDesigns.whiteColor)
                 : AppTheme.valueColor(isDarkTheme),
             fontWeight: FontWeight.w600,
             fontSize: 14,
@@ -1197,9 +1435,65 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
         return _buildModelWidget(isDarkTheme: isDarkTheme, provider: provider);
       case 2:
         return _buildNotesWidget(isDarkTheme: isDarkTheme);
+      case 3:
+        return SingleChildScrollView(
+          child: AttachmentsSection(
+            resModel: 'fleet.vehicle',
+            resId: widget.vehicleId,
+            isDarkTheme: isDarkTheme,
+            embedded: true,
+          ),
+        );
       default:
         return Container();
     }
+  }
+
+  /// The pencil toggle for whichever of Tax Info/Model/Note is active —
+  /// pulled out of each tab's own content so it can render once, fixed
+  /// above the scrollable content in [buildBottomDetailsContainer], instead
+  /// of being duplicated per tab and scrolling away with the fields.
+  Widget _buildTabEditIcon({
+    required VehiclesDetailsProvider provider,
+    required bool isDarkTheme,
+  }) {
+    final bool isEdit;
+    final VoidCallback onTap;
+    switch (provider.selectedVehicleDetailsIndex) {
+      case 1:
+        isEdit = provider.isModelInfoEdit;
+        onTap = provider.toggleModelInfoEdit;
+      case 2:
+        isEdit = provider.isNotesInfoEdit;
+        onTap = () {
+          if (!provider.isNotesInfoEdit) {
+            provider.vehicleDetailsNotes.text = provider.stripHtmlTags(
+              provider.vehicleDetailsNotes.text,
+            );
+          }
+          provider.toggleNotesInfoEdit();
+        };
+      default:
+        isEdit = provider.isTaxInfoEdit;
+        onTap = provider.toggleTaxInfoEditMode;
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        buildIcon(
+          key: const Key('edit_tax_info_icon'),
+          onTap: onTap,
+          icon: HugeIcons.strokeRoundedPencilEdit02,
+          color: isEdit
+              ? AllDesigns.appColor
+              : isDarkTheme
+              ? AllDesigns.whiteColor
+              : AllDesigns.blackColor,
+          size: 25,
+        ),
+      ],
+    );
   }
 
   Widget _buildTaxInfoWidget({required bool isDarkTheme}) {
@@ -1211,23 +1505,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              buildIcon(
-                key: Key('edit_tax_info_icon'),
-                onTap: () => provider.toggleTaxInfoEditMode(),
-                icon: HugeIcons.strokeRoundedPencilEdit01,
-                color: provider.isTaxInfoEdit
-                    ? AllDesigns.appColor
-                    : isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-                size: 25,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
           buildTextData(
             "FISCALITY",
             fontWeight: FontWeight.w700,
@@ -1315,22 +1592,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              buildIcon(
-                onTap: () => provider.toggleModelInfoEdit(),
-                icon: HugeIcons.strokeRoundedPencilEdit01,
-                color: provider.isModelInfoEdit
-                    ? AllDesigns.appColor
-                    : isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-                size: 25,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
           buildTextData(
             "MODEL",
             fontWeight: FontWeight.w700,
@@ -1355,7 +1616,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             onItemTap: provider.selectYear,
             isDarkTheme: isDarkTheme,
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 10),
           buildTextData(
             "Color",
             fontWeight: FontWeight.w300,
@@ -1366,7 +1627,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             controller: provider.modelColorController,
             readOnly: !provider.isModelInfoEdit,
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 10),
           if (provider.isCar) ...[
             buildTextData(
               "Seating Capacity",
@@ -1380,7 +1641,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 10),
             buildTextData(
               "Number of Doors",
               fontWeight: FontWeight.w300,
@@ -1526,7 +1787,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
 
-            const SizedBox(height: 15),
+            const SizedBox(height: 10),
 
             MoboBoolField(
               label: "Electric Assistance",
@@ -1553,29 +1814,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              buildIcon(
-                onTap: () {
-                  if (!provider.isNotesInfoEdit) {
-                    provider.vehicleDetailsNotes.text = provider.stripHtmlTags(
-                      provider.vehicleDetailsNotes.text,
-                    );
-                  }
-                  provider.toggleNotesInfoEdit();
-                },
-                icon: HugeIcons.strokeRoundedPencilEdit01,
-                color: provider.isNotesInfoEdit
-                    ? AllDesigns.appColor
-                    : isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-                size: 25,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
           if (provider.isNotesInfoEdit)
             buildTextFormField(
               controller: provider.vehicleDetailsNotes,
@@ -1667,37 +1905,45 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
           letterSpacing: 1,
         ),
         const SizedBox(height: 10),
-        TextFormField(
-          controller: controller,
-          readOnly: readonly,
-          onTap: () {
-            !readonly ? provider.chooseDate(context, controller) : null;
-          },
-          style: AppTheme.fieldValueStyle(isDarkTheme),
-          decoration: InputDecoration(
-            prefixIcon: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: buildIcon(
-                icon: HugeIcons.strokeRoundedCalendar03,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.greyShade700Color,
-                size: 25,
+
+        /// The controller keeps Odoo's ISO `yyyy-MM-dd` (it's what gets saved);
+        /// only the text shown is `dd/MM/yyyy`. The key rebuilds the field
+        /// whenever the underlying value changes.
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => TextFormField(
+            key: ValueKey('date_${controller.text}'),
+            initialValue: AppDate.fromString(controller.text, empty: ''),
+            readOnly: true,
+            onTap: () {
+              !readonly ? provider.chooseDate(context, controller) : null;
+            },
+            style: AppTheme.fieldValueStyle(isDarkTheme),
+            decoration: InputDecoration(
+              prefixIcon: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: buildIcon(
+                  icon: HugeIcons.strokeRoundedCalendar03,
+                  color: isDarkTheme
+                      ? AllDesigns.whiteColor
+                      : AllDesigns.greyShade700Color,
+                  size: 25,
+                ),
               ),
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: const BorderSide(
-                color: AppTheme.primaryColor,
-                width: 2,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                borderSide: BorderSide.none,
               ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                borderSide: const BorderSide(
+                  color: AppTheme.primaryColor,
+                  width: 2,
+                ),
+              ),
+              filled: true,
+              fillColor: AppTheme.inputFill(isDarkTheme),
             ),
-            filled: true,
-            fillColor: AppTheme.inputFill(isDarkTheme),
           ),
         ),
       ],

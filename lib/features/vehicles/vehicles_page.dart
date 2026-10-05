@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_speed_dial/flutter_speed_dial.dart';
+import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
@@ -43,6 +43,17 @@ class _VehiclesPageState extends State<VehiclesPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!widget.skipPermissionGate) {
         final perm = context.read<FleetPermissionProvider>();
+
+        /// A plain `if (!perm.canAccessFleet) return;` here races the
+        /// permission RPCs on a cold start: if this page mounts before
+        /// `ensurePermissionChecked()` (kicked off by the Dashboard tab)
+        /// has resolved, `canAccessFleet` reads as its unresolved default
+        /// (false) and the fetch below is skipped forever — the list is
+        /// then stuck showing whatever `FleetPermissionView` renders while
+        /// it waits, since nothing ever retries. Awaiting it here mirrors
+        /// Dashboard's own (correct) pattern.
+        await perm.ensurePermissionChecked();
+        if (!mounted) return;
         if (!perm.canAccessFleet) return;
       }
       final provider = Provider.of<VehiclesProvider>(context, listen: false);
@@ -58,7 +69,29 @@ class _VehiclesPageState extends State<VehiclesPage> {
     }
     return FleetPermissionView(
       pageName: "Vehicles",
+      loadingWidget: _buildVehiclesLoadingShimmer(context),
       child: _buildPageContent(context),
+    );
+  }
+
+  /// Stands in for the real list while the Fleet permission check is still
+  /// in flight, so a cold app start reads as "shimmer, then data or empty
+  /// state" instead of a bare spinner flashing before the real shimmer (§15).
+  Widget _buildVehiclesLoadingShimmer(BuildContext context) {
+    final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ResponsiveUtils.constrainedContent(
+          context,
+          ListView.separated(
+            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemCount: 10,
+            itemBuilder: (_, __) => vehicleShimmerItem(context, isDarkTheme),
+          ),
+        ),
+      ),
     );
   }
 
@@ -242,6 +275,18 @@ class _VehiclesPageState extends State<VehiclesPage> {
           floatingActionButton: Consumer<FleetPermissionProvider>(
             builder: (context, perm, _) {
               if (!perm.isFleetAdmin) {
+                return const SizedBox.shrink();
+              }
+
+              /// Hidden while any of the list's shimmer states are showing
+              /// (initial load, clearing filters, applying filters) so it
+              /// doesn't float over the skeleton — it reappears once the
+              /// real list (data or the empty state) is on screen.
+              final bool isShimmering =
+                  provider.isLoading ||
+                  provider.isClearingAllFields ||
+                  provider.isFilterApplying;
+              if (isShimmering) {
                 return const SizedBox.shrink();
               }
               return _buildSpeedDial(context);
@@ -530,8 +575,9 @@ class _VehiclesPageState extends State<VehiclesPage> {
 
         const Spacer(),
 
-        /// Pagination (ONLY if data exists)
-        if (hasData) ...[
+        /// Pagination only earns its place once there's more than one page
+        /// to move through — a 20-or-fewer list never needs prev/next.
+        if (provider.totalCount > 20) ...[
           PaginationControls(
             isDark: isDarkTheme,
             paginationText:
@@ -724,29 +770,14 @@ class _VehiclesPageState extends State<VehiclesPage> {
     return HugeIcon(icon: icon, color: color, size: size);
   }
 
+  /// A single create action, so [MoboFab] renders a plain floating button
+  /// (not a speed dial).
   Widget _buildSpeedDial(BuildContext context) {
-    return SpeedDial(
-      icon: Icons.add,
-      activeIcon: Icons.close,
-      backgroundColor: AllDesigns.appColor,
-      foregroundColor: Colors.white,
-      overlayColor: Colors.black,
-      overlayOpacity: 0.3,
-      spacing: 12,
-      spaceBetweenChildren: 12,
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-
-      children: [
-        SpeedDialChild(
-          child: buildIcon(
-            icon: HugeIcons.strokeRoundedCar05,
-            color: AllDesigns.white,
-            size: 25,
-          ),
-          backgroundColor: AllDesigns.appColor,
+    return MoboFab(
+      actions: [
+        MoboFabAction(
+          icon: HugeIcons.strokeRoundedCar05,
           label: 'Create Vehicle',
-
           onTap: () {
             Navigator.push(
               context,

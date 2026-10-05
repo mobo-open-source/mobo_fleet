@@ -6,10 +6,17 @@ import 'package:provider/provider.dart';
 class FleetPermissionView extends StatelessWidget {
   final Widget child;
   final String pageName;
+
+  /// Shown in place of the bare spinner while the permission check is in
+  /// flight — pass the page's own shimmer skeleton so a cold app start
+  /// reads as "shimmer, then data or empty state" instead of flashing an
+  /// unstyled loading screen before the shimmer ever appears (§15).
+  final Widget? loadingWidget;
   const FleetPermissionView({
     super.key,
     required this.child,
     required this.pageName,
+    this.loadingWidget,
   });
 
   @override
@@ -17,7 +24,8 @@ class FleetPermissionView extends StatelessWidget {
     return Consumer<FleetPermissionProvider>(
       builder: (context, perm, _) {
         if (!perm.hasChecked || perm.isLoading) {
-          return const Center(child: CircularProgressIndicator());
+          return loadingWidget ??
+              const Center(child: CircularProgressIndicator());
         }
 
         if (!perm.canAccessFleet) {

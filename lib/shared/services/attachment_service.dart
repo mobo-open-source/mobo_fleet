@@ -37,6 +37,13 @@ class AttachmentService {
   /// Uploads one file as a new attachment on [resModel]/[resId]. [base64Data]
   /// is the raw file content already base64-encoded — the same shape the
   /// app already sends for a profile-photo `image_1920` write.
+  ///
+  /// Written to `raw`, not `datas`: Odoo 20 dropped the `datas` field from
+  /// `ir.attachment` entirely (kept on 17-19 only as a compatibility shim
+  /// over `raw`). Writing `datas` there isn't an error — `create()` just
+  /// silently discards it — so this used to "succeed" while creating an
+  /// attachment with no actual file content. `raw` is the one name that has
+  /// always worked, on every version this app supports.
   static Future<int> uploadAttachment({
     required String resModel,
     required int resId,
@@ -51,7 +58,7 @@ class AttachmentService {
       'args': [
         {
           'name': filename,
-          'datas': base64Data,
+          'raw': base64Data,
           'res_model': resModel,
           'res_id': resId,
           'mimetype': mimetype,
@@ -63,8 +70,9 @@ class AttachmentService {
   }
 
   /// Fetches one attachment's raw base64 content — deliberately not part of
-  /// [fetchAttachments]'s own fields, since `datas` can be several MB and
-  /// the list view only needs it on demand (tapping to preview an image).
+  /// [fetchAttachments]'s own fields, since the file content can be several
+  /// MB and the list view only needs it on demand (tapping to preview an
+  /// image). Reads `raw`, not `datas` — see [uploadAttachment].
   static Future<String?> fetchAttachmentData(int attachmentId) async {
     final odooClient = await OdooSessionManager.callKwWithCompany;
     final List<dynamic> response = await odooClient({
@@ -74,11 +82,11 @@ class AttachmentService {
         [attachmentId],
       ],
       'kwargs': {
-        'fields': ['datas'],
+        'fields': ['raw'],
       },
     });
     if (response.isEmpty) return null;
-    final data = response.first['datas'];
+    final data = response.first['raw'];
     return data is String ? data : null;
   }
 

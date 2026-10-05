@@ -11,8 +11,8 @@ class FetchedFleetDrivers {
         ? []
         : [
             '|',
-            ['complete_name', 'ilike', query],
-            ['phone', 'ilike', query],
+            ['complete_name', 'ilike', query.trim()],
+            ['phone', 'ilike', query.trim()],
           ];
     final List<dynamic> response = await odooClient({
       'model': 'res.partner',

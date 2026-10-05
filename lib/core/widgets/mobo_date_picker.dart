@@ -19,6 +19,35 @@ class MoboDatePicker {
     DateTime? firstDate,
     DateTime? lastDate,
     String? helpText,
+  }) async {
+    /// Drop focus from whatever field was last focused *before* the dialog
+    /// opens. A search-dropdown (TypeAheadField) opens its suggestion list
+    /// whenever it regains focus, and closing a dialog route hands focus back
+    /// to the previously focused node — so submitting or cancelling the date
+    /// picker used to spring open an unrelated dropdown. With nothing focused
+    /// there is nothing to restore.
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    final picked = await _show(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: helpText,
+    );
+
+    /// Belt and braces: if anything re-took focus while the dialog was
+    /// closing, release it again.
+    FocusManager.instance.primaryFocus?.unfocus();
+    return picked;
+  }
+
+  static Future<DateTime?> _show({
+    required BuildContext context,
+    DateTime? initialDate,
+    DateTime? firstDate,
+    DateTime? lastDate,
+    String? helpText,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const primary = AppTheme.primaryColor;
@@ -29,6 +58,10 @@ class MoboDatePicker {
       firstDate: firstDate ?? DateTime(2000),
       lastDate: lastDate ?? DateTime(2100),
       helpText: helpText,
+
+      /// en_GB so the picker's own text entry and headings read day-first
+      /// (dd/mm/yyyy), matching [AppDate].
+      locale: const Locale('en', 'GB'),
       builder: (context, child) {
         final base = Theme.of(context);
         return Theme(

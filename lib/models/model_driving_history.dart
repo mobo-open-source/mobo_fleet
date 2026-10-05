@@ -1,4 +1,4 @@
-import 'package:intl/intl.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
 
 class ModelDrivingHistory {
   ModelDrivingHistory({required this.length, required this.records});
@@ -84,10 +84,9 @@ class Record {
 
   /// UI-safe helpers
   String get safeDateStart =>
-      dateStart == null ? "-" : DateFormat('dd MMM yyyy').format(dateStart!);
+      dateStart == null ? "-" : AppDate.format(dateStart);
 
-  String get safeDateEnd =>
-      dateEnd == null ? "-" : DateFormat('dd MMM yyyy').format(dateEnd!);
+  String get safeDateEnd => dateEnd == null ? "-" : AppDate.format(dateEnd);
 }
 
 class Id {

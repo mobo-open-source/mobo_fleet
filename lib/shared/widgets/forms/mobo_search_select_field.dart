@@ -82,6 +82,8 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
   final GlobalKey _fieldKey = GlobalKey();
   OverlayEntry? _overlayEntry;
 
+  static const double _maxPanelHeight = 260;
+
   @override
   void didUpdateWidget(covariant MoboSearchSelectField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -103,6 +105,16 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
     }
     if (widget.showDropdown) {
       _showOverlay();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _fieldKey.currentContext;
+        if (mounted && ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 250),
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        }
+      });
     } else {
       _removeOverlay();
     }
@@ -120,39 +132,60 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
         _fieldKey.currentContext?.findRenderObject() as RenderBox?;
     final fieldWidth =
         renderBox?.size.width ?? MediaQuery.of(context).size.width;
-    final fieldHeight = renderBox?.size.height ?? 50.0;
 
     _overlayEntry = OverlayEntry(
-      builder: (overlayContext) => Stack(
-        children: [
-          /// Tapping anywhere outside the panel dismisses it — reusing
-          /// `onFieldTap` is correct here because it's a toggle: it only
-          /// flips to closed while the panel (and therefore this barrier)
-          /// is actually showing. Opaque, not translucent: a translucent
-          /// full-screen `GestureDetector` still lets the SAME tap reach
-          /// whatever sits underneath it (the field itself when re-tapped to
-          /// close, or another field entirely), and Flutter resolves a tap
-          /// gesture for every detector stacked along that one hit-test ray
-          /// — so both this barrier's `onFieldTap` *and* the widget below it
-          /// would fire for one tap, instead of the tap cleanly closing this
-          /// dropdown and stopping there.
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onFieldTap,
+      builder: (overlayContext) {
+        /// Depends on MediaQuery, so it rebuilds when the keyboard opens or
+        /// closes: the panel is sized to the room left above the keyboard and
+        /// flips above the field when there's more space there.
+        final media = MediaQuery.of(overlayContext);
+        final box = _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+        double spaceBelow = 260;
+        double spaceAbove = 0;
+        if (box != null && box.attached) {
+          final top = box.localToGlobal(Offset.zero).dy;
+          final bottom = top + box.size.height;
+          spaceBelow =
+              media.size.height - media.viewInsets.bottom - bottom - 12;
+          spaceAbove = top - media.padding.top - 12;
+        }
+        final estimated = widget.items.isEmpty || widget.isLoading
+            ? 72.0
+            : (widget.items.length * 60.0).clamp(72.0, _maxPanelHeight);
+        final openUp = spaceBelow < estimated && spaceAbove > spaceBelow;
+        final panelHeight = ((openUp ? spaceAbove : spaceBelow) - 4).clamp(
+          72.0,
+          _maxPanelHeight,
+        );
+
+        return Stack(
+          children: [
+            /// Tapping anywhere outside the panel dismisses it — reusing
+            /// `onFieldTap` is correct here because it's a toggle. Opaque, not
+            /// translucent, so the SAME tap never also reaches the widget
+            /// underneath.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onFieldTap,
+              ),
             ),
-          ),
-          Positioned(
-            width: fieldWidth,
-            child: CompositedTransformFollower(
-              link: _layerLink,
-              showWhenUnlinked: false,
-              offset: Offset(0, fieldHeight + 4),
-              child: _buildPanel(),
+            Positioned(
+              width: fieldWidth,
+              child: CompositedTransformFollower(
+                link: _layerLink,
+                showWhenUnlinked: false,
+                targetAnchor: openUp ? Alignment.topLeft : Alignment.bottomLeft,
+                followerAnchor: openUp
+                    ? Alignment.bottomLeft
+                    : Alignment.topLeft,
+                offset: Offset(0, openUp ? -4 : 4),
+                child: _buildPanel(panelHeight),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -169,13 +202,18 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
     _overlayEntry = null;
   }
 
-  Widget _buildPanel() {
+  Widget _buildPanel(double height) {
     final isDarkTheme = widget.isDarkTheme;
+
+    /// Snapshot: the list is laid out after this build, and `widget.items`
+    /// can be replaced by a search response in between — indexing the live
+    /// list with the old `itemCount` throws a RangeError.
+    final items = widget.items;
     return Material(
       elevation: 8,
       color: Colors.transparent,
       child: Container(
-        height: 200,
+        constraints: BoxConstraints(maxHeight: height),
         decoration: BoxDecoration(
           color: AppTheme.surface(isDarkTheme),
           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -183,10 +221,16 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
         ),
         clipBehavior: Clip.hardEdge,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.onCreateNew != null) ...[
               InkWell(
-                onTap: widget.onCreateNew,
+                /// Close the panel first so the root Overlay doesn't paint
+                /// over the create dialog the callback opens.
+                onTap: () {
+                  if (widget.showDropdown) widget.onFieldTap();
+                  widget.onCreateNew!();
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -214,22 +258,32 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
               ),
               Divider(height: 1, color: AppTheme.cardBorder(isDarkTheme)),
             ],
-            Expanded(
+
+            /// Content-sized: the panel grows/shrinks with the result count
+            /// (up to the available height) instead of a fixed box.
+            Flexible(
               child: widget.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : widget.items.isEmpty
-                  ? Center(
-                      child: Text(
-                        widget.emptyText,
-                        style: const TextStyle(fontSize: 14),
+                  ? const SizedBox(
+                      height: 72,
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : items.isEmpty
+                  ? SizedBox(
+                      height: 72,
+                      child: Center(
+                        child: Text(
+                          widget.emptyText,
+                          style: const TextStyle(fontSize: 14),
+                        ),
                       ),
                     )
                   : ListView.separated(
+                      shrinkWrap: true,
                       padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: widget.items.length,
+                      itemCount: items.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 5),
                       itemBuilder: (context, index) {
-                        final item = widget.items[index];
+                        final item = items[index];
                         return MoboDropdownOptionTile(
                           onTap: () => widget.onItemTap(item),
                           isSelected:

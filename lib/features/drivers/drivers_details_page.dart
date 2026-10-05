@@ -4,6 +4,8 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
+import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -169,8 +171,6 @@ Widget _driverDetailsWidget({
   required bool isDarkTheme,
   required ImageProvider? driverImageProvider,
 }) {
-  final size = MediaQuery.of(context).size;
-
   bool matchesDriver(dynamic driverField) {
     if (driverField == null) return false;
     if (driverField is List && driverField.length >= 2) {
@@ -182,380 +182,256 @@ Widget _driverDetailsWidget({
   final filteredVehicles = provider.modelFleetDashboardVehicleData?.records
       .where((vehicle) => matchesDriver(vehicle.driver))
       .toList();
+  final hasVehicles = filteredVehicles != null && filteredVehicles.isNotEmpty;
 
-  return Container(
-    width: size.width * 0.9,
-    padding: EdgeInsets.all(15),
-    decoration: BoxDecoration(
-      color: isDarkTheme ? AllDesigns.greyShade800Color : AllDesigns.white,
-      borderRadius: BorderRadius.circular(12),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.08),
-          blurRadius: 8,
-          offset: const Offset(0, 3),
+  /// §2 — section title: 18 / bold / dark.
+  Widget sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.valueColor(isDarkTheme),
         ),
-      ],
+      ),
     ),
-    child: Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade200,
-                borderRadius: BorderRadius.circular(15),
-                image: driverImageProvider != null
-                    ? DecorationImage(
-                        image: driverImageProvider,
-                        fit: BoxFit.cover,
-                      )
-                    : null,
+  );
+
+  /// §2 — secondary label (13 / w500 / grey) on the left, value
+  /// (14 / w600 / dark) on the right.
+  Widget infoRow(String label, String value, {Key? labelKey, Key? valueKey}) =>
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            key: labelKey,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.secondaryLabelColor(isDarkTheme),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              key: valueKey,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.valueColor(isDarkTheme),
               ),
-              alignment: Alignment.center,
+            ),
+          ),
+        ],
+      );
+
+  Widget emptyNote(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Center(
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 14,
+          color: isDarkTheme ? Colors.white60 : Colors.black54,
+        ),
+      ),
+    ),
+  );
+
+  return MoboPanel(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        /// Header: circular avatar (initial fallback) + name.
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 26,
+              backgroundColor: AppTheme.primaryTint,
+              backgroundImage: driverImageProvider,
               child: driverImageProvider == null
                   ? Text(
                       driverName.isNotEmpty ? driverName[0].toUpperCase() : "?",
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor,
                       ),
                     )
                   : null,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
-              child: buildText(
-                text: driverName.toString(),
-                fontSize: 20,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0,
+              child: Text(
+                driverName,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryColor,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: buildText(
-            text: "Assigned Vehicles",
-            fontSize: 16,
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0,
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Divider(height: 1, color: AppTheme.cardBorder(isDarkTheme)),
         ),
-        const SizedBox(height: 10),
 
-        if (filteredVehicles == null || filteredVehicles.isEmpty)
-          buildText(
-            text: "No vehicles have Registered",
-            fontSize: 12,
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0,
-          )
+        sectionTitle("Assigned Vehicles"),
+        if (!hasVehicles)
+          emptyNote("No vehicles have been registered")
         else
-          Column(
-            children: filteredVehicles.map((vehicle) {
-              return Consumer<DriversPageProvider>(
-                builder: (context, provider, _) {
-                  final historyRecords =
-                      provider.modelDrivingHistory?.records
-                          .where(
-                            (record) =>
-                                record.driverId?.id == driverId &&
-                                record.vehicleId?.id == vehicle.id,
-                          )
-                          .toList() ??
-                      [];
+          for (final vehicle in filteredVehicles)
+            MoboCard(
+              borderOnly: true,
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                children: [
+                  infoRow("Model", vehicle.model.toString()),
+                  const SizedBox(height: 10),
+                  infoRow(
+                    "License Plate",
+                    vehicle.licensePlate == false
+                        ? "-"
+                        : vehicle.licensePlate.toString(),
+                  ),
+                ],
+              ),
+            ),
 
-                  final showHistory =
-                      provider.vehicleDropdownStatus[vehicle.id] ?? false;
-
-                  return Container(
-                    margin: const EdgeInsets.only(top: 5, bottom: 5),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDarkTheme
-                          ? AllDesigns.greyShade700Color
-                          : AllDesigns.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AllDesigns.greyShade300Color),
-                      boxShadow: [],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            buildText(
-                              text: "Model ",
-                              fontSize: 12,
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.greyShade600Color,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
-                            ),
-                            buildText(
-                              text: vehicle.model,
-                              fontSize: 12,
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.blackColor,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            buildText(
-                              text: "License Plate",
-                              fontSize: 12,
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.greyShade600Color,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
-                            ),
-                            buildText(
-                              text: vehicle.licensePlate == false
-                                  ? ""
-                                  : vehicle.licensePlate,
-                              fontSize: 12,
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.blackColor,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            }).toList(),
-          ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: buildText(
-            text: "Driving History",
-            fontSize: 16,
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0,
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        if (filteredVehicles == null || filteredVehicles.isEmpty)
-          buildText(
-            text: "No vehicles have Registered",
-            fontSize: 12,
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0,
-          )
+        const SizedBox(height: 6),
+        sectionTitle("Driving History"),
+        if (!hasVehicles)
+          emptyNote("No driving history available")
         else
-          Column(
-            children: filteredVehicles.map((vehicle) {
-              return Consumer<DriversPageProvider>(
-                builder: (context, provider, _) {
-                  final historyRecords =
-                      provider.modelDrivingHistory?.records
-                          .where(
-                            (record) =>
-                                record.driverId?.id == driverId &&
-                                record.vehicleId?.id == vehicle.id,
-                          )
-                          .toList() ??
-                      [];
+          for (final vehicle in filteredVehicles)
+            Consumer<DriversPageProvider>(
+              builder: (context, provider, _) {
+                final historyRecords =
+                    provider.modelDrivingHistory?.records
+                        .where(
+                          (record) =>
+                              record.driverId?.id == driverId &&
+                              record.vehicleId?.id == vehicle.id,
+                        )
+                        .toList() ??
+                    [];
+                final showHistory =
+                    provider.vehicleDropdownStatus[vehicle.id] ?? false;
 
-                  final showHistory =
-                      provider.vehicleDropdownStatus[vehicle.id] ?? false;
-
-                  return Container(
-                    key: const Key('test_case_container_finder'),
-                    margin: const EdgeInsets.only(top: 5, bottom: 5),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDarkTheme
-                          ? AllDesigns.greyShade700Color
-                          : AllDesigns.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AllDesigns.greyShade300Color),
-
-                      boxShadow: [],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            buildText(
-                              text:
-                                  "${vehicle.model} - (${vehicle.licensePlate ?? '-'}) ",
-                              fontSize: 12,
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.blackColor,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0,
-                            ),
-                            InkWell(
-                              onTap: () {
-                                provider.toggleVehicleDropdown(vehicle.id);
-                              },
-                              child: buildIcon(
+                return MoboCard(
+                  key: const Key('test_case_container_finder'),
+                  borderOnly: true,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        onTap: () => provider.toggleVehicleDropdown(vehicle.id),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "${vehicle.model} - (${vehicle.licensePlate ?? '-'})",
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.valueColor(isDarkTheme),
+                                  ),
+                                ),
+                              ),
+                              buildIcon(
                                 icon: showHistory
                                     ? HugeIcons.strokeRoundedArrowUp01
                                     : HugeIcons.strokeRoundedArrowDown01,
-                                color: isDarkTheme
-                                    ? AllDesigns.whiteColor
-                                    : AllDesigns.blackColor,
-                                size: 25,
+                                color: AppTheme.valueColor(isDarkTheme),
+                                size: 22,
                                 key: ValueKey(
                                   'driver_history_arrow_${vehicle.id}',
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-
-                        if (showHistory)
-                          Container(
-                            height: historyRecords.isEmpty ? 50 : 170,
-                            margin: const EdgeInsets.only(top: 8),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isDarkTheme
-                                  ? AllDesigns.greyShade700Color
-                                  : Colors.grey.shade50,
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: AllDesigns.greyShade300Color,
-                              ),
-                            ),
-                            child: historyRecords.isEmpty
-                                ? Center(
-                                    child: buildText(
-                                      text: "No Driving History",
-                                      fontSize: 14,
-                                      color: isDarkTheme
-                                          ? AllDesigns.whiteColor
-                                          : AllDesigns.blackColor,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0,
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    separatorBuilder: (context, _) =>
-                                        const SizedBox(height: 10),
-                                    itemCount: historyRecords.length,
-                                    itemBuilder: (context, index) {
-                                      final history = historyRecords[index];
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 4.0,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment
-                                                      .spaceBetween,
-                                              children: [
-                                                buildText(
-                                                  key: const Key(
-                                                    'test_case_driversHistory_start_date',
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOut,
+                        alignment: Alignment.topCenter,
+                        child: !showHistory
+                            ? const SizedBox(width: double.infinity)
+                            : Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  0,
+                                  14,
+                                  14,
+                                ),
+                                child: historyRecords.isEmpty
+                                    ? emptyNote("No Driving History")
+                                    : Column(
+                                        children: [
+                                          for (
+                                            var i = 0;
+                                            i < historyRecords.length;
+                                            i++
+                                          ) ...[
+                                            if (i > 0)
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: 10,
+                                                    ),
+                                                child: Divider(
+                                                  height: 1,
+                                                  color: AppTheme.cardBorder(
+                                                    isDarkTheme,
                                                   ),
-                                                  text: "Start Date ",
-                                                  fontSize: 12,
-                                                  color: isDarkTheme
-                                                      ? AllDesigns.whiteColor
-                                                      : AllDesigns
-                                                            .greyShade600Color,
-                                                  fontWeight: FontWeight.bold,
-                                                  letterSpacing: 0,
                                                 ),
-                                                buildText(
-                                                  key: const Key(
-                                                    'test_case_driversHistory_start_date_value',
-                                                  ),
-                                                  text: history.safeDateStart,
-                                                  fontSize: 12,
-                                                  color: isDarkTheme
-                                                      ? AllDesigns.whiteColor
-                                                      : AllDesigns.blackColor,
-                                                  fontWeight: FontWeight.bold,
-                                                  letterSpacing: 0,
-                                                ),
-                                              ],
+                                              ),
+                                            infoRow(
+                                              "Start Date",
+                                              historyRecords[i].safeDateStart,
+                                              labelKey: const Key(
+                                                'test_case_driversHistory_start_date',
+                                              ),
+                                              valueKey: const Key(
+                                                'test_case_driversHistory_start_date_value',
+                                              ),
                                             ),
-                                            const SizedBox(height: 5),
-                                            Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment
-                                                      .spaceBetween,
-                                              children: [
-                                                buildText(
-                                                  key: const Key(
-                                                    'test_case_driversHistory_end_date',
-                                                  ),
-                                                  text: "End Date ",
-                                                  fontSize: 12,
-                                                  color: isDarkTheme
-                                                      ? AllDesigns.whiteColor
-                                                      : AllDesigns
-                                                            .greyShade600Color,
-                                                  fontWeight: FontWeight.bold,
-                                                  letterSpacing: 0,
-                                                ),
-                                                buildText(
-                                                  key: const Key(
-                                                    'test_case_driversHistory_end_date_value',
-                                                  ),
-                                                  text: history.safeDateEnd,
-                                                  fontSize: 12,
-                                                  color: isDarkTheme
-                                                      ? AllDesigns.whiteColor
-                                                      : AllDesigns.blackColor,
-                                                  fontWeight: FontWeight.bold,
-                                                  letterSpacing: 0,
-                                                ),
-                                              ],
+                                            const SizedBox(height: 8),
+                                            infoRow(
+                                              "End Date",
+                                              historyRecords[i].safeDateEnd,
+                                              labelKey: const Key(
+                                                'test_case_driversHistory_end_date',
+                                              ),
+                                              valueKey: const Key(
+                                                'test_case_driversHistory_end_date_value',
+                                              ),
                                             ),
                                           ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            }).toList(),
-          ),
-        const SizedBox(height: 10),
+                                        ],
+                                      ),
+                              ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
       ],
     ),
   );

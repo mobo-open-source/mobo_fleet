@@ -1,9 +1,12 @@
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../models/model_attachment.dart';
 import '../../services/attachment_service.dart';
@@ -21,11 +24,19 @@ class AttachmentsSection extends StatefulWidget {
   final int resId;
   final bool isDarkTheme;
 
+  /// Set when this section is placed inside a tab/card that already
+  /// supplies its own background, border and shadow (e.g. a details page's
+  /// tabbed content card) — skips this widget's own matching chrome so it
+  /// doesn't render as a card nested inside another card, and matches the
+  /// plain content styling its sibling tabs use.
+  final bool embedded;
+
   const AttachmentsSection({
     super.key,
     required this.resModel,
     required this.resId,
     required this.isDarkTheme,
+    this.embedded = false,
   });
 
   @override
@@ -44,10 +55,30 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
   /// spinner rather than blocking the whole section.
   final Set<int> _deletingIds = {};
 
+  /// Server address + session cookie for `/web/image` thumbnails. Loaded
+  /// once; image tiles show a shimmer until it's known.
+  String? _serverUrl;
+  Map<String, String>? _imageHeaders;
+
   @override
   void initState() {
     super.initState();
+    _loadImageAuth();
     _fetch();
+  }
+
+  Future<void> _loadImageAuth() async {
+    try {
+      final session = await OdooSessionManager.getCurrentSession();
+      if (session == null || !mounted) return;
+      final url = session.serverUrl.replaceAll(RegExp(r'/+$'), '');
+      setState(() {
+        _serverUrl = url;
+        _imageHeaders = {'Cookie': 'session_id=${session.odooSession.id}'};
+      });
+    } catch (_) {
+      /// Thumbnails just fall back to the file icon.
+    }
   }
 
   Future<void> _fetch() async {
@@ -226,9 +257,98 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     );
   }
 
+  /// Loaded successfully with nothing attached (and nothing mid-upload).
+  bool get _showEmptyState =>
+      _attachments != null &&
+      _attachments!.isEmpty &&
+      !_loadError &&
+      !_isUploading;
+
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDarkTheme;
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "Attachments",
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.valueColor(isDark),
+                ),
+              ),
+
+              /// Pale-primary "+ Add" pill (§10 tag-chip tint, radius 12).
+              /// In the empty state the add action moves into the body as a
+              /// full-width button instead (see [_buildBody]).
+              if (_showEmptyState)
+                const SizedBox(height: 40)
+              else
+                InkWell(
+                  onTap: _isUploading ? null : _showAddSheet,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.primaryColor.withValues(alpha: 0.18)
+                          : AppTheme.primaryTint,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    alignment: Alignment.center,
+                    child: _isUploading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.primaryColor,
+                            ),
+                          )
+                        : const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add,
+                                size: 16,
+                                color: AppTheme.primaryColor,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                "Add",
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Divider(
+          height: 1,
+          color: isDark ? Colors.grey[700] : Colors.grey.shade200,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          child: _buildBody(isDark),
+        ),
+      ],
+    );
+
+    if (widget.embedded) return content;
 
     return Container(
       decoration: BoxDecoration(
@@ -237,63 +357,13 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
         border: Border.all(color: AppTheme.cardBorder(isDark), width: 0.5),
         boxShadow: AppShadows.card,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  "Attachments",
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.valueColor(isDark),
-                  ),
-                ),
-                InkWell(
-                  onTap: _isUploading ? null : _showAddSheet,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: _isUploading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(
-                            Icons.add_circle_outline,
-                            color: AppTheme.primaryColor,
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(
-            height: 1,
-            color: isDark ? Colors.grey[700] : Colors.grey.shade200,
-          ),
-          Padding(padding: const EdgeInsets.all(16), child: _buildBody(isDark)),
-        ],
-      ),
+      child: content,
     );
   }
 
   Widget _buildBody(bool isDark) {
     if (_isLoading && _attachments == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-      );
+      return _shimmerGrid(isDark, count: 4);
     }
 
     if (_loadError) {
@@ -311,96 +381,329 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     }
 
     final attachments = _attachments ?? [];
-    if (attachments.isEmpty) {
-      return Text(
-        "No attachments yet",
-        style: TextStyle(
-          fontSize: 13,
-          color: AppTheme.secondaryLabelColor(isDark),
-        ),
+
+    /// Soft grey well holding either the empty state or the file rows.
+    final panelDecoration = BoxDecoration(
+      color: isDark ? Colors.grey[850] : const Color(0xFFF7F7F8),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
+    );
+
+    if (attachments.isEmpty && !_isUploading) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _emptyAddButton(isDark),
+          const SizedBox(height: 12),
+          _emptyPanel(isDark, panelDecoration),
+        ],
       );
     }
 
-    return Column(
-      children: attachments
-          .map((item) => _attachmentRow(item, isDark))
-          .toList(),
+    /// A placeholder tile leads the grid while a file is uploading, so the
+    /// new attachment visibly "arrives" instead of the list silently
+    /// pausing.
+    final tileCount = attachments.length + (_isUploading ? 1 : 0);
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      itemCount: tileCount,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 1,
+      ),
+      itemBuilder: (context, index) {
+        if (_isUploading && index == 0) return _uploadingTile(isDark);
+        final item = attachments[index - (_isUploading ? 1 : 0)];
+        return _attachmentTile(item, isDark);
+      },
     );
   }
 
-  Widget _attachmentRow(AttachmentItem item, bool isDark) {
+  /// Full-width grey "+ Add" button sitting above the empty area.
+  Widget _emptyAddButton(bool isDark) {
+    return SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: ElevatedButton.icon(
+        onPressed: _showAddSheet,
+        icon: Icon(
+          Icons.add,
+          size: 20,
+          color: isDark ? Colors.white : AppTheme.dark,
+        ),
+        label: Text(
+          "Add",
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white : AppTheme.dark,
+          ),
+        ),
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: isDark ? Colors.grey[700] : Colors.grey[200],
+          foregroundColor: isDark ? Colors.white : AppTheme.dark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyPanel(bool isDark, BoxDecoration decoration) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 48, 16, 38),
+      decoration: decoration,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark ? Colors.grey[700] : Colors.grey[200],
+            ),
+            child: Icon(
+              Icons.attach_file_rounded,
+              size: 24,
+              color: isDark ? Colors.grey[400] : Colors.grey[500],
+            ),
+          ),
+          const SizedBox(height: 26),
+          Text(
+            "No attachments added yet",
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.valueColor(isDark),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Tap "Add" to attach a file',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark ? Colors.grey[500] : Colors.grey[400],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  BoxDecoration _tileDecoration(bool isDark) => BoxDecoration(
+    color: isDark ? Colors.grey[850] : const Color(0xFFF7F7F8),
+    borderRadius: BorderRadius.circular(AppRadius.md),
+    border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
+  );
+
+  Widget _shimmerGrid(bool isDark, {required int count}) {
+    return Shimmer.fromColors(
+      baseColor: isDark ? Colors.grey[800]! : Colors.grey[300]!,
+      highlightColor: isDark ? Colors.grey[700]! : Colors.grey[100]!,
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        itemCount: count,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1,
+        ),
+        itemBuilder: (_, __) => Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _uploadingTile(bool isDark) {
+    return Container(
+      decoration: _tileDecoration(isDark),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: AppTheme.primaryColor,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            "Uploading...",
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.secondaryLabelColor(isDark),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One grid cell: a thumbnail for images, a typed icon for other files,
+  /// the name + size along the bottom and a delete button in the corner.
+  Widget _attachmentTile(AttachmentItem item, bool isDark) {
     final isDeleting = _deletingIds.contains(item.id);
+    final radius = BorderRadius.circular(AppRadius.md);
 
     return InkWell(
-      onTap: () => _openAttachment(item),
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
+      onTap: isDeleting ? null : () => _openAttachment(item),
+      borderRadius: radius,
+      child: Container(
+        decoration: _tileDecoration(isDark),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: StatusColors.blue.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                item.isImage
-                    ? Icons.image_outlined
-                    : Icons.description_outlined,
-                color: StatusColors.blue,
-                size: 20,
-              ),
+            Column(
+              children: [
+                Expanded(child: _tilePreview(item, isDark)),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  color: AppTheme.surface(isDark),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.valueColor(isDark),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        AttachmentService.formatFileSize(item.fileSize),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.secondaryLabelColor(isDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.valueColor(isDark),
+            Positioned(
+              top: 6,
+              right: 6,
+              child: InkWell(
+                onTap: isDeleting ? null : () => _delete(item),
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.surface(isDark),
+                    border: Border.all(
+                      color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    AttachmentService.formatFileSize(item.fileSize),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.secondaryLabelColor(isDark),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isDeleting)
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else
-              InkWell(
-                onTap: () => _delete(item),
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                child: const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(
+                  child: const Icon(
                     Icons.delete_outline,
-                    size: 20,
+                    size: 17,
                     color: StatusColors.red,
                   ),
                 ),
               ),
+            ),
+            if (isDeleting)
+              Container(
+                color: AppTheme.surface(isDark).withValues(alpha: 0.7),
+                alignment: Alignment.center,
+                child: const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+              ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _tilePreview(AttachmentItem item, bool isDark) {
+    final fileIcon = _fileTypeIcon(item, isDark);
+    if (!item.isImage) return fileIcon;
+
+    final url = _serverUrl;
+    final headers = _imageHeaders;
+    if (url == null || headers == null) return _previewShimmer(isDark);
+
+    return CachedNetworkImage(
+      imageUrl: '$url/web/image/${item.id}?width=400&height=400',
+      cacheKey: '${url}_attachment_${item.id}_${item.fileSize}',
+      httpHeaders: headers,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      fadeInDuration: const Duration(milliseconds: 200),
+      placeholder: (_, __) => _previewShimmer(isDark),
+      errorWidget: (_, __, ___) => fileIcon,
+    );
+  }
+
+  Widget _previewShimmer(bool isDark) {
+    return Shimmer.fromColors(
+      baseColor: isDark ? Colors.grey[800]! : Colors.grey[300]!,
+      highlightColor: isDark ? Colors.grey[700]! : Colors.grey[100]!,
+      child: Container(color: Colors.white),
+    );
+  }
+
+  Widget _fileTypeIcon(AttachmentItem item, bool isDark) {
+    final mime = item.mimetype;
+    final IconData icon;
+    final Color color;
+    if (mime.startsWith('image/')) {
+      icon = Icons.image_outlined;
+      color = StatusColors.blue;
+    } else if (mime == 'application/pdf') {
+      icon = Icons.picture_as_pdf_outlined;
+      color = StatusColors.red;
+    } else if (mime.contains('sheet') || mime.contains('excel')) {
+      icon = Icons.table_chart_outlined;
+      color = StatusColors.green;
+    } else {
+      icon = Icons.description_outlined;
+      color = StatusColors.blue;
+    }
+    return Center(
+      child: Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color.withValues(alpha: 0.12),
+        ),
+        child: Icon(icon, color: color, size: 26),
       ),
     );
   }

@@ -127,6 +127,14 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Drives the Sign In/Add Account button's loading state for callers
+  /// outside this provider (e.g. `CredentialsScreen._addNewAccount`, which
+  /// runs its own auth flow instead of [login]).
+  void setLoading(bool value) {
+    isLoading = value;
+    _safeNotifyListeners();
+  }
+
   void togglePasswordVisibility() {
     obscurePassword = !obscurePassword;
     notifyListeners();

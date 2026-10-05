@@ -99,7 +99,9 @@ class ProfileProvider extends ChangeNotifier {
 
   /// True once the server has been probed and it really has no mobile field.
   bool get serverHasNoMobileField =>
-      _mobileFieldResolved && _mobileFieldName == null;
+      _mobileFieldResolved &&
+      _mobileFieldName == null &&
+      !_hasUserMobilePhoneField;
 
   /// Forgets the probe result so the next call re-detects.
   ///
@@ -195,6 +197,11 @@ class ProfileProvider extends ChangeNotifier {
   bool _hrFieldsResolved = false;
   bool _hasJobTitleField = false;
   bool _hasWorkPhoneField = false;
+
+  /// `res.users.mobile_phone` (HR's "Work Mobile"). On Odoo 19+ `res.partner`
+  /// has no mobile field at all, so with HR installed this is where the
+  /// number lives; on 17/18 it is mirrored alongside `res.partner.mobile`.
+  bool _hasUserMobilePhoneField = false;
   bool _hasEmployeeIdField = false;
   bool _hasPrivateAddressFields = false;
 
@@ -241,6 +248,7 @@ class ProfileProvider extends ChangeNotifier {
     _hrFieldsResolved = false;
     _hasJobTitleField = false;
     _hasWorkPhoneField = false;
+    _hasUserMobilePhoneField = false;
     _hasEmployeeIdField = false;
     _hasPrivateAddressFields = false;
     _jobTitleWritableViaUsers = false;
@@ -259,6 +267,7 @@ class ProfileProvider extends ChangeNotifier {
   Map<String, bool> _hrFieldsSnapshot() => {
     'hasJobTitleField': _hasJobTitleField,
     'hasWorkPhoneField': _hasWorkPhoneField,
+    'hasUserMobilePhoneField': _hasUserMobilePhoneField,
     'hasEmployeeIdField': _hasEmployeeIdField,
     'hasPrivateAddressFields': _hasPrivateAddressFields,
     'jobTitleWritableViaUsers': _jobTitleWritableViaUsers,
@@ -267,6 +276,7 @@ class ProfileProvider extends ChangeNotifier {
   void _applyHrFieldsSnapshot(Map<String, dynamic> map) {
     _hasJobTitleField = map['hasJobTitleField'] == true;
     _hasWorkPhoneField = map['hasWorkPhoneField'] == true;
+    _hasUserMobilePhoneField = map['hasUserMobilePhoneField'] == true;
     _hasEmployeeIdField = map['hasEmployeeIdField'] == true;
     _hasPrivateAddressFields = map['hasPrivateAddressFields'] == true;
     _jobTitleWritableViaUsers = map['jobTitleWritableViaUsers'] == true;
@@ -337,6 +347,7 @@ class ProfileProvider extends ChangeNotifier {
           'allfields': [
             'job_title',
             'work_phone',
+            'mobile_phone',
             'employee_id',
             ..._privateAddressFieldNames,
           ],
@@ -357,6 +368,7 @@ class ProfileProvider extends ChangeNotifier {
 
       _hasJobTitleField = info.containsKey('job_title');
       _hasWorkPhoneField = info.containsKey('work_phone');
+      _hasUserMobilePhoneField = info.containsKey('mobile_phone');
       _hasEmployeeIdField = info.containsKey('employee_id');
       _jobTitleWritableViaUsers = _hasJobTitleField && !isReadonly('job_title');
       _hasPrivateAddressFields = _privateAddressFieldNames.every(
@@ -396,6 +408,23 @@ class ProfileProvider extends ChangeNotifier {
     return copy;
   }
 
+  /// Writes a `mobile` edit to `res.users.mobile_phone` (HR's Work Mobile) —
+  /// the only home for it on Odoo 19+, and the Employees-app copy on 17/18.
+  Future<void> _writeWorkMobile(Map<String, dynamic> normalized) async {
+    if (!_hasUserMobilePhoneField || !normalized.containsKey('mobile')) return;
+    final session = await OdooSessionManager.getCurrentSession();
+    if (session == null || session.userId == null) return;
+    await OdooSessionManager.callKwWithCompany({
+      'model': 'res.users',
+      'method': 'write',
+      'args': [
+        [session.userId],
+        {'mobile_phone': normalized['mobile']},
+      ],
+      'kwargs': {},
+    });
+  }
+
   /// Update multiple contact fields at once (on res.partner)
   Future<void> updatePartnerFields(Map<String, dynamic> updates) async {
     try {
@@ -418,15 +447,18 @@ class ProfileProvider extends ChangeNotifier {
       }
 
       final toSend = await _preparePartnerUpdatesForServer(normalized);
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.partner',
-        'method': 'write',
-        'args': [
-          [partnerId[0]],
-          toSend,
-        ],
-        'kwargs': {},
-      });
+      if (toSend.isNotEmpty) {
+        await OdooSessionManager.callKwWithCompany({
+          'model': 'res.partner',
+          'method': 'write',
+          'args': [
+            [partnerId[0]],
+            toSend,
+          ],
+          'kwargs': {},
+        });
+      }
+      await _writeWorkMobile(normalized);
 
       await fetchUserProfile(forceRefresh: true);
     } catch (e) {
@@ -492,7 +524,9 @@ class ProfileProvider extends ChangeNotifier {
         _userData = data;
         final img = data['image_1920'];
         if (img != null && img is String && img.isNotEmpty && img != 'false') {
-          try {} catch (_) {}
+          try {
+            _userAvatar = base64Decode(img);
+          } catch (_) {}
         }
         _isLoading = false;
         notifyListeners();
@@ -565,6 +599,7 @@ class ProfileProvider extends ChangeNotifier {
               ...coreFields,
               if (_hasJobTitleField) 'job_title',
               if (_hasWorkPhoneField) 'work_phone',
+              if (_hasUserMobilePhoneField) 'mobile_phone',
               if (_hasEmployeeIdField) 'employee_id',
               if (_hasPrivateAddressFields) ..._privateAddressFieldNames,
             ],
@@ -587,6 +622,7 @@ class ProfileProvider extends ChangeNotifier {
             _hasPrivateAddressFields) {
           _hasJobTitleField = false;
           _hasWorkPhoneField = false;
+          _hasUserMobilePhoneField = false;
           _hasEmployeeIdField = false;
           _hasPrivateAddressFields = false;
           _jobTitleWritableViaUsers = false;
@@ -674,6 +710,16 @@ class ProfileProvider extends ChangeNotifier {
         final workPhone = _val(data['work_phone']);
         if (workPhone != null) data['phone'] = workPhone;
 
+        /// The Employee's Work Mobile wins where it has a value, and is the
+        /// only source at all on servers whose `res.partner` has no mobile
+        /// field (Odoo 19+).
+        final workMobile = _val(data['mobile_phone']);
+        if (workMobile != null) {
+          data['mobile'] = workMobile;
+        } else {
+          data['mobile'] ??= '';
+        }
+
         /// Same preference as job_title/work_phone: show the Employee's
         /// private address (what the Private Information tab displays)
         /// over the Contact's address, but only where it actually has a
@@ -719,6 +765,10 @@ class ProfileProvider extends ChangeNotifier {
           try {
             _userAvatar = base64Decode(img);
           } catch (_) {}
+        } else {
+          /// The server has no photo (never set, or removed in Odoo) — don't
+          /// keep showing a stale one.
+          _userAvatar = null;
         }
 
         /// Keeps the "Switch Accounts" row for this same account in step
@@ -1343,15 +1393,18 @@ class ProfileProvider extends ChangeNotifier {
           /// Normalize any legacy keys before sending
           final normalized = _normalizePartnerUpdates(_pendingPartnerUpdates);
           final toSend = await _preparePartnerUpdatesForServer(normalized);
-          await OdooSessionManager.callKwWithCompany({
-            'model': 'res.partner',
-            'method': 'write',
-            'args': [
-              [partnerId[0]],
-              toSend,
-            ],
-            'kwargs': {},
-          });
+          if (toSend.isNotEmpty) {
+            await OdooSessionManager.callKwWithCompany({
+              'model': 'res.partner',
+              'method': 'write',
+              'args': [
+                [partnerId[0]],
+                toSend,
+              ],
+              'kwargs': {},
+            });
+          }
+          await _writeWorkMobile(normalized);
           _pendingPartnerUpdates.clear();
         }
       }

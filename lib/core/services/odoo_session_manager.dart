@@ -1,3 +1,4 @@
+import 'package:mobo_projects/core/utils/odoo_binary_normalizer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -207,6 +208,17 @@ class OdooSessionManager {
     final version = session?.odooSession.serverVersion;
     if (version == null || version.isEmpty) return 0;
     return _parseMajorVersionStatic(version);
+  }
+
+  /// Odoo 20 split `fleet.vehicle.log.services.date` into `date_from`/
+  /// `date_to` (a start/end pair) — the plain `date` field no longer exists
+  /// on that model, so every read/write/domain filter against it has to use
+  /// whichever name the connected server actually has, or it 500s with
+  /// "Invalid field 'date'". An unknown version (0) falls back to `date`,
+  /// matching every version actually supported before this split (17-19).
+  static Future<String> fleetServiceDateField() async {
+    final major = await getServerMajorVersion();
+    return major >= 20 ? 'date_from' : 'date';
   }
 
   /// Whether a `res.users.read(['share'])` response describes a portal user.
@@ -897,7 +909,7 @@ class OdooSessionManager {
     final client = await getClientEnsured();
 
     try {
-      return await action(client);
+      return OdooBinaryNormalizer.normalize(await action(client)) as T;
     } catch (e) {
       /// Don't retry on connectivity issues
       if (e is NoInternetException || e is ServerUnreachableException) {
@@ -909,7 +921,7 @@ class OdooSessionManager {
         final refreshed = await refreshSession();
         if (refreshed) {
           final newClient = await getClientEnsured();
-          return await action(newClient);
+          return OdooBinaryNormalizer.normalize(await action(newClient)) as T;
         } else {}
       }
 

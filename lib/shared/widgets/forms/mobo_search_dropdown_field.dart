@@ -60,10 +60,12 @@ class MoboSearchDropdownField<T> extends StatefulWidget {
   /// it directly, has its own `addListener` validation, and/or feeds a
   /// "discard changes?" dirty-check off its `.text`) keep using it as the
   /// single source of truth for what's displayed, instead of this widget
-  /// maintaining a second, disconnected one from [selectedItem]. When set,
-  /// [selectedItem] is only used for `itemBuilder`'s default highlighting
-  /// and for ordering the current pick first in the results — not for
-  /// driving the field's text, which this controller already owns.
+  /// maintaining a second, disconnected one from [selectedItem]. While
+  /// focused, typing is untouched — this controller still owns every
+  /// keystroke; [selectedItem] only affects `itemBuilder`'s highlighting and
+  /// result ordering. On blur, though, it's still restored to
+  /// [selectedItem]'s display text (or cleared) if left showing anything
+  /// else, same as an owned controller — see [_handleFocusChange].
   final TextEditingController? controller;
 
   const MoboSearchDropdownField({
@@ -129,15 +131,22 @@ class _MoboSearchDropdownFieldState<T>
 
   void _handleFocusChange() {
     /// Field lost focus without a new selection being made (e.g. the user
-    /// typed to search, then tapped away) — snap back to the real value
-    /// instead of leaving whatever half-typed text behind. Skipped for an
-    /// externally owned controller: its own caller decides what an
-    /// unconfirmed, half-typed value on blur means (e.g. some forms
-    /// re-validate the typed text against the option list themselves).
-    if (_ownsController &&
-        !_focusNode.hasFocus &&
-        _ctrl.text != _lastValidText) {
-      _ctrl.text = _lastValidText;
+    /// picked an item, then backspaced into its text, then tapped away) —
+    /// snap back to the real value instead of leaving whatever half-typed
+    /// text behind. An owned controller restores from [_lastValidText]
+    /// (set by [_syncText]); an externally owned one has no such cache (its
+    /// owner never calls [_syncText]), so it's recomputed here from
+    /// [widget.selectedItem] — still correct, since the parent's provider is
+    /// what keeps that in sync with the controller's text in the first place.
+    if (!_focusNode.hasFocus) {
+      final validText = _ownsController
+          ? _lastValidText
+          : (widget.selectedItem != null
+                ? widget.displayText(widget.selectedItem as T)
+                : '');
+      if (_ctrl.text != validText) {
+        _ctrl.text = validText;
+      }
     }
 
     /// Rebuild so the field can swap between the idle badge display and the

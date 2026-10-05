@@ -1,3 +1,4 @@
+import 'package:mobo_projects/core/utils/odoo_binary_normalizer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -295,17 +296,19 @@ class SessionService extends ChangeNotifier {
         final client = await OdooSessionManager.getClient();
 
         if (client != null && session.userId != null) {
-          final userDetails = await client.callKw({
-            'model': 'res.users',
-            'method': 'read',
-            'args': [
-              [session.userId],
-              ['name', 'image_1920'],
-            ],
-            'kwargs': {},
+          final userDetails = OdooBinaryNormalizer.normalize(
+            await client.callKw({
+              'model': 'res.users',
+              'method': 'read',
+              'args': [
+                [session.userId],
+                ['name', 'image_1920'],
+              ],
+              'kwargs': {},
 
-            /// Add missing 'kwargs': {} here
-          });
+              /// Add missing 'kwargs': {} here
+            }),
+          );
 
           if (userDetails is List && userDetails.isNotEmpty) {
             final user = userDetails.first as Map;

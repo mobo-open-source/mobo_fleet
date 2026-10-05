@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:intl/intl.dart';
+import '../../../core/utils/app_date.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/mobo_date_picker.dart';
@@ -11,7 +11,7 @@ import 'field_label.dart';
 /// Features:
 /// - Label with optional red [isRequired] star (§6)
 /// - Grey-filled container matching other mobo form fields
-/// - Calendar icon prefix, formatted display ('MMM dd, yyyy')
+/// - Calendar icon prefix, formatted display ('dd/MM/yyyy')
 /// - Optional clear (×) button via [clearable]
 class MoboDateField extends StatelessWidget {
   final String label;
@@ -93,7 +93,7 @@ class MoboDateField extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                hasValue ? DateFormat('MMM dd, yyyy').format(value!) : hintText,
+                hasValue ? AppDate.format(value) : hintText,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,

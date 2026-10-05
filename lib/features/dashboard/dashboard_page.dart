@@ -70,7 +70,7 @@ class _DashboardPageState extends State<DashboardPage> {
         onRefresh: _onRefresh,
         color: AppTheme.primaryColor,
         child: Padding(
-          padding: const EdgeInsets.all(15),
+          padding: const EdgeInsets.symmetric(horizontal: 15),
           child: ResponsiveUtils.constrainedContent(
             context,
             Consumer<DashboardProvider>(

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
@@ -161,19 +162,28 @@ class _DriversPageState extends State<DriversPage> {
               if (!perm.isFleetAdmin) {
                 return const SizedBox.shrink();
               }
-              return FloatingActionButton(
-                backgroundColor: AllDesigns.appColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const AddDriverPage()),
-                  );
-                },
-                child: const Icon(Icons.add),
+
+              /// Hidden while the shimmer skeleton is showing (initial load,
+              /// or a refetch with no data on screen yet) so it doesn't
+              /// float over it — reappears once the real list or the empty
+              /// state is on screen.
+              final bool isShimmering =
+                  provider.isInitialLoad ||
+                  (provider.isLoading && provider.modelDriverLists == null);
+              if (isShimmering) {
+                return const SizedBox.shrink();
+              }
+              return MoboFab(
+                actions: [
+                  MoboFabAction(
+                    icon: HugeIcons.strokeRoundedUserAdd01,
+                    label: 'Create Driver',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AddDriverPage()),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -251,16 +261,20 @@ class _DriversPageState extends State<DriversPage> {
             letterSpacing: 0,
           ),
         const Spacer(),
-        PaginationControls(
-          isDark: isDarkTheme,
-          paginationText:
-              '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
-          canGoToPreviousPage:
-              provider.canGoPrevious && !provider.isPageChanging,
-          onPreviousPage: provider.previousPage,
-          canGoToNextPage: provider.canGoNext && !provider.isPageChanging,
-          onNextPage: provider.nextPage,
-        ),
+
+        /// Pagination only earns its place once there's more than one page
+        /// to move through — a 20-or-fewer list never needs prev/next.
+        if (provider.totalCount > 20)
+          PaginationControls(
+            isDark: isDarkTheme,
+            paginationText:
+                '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
+            canGoToPreviousPage:
+                provider.canGoPrevious && !provider.isPageChanging,
+            onPreviousPage: provider.previousPage,
+            canGoToNextPage: provider.canGoNext && !provider.isPageChanging,
+            onNextPage: provider.nextPage,
+          ),
       ],
     );
   }
@@ -569,19 +583,6 @@ class _DriversPageState extends State<DriversPage> {
                         : metaColor.withValues(alpha: 0.5),
                   ),
                 ),
-                if (driver?.city?.isNotEmpty ?? false) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    driver.city,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: metaColor,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

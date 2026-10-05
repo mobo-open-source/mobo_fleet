@@ -140,6 +140,7 @@ class DashboardProvider extends ChangeNotifier {
       firstOfThisMonth.month - 5,
       1,
     );
+    final dateField = await OdooSessionManager.fleetServiceDateField();
 
     final List logs = await _callKw({
       'model': 'fleet.vehicle.log.services',
@@ -147,9 +148,9 @@ class DashboardProvider extends ChangeNotifier {
       'args': [],
       'kwargs': {
         'domain': [
-          ['date', '>=', formatDate(windowStart)],
+          [dateField, '>=', formatDate(windowStart)],
         ],
-        'fields': ['date', 'amount'],
+        'fields': [dateField, 'amount'],
       },
     });
 
@@ -164,7 +165,7 @@ class DashboardProvider extends ChangeNotifier {
     };
 
     for (final log in logs) {
-      final dateStr = log['date'];
+      final dateStr = log[dateField];
       if (dateStr is! String || dateStr.length < 7) continue;
       final key = dateStr.substring(0, 7);
       if (!totalsByMonth.containsKey(key)) continue;
@@ -207,6 +208,8 @@ class DashboardProvider extends ChangeNotifier {
     safeNotify();
 
     try {
+      final dateField = await OdooSessionManager.fleetServiceDateField();
+
       final int totalVehicles = await _count('fleet.vehicle', []);
 
       final int activeDrivers = await _count('res.partner', []);
@@ -222,8 +225,8 @@ class DashboardProvider extends ChangeNotifier {
       ]);
 
       final num monthlyFleetCost = await _sumAmount([
-        ['date', '>=', formatDate(startOfMonth)],
-        ['date', '<=', formatDate(endOfMonth)],
+        [dateField, '>=', formatDate(startOfMonth)],
+        [dateField, '<=', formatDate(endOfMonth)],
       ]);
 
       /// Fuel is identified by service-type id, not by name: no stock type is

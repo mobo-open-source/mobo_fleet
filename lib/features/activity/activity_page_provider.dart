@@ -56,6 +56,8 @@ enum ContractGroupBy {
 class ActivityPageProvider extends ChangeNotifier {
   TextEditingController searchActivityText = TextEditingController();
 
+  final Set<String> selectedFuelFilters = {};
+  final Set<String> selectedOdometerFilters = {};
   final Set<String> selectedServiceFilters = {};
   final Set<String> selectedContractFilters = {};
 
@@ -77,6 +79,45 @@ class ActivityPageProvider extends ChangeNotifier {
   bool isServiceDataLoading = false;
   bool isContractDataLoading = false;
   bool isOdometerInitialLoad = true;
+
+  /// Latest-request-wins tokens, one per tab: a slow response for an older
+  /// search/filter/page must not overwrite (or switch off the loading state
+  /// of) a newer one — and a request made while another is in flight must
+  /// run, not be silently dropped.
+  int _fuelToken = 0;
+  int _odometerToken = 0;
+  int _serviceToken = 0;
+  int _contractToken = 0;
+
+  /// True only while a pull-to-refresh is running. Then the list stays on
+  /// screen under the refresh indicator; every other load (first open,
+  /// search, filter, page change, tab switch) shows the shimmer skeleton.
+  bool _isPullRefreshing = false;
+
+  bool get showFuelShimmer => isFuelDataLoading && !_isPullRefreshing;
+  bool get showOdometerShimmer =>
+      (isOdometerDataLoading ||
+          (isOdometerInitialLoad && modelActivityOdometerLog == null)) &&
+      !_isPullRefreshing;
+  bool get showServiceShimmer =>
+      (isServiceDataLoading ||
+          (isServiceInitialLoad && modelActivityServiceLog == null)) &&
+      !_isPullRefreshing;
+  bool get showContractShimmer =>
+      (isContractDataLoading ||
+          (isContractInitialLoad && modelActivityContractLog == null)) &&
+      !_isPullRefreshing;
+
+  /// Wired to the page's RefreshIndicator.
+  Future<void> pullRefresh() async {
+    _isPullRefreshing = true;
+    try {
+      await onRefresh();
+    } finally {
+      _isPullRefreshing = false;
+      notifyListeners();
+    }
+  }
 
   ///Pagination length
   static const int _fuelPageSize = 40;
@@ -292,6 +333,14 @@ class ActivityPageProvider extends ChangeNotifier {
   }
 
   /// Filter Length
+  int get activeFuelFilterCount => selectedFuelFilters.length;
+  bool isFuelFilterSelected(String filter) =>
+      selectedFuelFilters.contains(filter);
+
+  int get activeOdometerFilterCount => selectedOdometerFilters.length;
+  bool isOdometerFilterSelected(String filter) =>
+      selectedOdometerFilters.contains(filter);
+
   int get activeServiceFilterCount => selectedServiceFilters.length;
   bool isServiceFilterSelected(String filter) =>
       selectedServiceFilters.contains(filter);
@@ -365,6 +414,25 @@ class ActivityPageProvider extends ChangeNotifier {
     ];
   }
 
+  /// Fuel logs are `fleet.vehicle.log.services` rows too (split from Service
+  /// purely by `service_type_id`), so the same `active` field — and the same
+  /// "Archived" filter — applies here unchanged.
+  final Map<String, List<dynamic>> fuelFilterDomains = {
+    "Archived": [
+      ["active", "=", false],
+    ],
+  };
+
+  /// `fleet.vehicle.odometer` has no `active`/`state` field to filter on —
+  /// unlike the other three logs, it was never meant to be archived or move
+  /// through a status. `driver_id` is its one nullable field worth filtering
+  /// by (readings logged before a driver was assigned to the vehicle).
+  final Map<String, List<dynamic>> odometerFilterDomains = {
+    "No Driver": [
+      ["driver_id", "=", false],
+    ],
+  };
+
   Map<String, List<dynamic>> serviceFilterDomains = {
     "Archived": [
       ["active", "=", false],
@@ -419,6 +487,32 @@ class ActivityPageProvider extends ChangeNotifier {
     return [...andConditions, ..._buildDomains(orConditions)];
   }
 
+  /// Fuel Filter Domain
+  List<dynamic> _fuelFilterDomain() {
+    final List<List<dynamic>> conditions = [];
+
+    for (final filter in selectedFuelFilters) {
+      final filterDomain = fuelFilterDomains[filter];
+      if (filterDomain != null) {
+        conditions.addAll(filterDomain.map((e) => List<dynamic>.from(e)));
+      }
+    }
+    return _buildDomains(conditions);
+  }
+
+  /// Odometer Filter Domain
+  List<dynamic> _odometerFilterDomain() {
+    final List<List<dynamic>> conditions = [];
+
+    for (final filter in selectedOdometerFilters) {
+      final filterDomain = odometerFilterDomains[filter];
+      if (filterDomain != null) {
+        conditions.addAll(filterDomain.map((e) => List<dynamic>.from(e)));
+      }
+    }
+    return _buildDomains(conditions);
+  }
+
   /// Service Filter Domain
   List<dynamic> _serviceFilterDomain() {
     final List<List<dynamic>> conditions = [];
@@ -430,6 +524,22 @@ class ActivityPageProvider extends ChangeNotifier {
       }
     }
     return _buildDomains(conditions);
+  }
+
+  /// Toggle filter Fuel
+  void toggleFuelFilter(String filter) {
+    selectedFuelFilters.contains(filter)
+        ? selectedFuelFilters.remove(filter)
+        : selectedFuelFilters.add(filter);
+    notifyListeners();
+  }
+
+  /// Toggle filter Odometer
+  void toggleOdometerFilter(String filter) {
+    selectedOdometerFilters.contains(filter)
+        ? selectedOdometerFilters.remove(filter)
+        : selectedOdometerFilters.add(filter);
+    notifyListeners();
   }
 
   /// Toggle filter Service
@@ -502,6 +612,16 @@ class ActivityPageProvider extends ChangeNotifier {
   }
 
   /// Clear Filters
+  void clearFuelFilters() {
+    selectedFuelFilters.clear();
+    notifyListeners();
+  }
+
+  void clearOdometerFilters() {
+    selectedOdometerFilters.clear();
+    notifyListeners();
+  }
+
   void clearServiceFilters() {
     selectedServiceFilters.clear();
     notifyListeners();
@@ -510,6 +630,23 @@ class ActivityPageProvider extends ChangeNotifier {
   void clearContractFilters() {
     selectedContractFilters.clear();
     notifyListeners();
+  }
+
+  /// Copies [dateField]'s value onto a `'date'` key on every record, so
+  /// [ModelActivityFuelLog]/[ModelActivityServiceLog] — which only ever read
+  /// `json['date']` — don't need to know this moved to `date_from` on Odoo
+  /// 20. A no-op when the server is old enough that `dateField` already is
+  /// `'date'`.
+  List<Map<String, dynamic>> _withNormalizedDate(
+    List response,
+    String dateField,
+  ) {
+    if (dateField == 'date') return response.cast<Map<String, dynamic>>();
+    return response.map((r) {
+      final map = Map<String, dynamic>.from(r as Map);
+      map['date'] = map[dateField];
+      return map;
+    }).toList();
   }
 
   /// Search Domains (Fuel)
@@ -562,6 +699,18 @@ class ActivityPageProvider extends ChangeNotifier {
     ];
   }
 
+  /// Pagination reset (Fuel)
+  void resetFuelPagination() {
+    _fuelCurrentPage = 0;
+    _fuelTotalCount = 0;
+  }
+
+  /// Pagination reset (Odometer)
+  void resetOdometerPagination() {
+    _odometerCurrentPage = 0;
+    _odometerTotalCount = 0;
+  }
+
   /// Pagination reset (Service)
   void resetServicePagination() {
     _serviceCurrentPage = 0;
@@ -572,6 +721,24 @@ class ActivityPageProvider extends ChangeNotifier {
   void resetContractPagination() {
     _contractCurrentPage = 0;
     _contractTotalCount = 0;
+  }
+
+  /// Clear and Reload (Fuel)
+  Future<void> clearFuelFiltersAndReload() async {
+    selectedFuelFilters.clear();
+    _fuelCurrentPage = 0;
+    _fuelTotalCount = 0;
+    await fetchFuelLogActivity(resetPage: true);
+    notifyListeners();
+  }
+
+  /// Clear and Reload (Odometer)
+  Future<void> clearOdometerFiltersAndReload() async {
+    selectedOdometerFilters.clear();
+    _odometerCurrentPage = 0;
+    _odometerTotalCount = 0;
+    await fetchOdometerActivityDetails(resetPage: true);
+    notifyListeners();
   }
 
   /// Clear and Reload (Service)
@@ -595,6 +762,7 @@ class ActivityPageProvider extends ChangeNotifier {
   /// Fetch Fuel Activity Details
   Future<void> fetchFuelLogActivity({bool resetPage = false}) async {
     if (resetPage) _fuelCurrentPage = 0;
+    final token = ++_fuelToken;
     try {
       isFuelDataLoading = true;
       notifyListeners();
@@ -602,10 +770,12 @@ class ActivityPageProvider extends ChangeNotifier {
       final odooClient = await OdooSessionManager.callKwWithCompany;
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
       final List<int> fuelTypeIds = await _loadFuelTypeIds();
+      final dateField = await OdooSessionManager.fleetServiceDateField();
 
       /// Nothing is configured as fuel on this database, so nothing can match.
       /// Short-circuit rather than sending `('service_type_id', 'in', [])`.
       if (fuelTypeIds.isEmpty) {
+        if (token != _fuelToken) return;
         _fuelTotalCount = 0;
         modelActivityFuelLog = ModelActivityFuelLog.fromList(const []);
         return;
@@ -619,10 +789,12 @@ class ActivityPageProvider extends ChangeNotifier {
             ..._vehicleDomain(),
             ..._fuelSearchDomain(),
             ..._fuelTypeDomain(fuelTypeIds),
+            ..._fuelFilterDomain(),
           ],
         ],
       });
 
+      if (token != _fuelToken) return;
       _fuelTotalCount = count as int;
 
       final offset = _fuelCurrentPage * _fuelPageSize;
@@ -636,13 +808,14 @@ class ActivityPageProvider extends ChangeNotifier {
             ..._vehicleDomain(),
             ..._fuelSearchDomain(),
             ..._fuelTypeDomain(fuelTypeIds),
+            ..._fuelFilterDomain(),
           ],
 
           'limit': _fuelPageSize,
           'offset': offset,
           'fields': [
             'id',
-            'date',
+            dateField,
             'description',
             'service_type_id',
             'vehicle_id',
@@ -658,18 +831,23 @@ class ActivityPageProvider extends ChangeNotifier {
         },
       });
 
-      modelActivityFuelLog = ModelActivityFuelLog.fromList(response);
+      if (token != _fuelToken) return;
+      modelActivityFuelLog = ModelActivityFuelLog.fromList(
+        _withNormalizedDate(response, dateField),
+      );
     } catch (e) {
     } finally {
-      isFuelDataLoading = false;
-      notifyListeners();
+      if (token == _fuelToken) {
+        isFuelDataLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Odometer Activity Details
   Future<void> fetchOdometerActivityDetails({bool resetPage = false}) async {
-    if (isOdometerDataLoading) return;
     if (resetPage) _odometerCurrentPage = 0;
+    final token = ++_odometerToken;
 
     try {
       isOdometerDataLoading = true;
@@ -682,11 +860,16 @@ class ActivityPageProvider extends ChangeNotifier {
         'model': 'fleet.vehicle.odometer',
         'method': 'search_count',
         'args': [
-          [..._vehicleDomain(), ..._odometerSearchDomain()],
+          [
+            ..._vehicleDomain(),
+            ..._odometerSearchDomain(),
+            ..._odometerFilterDomain(),
+          ],
         ],
         'kwargs': {},
       });
 
+      if (token != _odometerToken) return;
       _odometerTotalCount = count as int;
 
       final offset = _odometerCurrentPage * _odometerPageSize;
@@ -696,7 +879,11 @@ class ActivityPageProvider extends ChangeNotifier {
         'method': 'search_read',
         'args': [],
         'kwargs': {
-          'domain': [..._vehicleDomain(), ..._odometerSearchDomain()],
+          'domain': [
+            ..._vehicleDomain(),
+            ..._odometerSearchDomain(),
+            ..._odometerFilterDomain(),
+          ],
           'limit': _odometerPageSize,
           'offset': offset,
           'fields': [
@@ -711,29 +898,33 @@ class ActivityPageProvider extends ChangeNotifier {
         },
       });
 
+      if (token != _odometerToken) return;
       modelActivityOdometerLog = ModelActivityOdometerLog.fromJson(response);
+    } catch (e) {
+      /// Keep whatever is on screen; the loading state still clears below.
     } finally {
-      isOdometerInitialLoad = false;
-      isOdometerDataLoading = false;
-      notifyListeners();
+      if (token == _odometerToken) {
+        isOdometerInitialLoad = false;
+        isOdometerDataLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Service Activity Details
   Future<void> fetchServiceActivityDetails({bool resetPage = false}) async {
-    if (isServiceDataLoading) return;
     if (resetPage) _serviceCurrentPage = 0;
+    final token = ++_serviceToken;
     try {
-      if (isServiceInitialLoad) {
-        isServiceDataLoading = true;
-        notifyListeners();
-      }
+      isServiceDataLoading = true;
+      notifyListeners();
       final odooClient = await OdooSessionManager.callKwWithCompany;
 
       /// Fuel logs live in this same model, so the Service tab has to exclude
       /// whatever the Fuel tab claims — otherwise every refuelling record is
       /// counted and listed twice, once per tab.
       final List<int> fuelTypeIds = await _loadFuelTypeIds();
+      final dateField = await OdooSessionManager.fleetServiceDateField();
 
       final count = await odooClient({
         'model': 'fleet.vehicle.log.services',
@@ -748,6 +939,7 @@ class ActivityPageProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      if (token != _serviceToken) return;
       _serviceTotalCount = count as int;
       final offset = _serviceCurrentPage * _servicePageSize;
       final response = await odooClient({
@@ -765,7 +957,7 @@ class ActivityPageProvider extends ChangeNotifier {
           'offset': offset,
           'fields': [
             'id',
-            'date',
+            dateField,
             'description',
             'service_type_id',
             'vehicle_id',
@@ -778,23 +970,28 @@ class ActivityPageProvider extends ChangeNotifier {
         },
       });
 
-      modelActivityServiceLog = ModelActivityServiceLog.fromJson(response);
+      if (token != _serviceToken) return;
+      modelActivityServiceLog = ModelActivityServiceLog.fromJson(
+        _withNormalizedDate(response, dateField),
+      );
+    } catch (e) {
+      /// Keep whatever is on screen; the loading state still clears below.
     } finally {
-      isServiceInitialLoad = false;
-      isServiceDataLoading = false;
-      notifyListeners();
+      if (token == _serviceToken) {
+        isServiceInitialLoad = false;
+        isServiceDataLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Fetch Contracts Activity Details
   Future<void> fetchContractActivityDetails({bool resetPage = false}) async {
-    if (isContractDataLoading) return;
     if (resetPage) _contractCurrentPage = 0;
+    final token = ++_contractToken;
     try {
-      if (isContractInitialLoad) {
-        isContractDataLoading = true;
-        notifyListeners();
-      }
+      isContractDataLoading = true;
+      notifyListeners();
       final odooClient = await OdooSessionManager.callKwWithCompany;
       final count = await odooClient({
         'model': 'fleet.vehicle.log.contract',
@@ -808,6 +1005,7 @@ class ActivityPageProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      if (token != _contractToken) return;
       _contractTotalCount = count as int;
       final offset = _contractCurrentPage * _contractPageSize;
       final response = await odooClient({
@@ -836,11 +1034,16 @@ class ActivityPageProvider extends ChangeNotifier {
           ],
         },
       });
+      if (token != _contractToken) return;
       modelActivityContractLog = ModelActivityContractLog.fromJson(response);
+    } catch (e) {
+      /// Keep whatever is on screen; the loading state still clears below.
     } finally {
-      isContractInitialLoad = false;
-      isContractDataLoading = false;
-      notifyListeners();
+      if (token == _contractToken) {
+        isContractInitialLoad = false;
+        isContractDataLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -948,6 +1151,8 @@ class ActivityPageProvider extends ChangeNotifier {
     _searchQuery = "";
     searchActivityText.clear();
 
+    selectedFuelFilters.clear();
+    selectedOdometerFilters.clear();
     selectedServiceFilters.clear();
     selectedContractFilters.clear();
 

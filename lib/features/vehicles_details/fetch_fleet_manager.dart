@@ -9,8 +9,9 @@ import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
 /// Fetch Fleet Manager - Users
 class FetchFleetManager {
-  static Future<ModelFetchFleetManager> fetchUsers() async {
+  static Future<ModelFetchFleetManager> fetchUsers({String query = ''}) async {
     final odooClient = await OdooSessionManager.callKwWithCompany;
+    final term = query.trim();
 
     final Map<String, dynamic> response = await odooClient({
       'model': 'res.users',
@@ -18,6 +19,7 @@ class FetchFleetManager {
       'args': [
         [
           ['state', '=', 'active'],
+          if (term.isNotEmpty) ['name', 'ilike', term],
         ],
         {'id': {}, 'name': {}, 'login': {}, 'state': {}},
         0,
@@ -30,14 +32,24 @@ class FetchFleetManager {
     return ModelFetchFleetManager.fromJson(response);
   }
 
-  static Future<ModelFetchVehicleCategory> fetchVehicleCategories() async {
+  static Future<ModelFetchVehicleCategory> fetchVehicleCategories({
+    String query = '',
+    int limit = 20,
+  }) async {
     final odooClient = await OdooSessionManager.callKwWithCompany;
+    final term = query.trim();
 
     final List<dynamic> response = await odooClient({
       'model': 'fleet.vehicle.model.category',
       'method': 'search_read',
-      'args': [],
+      'args': [
+        if (term.isNotEmpty)
+          [
+            ['name', 'ilike', term],
+          ],
+      ],
       'kwargs': {
+        'limit': limit,
         'fields': ['id', 'sequence', 'name'],
       },
     });
@@ -100,15 +112,27 @@ class FetchFleetManager {
     return List<List<dynamic>>.from(response['transmission']['selection']);
   }
 
-  static Future<ModelFleetVehicleTags> fetchTags() async {
+  /// Server-side tag search: [query] is matched with `ilike` by Odoo.
+  static Future<ModelFleetVehicleTags> fetchTags({
+    String query = '',
+    int limit = 20,
+  }) async {
     final odooClient = await OdooSessionManager.callKwWithCompany;
+    final term = query.trim();
 
     final List<dynamic> response = await odooClient({
       'model': 'fleet.vehicle.tag',
       'method': 'search_read',
-      'args': [],
+      'args': [
+        if (term.isNotEmpty)
+          [
+            ['name', 'ilike', term],
+          ],
+      ],
       'kwargs': {
         'fields': ['id', 'name', 'color'],
+        'limit': limit,
+        'order': 'name asc',
       },
     });
 
@@ -122,7 +146,7 @@ class FetchFleetManager {
     final odooClient = await OdooSessionManager.callKwWithCompany;
     final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
 
-    final domain = query!.isEmpty
+    final domain = (query ?? '').trim().isEmpty
         ? []
         : [
             '|',
