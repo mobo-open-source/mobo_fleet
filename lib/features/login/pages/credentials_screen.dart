@@ -14,6 +14,7 @@ import '../../../core/routing/page_transition.dart';
 import '../providers/login_provider.dart';
 import 'reset_password_screen.dart';
 import 'login_layout.dart';
+import '../../../core/services/database_expiry_service.dart';
 import '../../../core/services/session_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/biometric_context_service.dart';
@@ -157,7 +158,15 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
           );
           if (!mounted) return;
           if (totpResult is String && totpResult.isNotEmpty) {
-            await _rejectPortalUser(totpResult);
+            if (totpResult == DatabaseExpiredException.message) {
+              /// Expired database, found after the 2FA challenge — shown
+              /// inline, exactly like the password-only path does.
+              await HapticFeedback.heavyImpact();
+              if (!mounted) return;
+              setState(() => inlineError = totpResult);
+            } else {
+              await _rejectPortalUser(totpResult);
+            }
           }
           break;
         case LoginResult.invalidCredentials:
@@ -167,6 +176,13 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         case LoginResult.networkError:
           setState(() {
             inlineError = 'Network error';
+          });
+          break;
+
+        case LoginResult.databaseExpired:
+          setState(() {
+            inlineError =
+                provider.errorMessage ?? DatabaseExpiredException.message;
           });
           break;
 

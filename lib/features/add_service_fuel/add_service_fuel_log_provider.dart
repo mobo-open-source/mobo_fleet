@@ -292,7 +292,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
-      final int newId = await odooClient({
+      final dynamic created = await odooClient({
         'model': 'fleet.service.type',
         'method': 'create',
         'args': [
@@ -300,6 +300,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      final int newId = created is List ? created.first as int : created as int;
 
       final newType = ServiceTypeItem(
         id: newId,

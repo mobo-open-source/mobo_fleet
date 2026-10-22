@@ -139,6 +139,41 @@ class FetchFleetManager {
     return ModelFleetVehicleTags.fromJson(response);
   }
 
+  /// Vehicle models (brand/model) for the vehicle form's Model picker.
+  static Future<List<VehicleModelItem>> fetchVehicleModels({
+    String? query,
+    int limit = 20,
+  }) async {
+    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final tokens = (query ?? '')
+        .split(RegExp(r'[/\s]+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final domain = <dynamic>[];
+    for (final t in tokens) {
+      domain.addAll([
+        '|',
+        ['name', 'ilike', t],
+        ['brand_id.name', 'ilike', t],
+      ]);
+    }
+
+    final List<dynamic> response = await odooClient({
+      'model': 'fleet.vehicle.model',
+      'method': 'search_read',
+      'args': [domain],
+      'kwargs': {
+        'limit': limit,
+        'order': 'name',
+        'fields': ['id', 'name', 'display_name', 'brand_id', 'vehicle_type'],
+      },
+    });
+
+    return response
+        .map((e) => VehicleModelItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
   static Future<ModelVehicleList> fetchVehicles({
     String? query,
     int limit = 20,
@@ -146,13 +181,24 @@ class FetchFleetManager {
     final odooClient = await OdooSessionManager.callKwWithCompany;
     final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
 
-    final domain = (query ?? '').trim().isEmpty
-        ? []
-        : [
-            '|',
-            ['license_plate', 'ilike', query],
-            ['model_id', 'ilike', query],
-          ];
+    /// Each word/segment must match the plate, model or brand. The picker
+    /// displays "Brand/Model" (e.g. "Nissan/Micra"), so a half-edited value
+    /// like "Nissan/Mic" has to match as two parts — matching it as one
+    /// literal string against `model_id` found nothing.
+    final tokens = (query ?? '')
+        .split(RegExp(r'[/\s]+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final domain = <dynamic>[];
+    for (final t in tokens) {
+      domain.addAll([
+        '|',
+        '|',
+        ['license_plate', 'ilike', t],
+        ['model_id.name', 'ilike', t],
+        ['model_id.brand_id.name', 'ilike', t],
+      ]);
+    }
 
     final List<dynamic> response = await odooClient({
       'model': 'fleet.vehicle',

@@ -1,17 +1,76 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../models/model_attachment.dart';
 import '../../services/attachment_service.dart';
 import '../images/full_image_screen.dart';
 import '../snackbars/custom_snackbar.dart';
+import '../empty_state.dart';
+
+/// Files picked while the record doesn't exist yet (a create form). Held in
+/// memory by the owning screen and handed to [uploadAll] once the record has
+/// an id, so a new record can carry attachments from the moment it's created
+/// instead of only after a second trip into its edit screen.
+class PendingAttachments extends ChangeNotifier {
+  int _nextId = -1;
+  final List<AttachmentItem> items = [];
+  final Map<int, Uint8List> _bytes = {};
+
+  Uint8List? bytesOf(int id) => _bytes[id];
+
+  void add(String name, Uint8List bytes, String mimetype) {
+    final id = _nextId--;
+    items.add(
+      AttachmentItem(
+        id: id,
+        name: name,
+        mimetype: mimetype,
+        fileSize: bytes.length,
+        createDate: '',
+      ),
+    );
+    _bytes[id] = bytes;
+    notifyListeners();
+  }
+
+  void remove(int id) {
+    items.removeWhere((a) => a.id == id);
+    _bytes.remove(id);
+    notifyListeners();
+  }
+
+  void clear() {
+    items.clear();
+    _bytes.clear();
+    notifyListeners();
+  }
+
+  /// Uploads everything held to [resModel]/[resId]. Returns how many failed
+  /// (the record itself is already saved by then, so it isn't fatal).
+  Future<int> uploadAll({required String resModel, required int resId}) async {
+    var failed = 0;
+    for (final item in List.of(items)) {
+      try {
+        await AttachmentService.uploadAttachment(
+          resModel: resModel,
+          resId: resId,
+          filename: item.name,
+          base64Data: base64Encode(_bytes[item.id]!),
+          mimetype: item.mimetype,
+        );
+      } catch (_) {
+        failed++;
+      }
+    }
+    return failed;
+  }
+}
 
 /// Drop-in "Attachments" card for any Odoo record — snap a photo (or pick
 /// one from the gallery) and attach it straight from the phone, which the
@@ -21,7 +80,11 @@ import '../snackbars/custom_snackbar.dart';
 /// that screen's own provider needing to know attachments exist.
 class AttachmentsSection extends StatefulWidget {
   final String resModel;
-  final int resId;
+
+  /// Null on a create form — pass [pending] instead and the files are held
+  /// locally until the owner uploads them with [PendingAttachments.uploadAll].
+  final int? resId;
+  final PendingAttachments? pending;
   final bool isDarkTheme;
 
   /// Set when this section is placed inside a tab/card that already
@@ -31,12 +94,23 @@ class AttachmentsSection extends StatefulWidget {
   /// plain content styling its sibling tabs use.
   final bool embedded;
 
+  /// View-only: no add button, no delete buttons. Used on detail screens,
+  /// where files are managed from the record's edit screen instead.
+  final bool readOnly;
+
+  /// Lottie shown instead of the grey panel when there is nothing attached
+  /// (view-only mode).
+  final String? emptyAsset;
+
   const AttachmentsSection({
     super.key,
     required this.resModel,
-    required this.resId,
+    this.resId,
+    this.pending,
     required this.isDarkTheme,
     this.embedded = false,
+    this.readOnly = false,
+    this.emptyAsset,
   });
 
   @override
@@ -55,33 +129,31 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
   /// spinner rather than blocking the whole section.
   final Set<int> _deletingIds = {};
 
-  /// Server address + session cookie for `/web/image` thumbnails. Loaded
-  /// once; image tiles show a shimmer until it's known.
-  String? _serverUrl;
-  Map<String, String>? _imageHeaders;
+  bool get _isPending => widget.resId == null;
 
   @override
   void initState() {
     super.initState();
-    _loadImageAuth();
+    if (_isPending) {
+      _attachments = widget.pending?.items ?? [];
+      widget.pending?.addListener(_onPendingChanged);
+      return;
+    }
     _fetch();
   }
 
-  Future<void> _loadImageAuth() async {
-    try {
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || !mounted) return;
-      final url = session.serverUrl.replaceAll(RegExp(r'/+$'), '');
-      setState(() {
-        _serverUrl = url;
-        _imageHeaders = {'Cookie': 'session_id=${session.odooSession.id}'};
-      });
-    } catch (_) {
-      /// Thumbnails just fall back to the file icon.
-    }
+  void _onPendingChanged() {
+    if (mounted) setState(() => _attachments = widget.pending?.items ?? []);
+  }
+
+  @override
+  void dispose() {
+    widget.pending?.removeListener(_onPendingChanged);
+    super.dispose();
   }
 
   Future<void> _fetch() async {
+    if (_isPending) return;
     setState(() {
       _isLoading = true;
       _loadError = false;
@@ -89,7 +161,7 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     try {
       final result = await AttachmentService.fetchAttachments(
         resModel: widget.resModel,
-        resId: widget.resId,
+        resId: widget.resId!,
       );
       if (!mounted) return;
       setState(() => _attachments = result);
@@ -106,9 +178,21 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       final picked = await _picker.pickImage(source: source, imageQuality: 80);
       if (picked == null) return;
 
+      final bytes = await picked.readAsBytes();
+      if (_isPending) {
+        final ext = picked.name.contains('.')
+            ? picked.name.split('.').last.toLowerCase()
+            : 'jpg';
+        widget.pending?.add(
+          picked.name,
+          bytes,
+          ext == 'png' ? 'image/png' : 'image/jpeg',
+        );
+        return;
+      }
+
       setState(() => _isUploading = true);
 
-      final bytes = await picked.readAsBytes();
       final base64Data = base64Encode(bytes);
       final extension = picked.name.contains('.')
           ? picked.name.split('.').last.toLowerCase()
@@ -117,7 +201,7 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
 
       await AttachmentService.uploadAttachment(
         resModel: widget.resModel,
-        resId: widget.resId,
+        resId: widget.resId!,
         filename: picked.name,
         base64Data: base64Data,
         mimetype: mimetype,
@@ -135,6 +219,10 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
   }
 
   Future<void> _delete(AttachmentItem item) async {
+    if (item.id < 0) {
+      widget.pending?.remove(item.id);
+      return;
+    }
     setState(() => _deletingIds.add(item.id));
     try {
       final success = await AttachmentService.deleteAttachment(item.id);
@@ -161,9 +249,16 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       return;
     }
     try {
-      final base64Data = await AttachmentService.fetchAttachmentData(item.id);
-      if (base64Data == null || !mounted) return;
-      final bytes = base64Decode(base64Data);
+      final Uint8List bytes;
+      if (item.id < 0) {
+        final local = widget.pending?.bytesOf(item.id);
+        if (local == null) return;
+        bytes = local;
+      } else {
+        final base64Data = await AttachmentService.fetchAttachmentData(item.id);
+        if (base64Data == null || !mounted) return;
+        bytes = base64Decode(base64Data);
+      }
       if (!mounted) return;
       Navigator.push(
         context,
@@ -288,22 +383,24 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
               /// Pale-primary "+ Add" pill (§10 tag-chip tint, radius 12).
               /// In the empty state the add action moves into the body as a
               /// full-width button instead (see [_buildBody]).
-              if (_showEmptyState)
+              if (_showEmptyState || widget.readOnly)
                 const SizedBox(height: 40)
               else
-                InkWell(
-                  onTap: _isUploading ? null : _showAddSheet,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.primaryColor.withValues(alpha: 0.18)
-                          : AppTheme.primaryTint,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
+                SizedBox(
+                  height: 40,
+                  child: OutlinedButton(
+                    onPressed: _isUploading ? null : _showAddSheet,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.primaryColor,
+                      side: const BorderSide(
+                        color: AppTheme.primaryColor,
+                        width: 1.5,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
                     ),
-                    alignment: Alignment.center,
                     child: _isUploading
                         ? const SizedBox(
                             width: 16,
@@ -316,18 +413,13 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
                         : const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.add,
-                                size: 16,
-                                color: AppTheme.primaryColor,
-                              ),
+                              Icon(Icons.add, size: 16),
                               SizedBox(width: 4),
                               Text(
                                 "Add",
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
-                                  color: AppTheme.primaryColor,
                                 ),
                               ),
                             ],
@@ -389,12 +481,24 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
     );
 
+    if (attachments.isEmpty && !_isUploading && widget.emptyAsset != null) {
+      return EmptyState(
+        title: 'No attachments yet',
+        subtitle: 'Use Edit to attach files to this vehicle',
+        lottieAsset: widget.emptyAsset,
+        illustrationSize: 140,
+        padding: EdgeInsets.zero,
+      );
+    }
+
     if (attachments.isEmpty && !_isUploading) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _emptyAddButton(isDark),
-          const SizedBox(height: 12),
+          if (!widget.readOnly) ...[
+            _emptyAddButton(isDark),
+            const SizedBox(height: 12),
+          ],
           _emptyPanel(isDark, panelDecoration),
         ],
       );
@@ -410,10 +514,10 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       padding: EdgeInsets.zero,
       itemCount: tileCount,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1,
+        crossAxisCount: 3,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.82,
       ),
       itemBuilder: (context, index) {
         if (_isUploading && index == 0) return _uploadingTile(isDark);
@@ -488,7 +592,9 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Tap "Add" to attach a file',
+            widget.readOnly
+                ? 'Use Edit to attach files'
+                : 'Tap "Add" to attach a file',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
@@ -516,10 +622,10 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
         padding: EdgeInsets.zero,
         itemCount: count,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1,
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.82,
         ),
         itemBuilder: (_, __) => Container(
           decoration: BoxDecoration(
@@ -610,30 +716,31 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
                 ),
               ],
             ),
-            Positioned(
-              top: 6,
-              right: 6,
-              child: InkWell(
-                onTap: isDeleting ? null : () => _delete(item),
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppTheme.surface(isDark),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+            if (!widget.readOnly)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: InkWell(
+                  onTap: isDeleting ? null : () => _delete(item),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.surface(isDark),
+                      border: Border.all(
+                        color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+                      ),
                     ),
-                  ),
-                  child: const Icon(
-                    Icons.delete_outline,
-                    size: 17,
-                    color: StatusColors.red,
+                    child: const Icon(
+                      Icons.delete_outline,
+                      size: 17,
+                      color: StatusColors.red,
+                    ),
                   ),
                 ),
               ),
-            ),
             if (isDeleting)
               Container(
                 color: AppTheme.surface(isDark).withValues(alpha: 0.7),
@@ -654,19 +761,58 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     final fileIcon = _fileTypeIcon(item, isDark);
     if (!item.isImage) return fileIcon;
 
-    final url = _serverUrl;
-    final headers = _imageHeaders;
-    if (url == null || headers == null) return _previewShimmer(isDark);
+    final local = item.id < 0 ? widget.pending?.bytesOf(item.id) : null;
+    if (local != null) {
+      return Image.memory(
+        local,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        errorBuilder: (_, __, ___) => fileIcon,
+      );
+    }
 
-    return CachedNetworkImage(
-      imageUrl: '$url/web/image/${item.id}?width=400&height=400',
-      cacheKey: '${url}_attachment_${item.id}_${item.fileSize}',
-      httpHeaders: headers,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      fadeInDuration: const Duration(milliseconds: 200),
-      placeholder: (_, __) => _previewShimmer(isDark),
-      errorWidget: (_, __, ___) => fileIcon,
+    /// Read through the same authenticated RPC session the tap-to-preview
+    /// uses. The address-based `/web/image/<id>` thumbnail was dropped: when
+    /// the stored session cookie isn't accepted Odoo answers 200 with its own
+    /// grey placeholder image instead of an error, so the failure was
+    /// undetectable and the tile showed that placeholder rather than the
+    /// picture.
+    return _rpcPreview(item, isDark, fileIcon);
+  }
+
+  final Map<int, Future<Uint8List?>> _rpcBytes = {};
+
+  Widget _rpcPreview(AttachmentItem item, bool isDark, Widget fallback) {
+    final future = _rpcBytes.putIfAbsent(item.id, () async {
+      try {
+        final data = await AttachmentService.fetchAttachmentData(item.id);
+        final bytes = data == null ? null : base64Decode(data);
+        if (bytes == null || bytes.isEmpty) _rpcBytes.remove(item.id);
+        return bytes;
+      } catch (_) {
+        /// Not cached, so the next rebuild retries instead of pinning the
+        /// fallback icon for the life of the screen.
+        _rpcBytes.remove(item.id);
+        return null;
+      }
+    });
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return _previewShimmer(isDark);
+        }
+        final bytes = snap.data;
+        if (bytes == null || bytes.isEmpty) return fallback;
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          cacheWidth: 400,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      },
     );
   }
 

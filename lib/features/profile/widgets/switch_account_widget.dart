@@ -1,11 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_page.dart';
-import 'package:mobo_projects/features/company/providers/company_provider.dart';
-import 'package:mobo_projects/features/profile/providers/profile_provider.dart';
 import 'package:mobo_projects/features/login/pages/otp_page.dart';
 import 'package:mobo_projects/core/providers/clear_provider.dart';
 import 'package:mobo_projects/app_entry.dart';
@@ -13,6 +9,7 @@ import 'package:mobo_projects/features/login/pages/server_setup_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../core/models/appsession.dart';
+import '../../../core/exceptions/app_exceptions.dart';
 import '../../../core/services/session_service.dart';
 import '../../../core/utils/server_url_utils.dart';
 import '../../../core/services/odoo_session_manager.dart';
@@ -458,55 +455,88 @@ class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
     try {
       await _performDirectAccountSwitch(context, account, sessionService);
     } catch (e) {
-      if (context.mounted) {
-        Navigator.pop(context);
-        final errorMsg = e.toString().toLowerCase();
-        if (errorMsg.contains('two-factor') ||
-            errorMsg.contains('totp') ||
-            errorMsg.contains('token_expired') ||
-            (errorMsg.contains('null') && errorMsg.contains('subtype'))) {
-          /// Handle 2FA redirect logic
-          final username =
-              account['username']?.toString() ??
-              account['userName']?.toString();
-          final result = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TotpPage(
-                serverUrl: account['serverUrl'],
-                database: account['database'],
-                addaccount: true,
-                username: username ?? '',
-                password: account['password'] ?? '',
-                protocol: 'https://',
+      if (!context.mounted) return;
+      Navigator.pop(context); // the "Switching Account..." dialog
 
-                /// Assuming https or extract from url
-              ),
-            ),
-          );
-          if (result == true) {
-            if (context.mounted) {
-              ClearProviders.clearAllProviders(context);
-            }
-          }
-          return;
-        }
+      final errorMsg = e.toString().toLowerCase();
 
-        if (errorMsg.contains('authentication') ||
-            errorMsg.contains('password') ||
-            errorMsg.contains('credentials')) {
-          Navigator.push(
-            context,
-            dynamicRoute(context, BottomNavigationBarPage()),
-          );
-        } else {
-          _showErrorDialog(
-            context,
-            'Switch Failed',
-            _parseAccountSwitchError(e.toString()),
-          );
-        }
+      /// A portal user can't use this app — say so rather than bouncing the
+      /// user to a sign-in screen that would refuse them again.
+      if (e is PortalUserException) {
+        _showErrorDialog(context, 'Access Denied', e.message);
+        return;
       }
+
+      /// The account has 2FA and its stored session is no longer usable, so a
+      /// password alone can't finish the switch — go to the TOTP screen to
+      /// enter a code.
+      if (isTwoFactorChallenge(e) ||
+          errorMsg.contains('two-factor') ||
+          errorMsg.contains('totp') ||
+          errorMsg.contains('token_expired')) {
+        _promptForTotp(context, account, sessionService);
+        return;
+      }
+
+      /// Bad / missing credentials: the sign-in screen, pre-filled for this
+      /// account (it used to land on the dashboard tab bar instead).
+      if (errorMsg.contains('authentication') ||
+          errorMsg.contains('password') ||
+          errorMsg.contains('credentials')) {
+        Navigator.push(
+          context,
+          dynamicRoute(
+            context,
+            CredentialsScreen(
+              url: account['serverUrl'] ?? '',
+              database: account['database'] ?? '',
+              prefilledUsername: account['username'] ?? account['userName'],
+            ),
+          ),
+        );
+        return;
+      }
+
+      _showErrorDialog(
+        context,
+        'Switch Failed',
+        _parseAccountSwitchError(e.toString()),
+      );
+    }
+  }
+
+  /// Sends the user to the TOTP screen for [account], pre-filled with its
+  /// stored credentials, so a 2FA switch can be completed with a code instead
+  /// of a full sign-in.
+  Future<void> _promptForTotp(
+    BuildContext context,
+    Map<String, dynamic> account,
+    SessionService sessionService,
+  ) async {
+    final password =
+        await sessionService.retrievePasswordWithMultiplePatterns(account) ??
+        '';
+    if (!context.mounted) return;
+
+    final serverUrl = account['serverUrl']?.toString() ?? '';
+    final username =
+        account['username']?.toString() ?? account['userName']?.toString();
+
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TotpPage(
+          serverUrl: serverUrl,
+          database: account['database']?.toString() ?? '',
+          addaccount: true,
+          username: username ?? '',
+          password: password,
+          protocol: serverUrl.startsWith('http://') ? 'http://' : 'https://',
+        ),
+      ),
+    );
+    if (result == true && context.mounted) {
+      ClearProviders.clearAllProviders(context);
     }
   }
 
@@ -740,28 +770,28 @@ class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
     biometricContext.startAccountOperation('account_switch');
 
     try {
-      final password = await sessionService
-          .retrievePasswordWithMultiplePatterns(account);
-
       final username =
           account['username']?.toString() ?? account['userName']?.toString();
 
-      /// Try to retrieve password
+      /// A saved password is optional here: the stored session below needs
+      /// none, which is what makes switching into a 2FA account possible.
+      final password =
+          await sessionService.retrievePasswordWithMultiplePatterns(account) ??
+          '';
 
-      if (password == null || password.isEmpty) {
-        throw Exception('No password found for account');
-      }
-
-      ///.................. new added to clear the company selection
+      /// Drop the outgoing account's cached profile, queued offline writes and
+      /// company selection BEFORE the new session goes live, so none of it can
+      /// be shown or replayed against the incoming database.
+      await OdooSessionManager.clearAccountScopedState();
 
       /// Prefer the session this account already holds over a fresh login.
       ///
       /// A 2FA account that has cleared its TOTP challenge once must not be
       /// sent back through it just because the app switched away and back:
-      /// Odoo trusts the session, not the credentials, so an RPC
-      /// `authenticate` would raise the challenge again every single time.
-      /// Falls through to the password login below when that session is gone
-      /// — at which point the challenge really is required again.
+      /// Odoo trusts the session, not the credentials, so an RPC `authenticate`
+      /// would raise the challenge again every time. Falls through to the
+      /// password login when that session is gone — at which point the
+      /// challenge really is required again.
       AppSessionData? newSession = await OdooSessionManager.resumeStoredSession(
         serverUrl: account['serverUrl'],
         database: account['database'],
@@ -772,26 +802,21 @@ class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
         ),
       );
 
-      newSession ??= await OdooSessionManager.authenticate(
-        serverUrl: account['serverUrl'],
-        database: account['database'],
-        username: username ?? '',
-        password: password,
-      );
+      if (newSession == null) {
+        if (password.isEmpty) {
+          throw Exception('No password found for account');
+        }
+        newSession = await OdooSessionManager.authenticate(
+          serverUrl: account['serverUrl'],
+          database: account['database'],
+          username: username ?? '',
+          password: password,
+        );
+      }
       if (newSession == null) throw Exception('Authentication failed');
 
-      final client = await OdooSessionManager.getClientEnsured();
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        context.read<CompanyProvider>().initialize();
-        context.read<ProfileProvider>().fetchUserProfile();
-      });
-
-      final userCompanies = await OdooSessionManager.getAllowedCompaniesList();
-      final selectedCompany = newSession.companyId;
-
       final fixedSession = newSession.copyWith(
-        selectedCompanyId: selectedCompany,
+        selectedCompanyId: newSession.companyId,
         allowedCompanyIds: newSession.allowedCompanyIds,
       );
 
@@ -799,12 +824,15 @@ class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
       await OdooSessionManager.updateSession(fixedSession);
       sessionService.updateSession(fixedSession);
 
-      ClearProviders.clearAllProviders(context);
-
       if (!context.mounted) return;
 
-      Navigator.pop(context);
+      /// The incoming `AppEntry` mounts fresh and loads the company list and
+      /// the profile itself once it's up, so there is no refetch to schedule
+      /// here (a post-frame callback on this route would never fire — the
+      /// route is removed by the navigation below).
+      ClearProviders.clearAllProviders(context);
 
+      Navigator.pop(context);
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => const AppEntry()),
@@ -814,30 +842,7 @@ class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
       biometricContext.endAccountOperation('account_switch');
     } catch (e) {
       biometricContext.endAccountOperation('account_switch');
-      final baseurl = account['serverUrl'];
-      final protocol = baseurl.startsWith("https://") ? "https://" : "https://";
-
-      final password = await sessionService
-          .retrievePasswordWithMultiplePatterns(account);
-
-      if (password == null || password.isEmpty) {
-        throw Exception('No password found for account');
-      }
-      if (isTwoFactorChallenge(e)) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => TotpPage(
-              protocol: protocol,
-              serverUrl: baseurl,
-              database: account['database'],
-              username: account['username'],
-              password: password,
-              addaccount: true,
-            ),
-          ),
-        );
-      }
+      rethrow;
     }
   }
 

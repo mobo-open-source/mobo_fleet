@@ -8,6 +8,7 @@ import 'package:mobo_projects/core/models/appsession.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
+import '../../../core/services/database_expiry_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/session_service.dart';
 
@@ -22,9 +23,14 @@ enum LoginResult {
   /// Kept distinct from [invalidCredentials] so the screen can explain *why*
   /// rather than implying the password was wrong.
   portalUser,
+
+  /// The database's subscription/trial has expired. Distinct from
+  /// [invalidCredentials] so the screen can say so instead of implying the
+  /// password or database name was wrong.
+  databaseExpired,
 }
 
-enum LoginStatus { success, twoFactorEnabled, failed }
+enum LoginStatus { success, twoFactorEnabled, failed, databaseExpired }
 
 class LoginProvider with ChangeNotifier {
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
@@ -701,6 +707,9 @@ class LoginProvider with ChangeNotifier {
         return LoginResult.success;
       } else if (loginSuccess == LoginStatus.twoFactorEnabled) {
         return LoginResult.twoFactorRequired;
+      } else if (loginSuccess == LoginStatus.databaseExpired) {
+        errorMessage = DatabaseExpiredException.message;
+        return LoginResult.databaseExpired;
       }
       errorMessage = 'Login failed. Please check your credentials.';
       return LoginResult.invalidCredentials;
@@ -727,7 +736,10 @@ class LoginProvider with ChangeNotifier {
       return LoginResult.networkError;
     } on OdooException catch (e) {
       final message = e.message.toLowerCase();
-      if (message.contains('invalid login') ||
+      if (DatabaseExpiryService.looksLikeExpiryError(message)) {
+        errorMessage = DatabaseExpiredException.message;
+        return LoginResult.databaseExpired;
+      } else if (message.contains('invalid login') ||
           message.contains('access denied')) {
         errorMessage =
             'Incorrect email or password. Please check your login credentials.';
@@ -739,6 +751,10 @@ class LoginProvider with ChangeNotifier {
       }
       return LoginResult.invalidCredentials;
     } catch (e) {
+      if (DatabaseExpiryService.looksLikeExpiryError(e.toString())) {
+        errorMessage = DatabaseExpiredException.message;
+        return LoginResult.databaseExpired;
+      }
       errorMessage =
           'Login failed. Please check your credentials and server settings.';
       return LoginResult.invalidCredentials;

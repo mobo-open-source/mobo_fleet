@@ -13,6 +13,8 @@ import '../widgets/odoo_dropdown_tile.dart';
 import '../widgets/fuel_service_types_sheet.dart';
 import '../../../shared/widgets/action_tile.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/services/session_service.dart';
+import '../../../core/providers/clear_provider.dart';
 import '../../../core/services/biometric_context_service.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -259,8 +261,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final biometricContext = BiometricContextService();
       biometricContext.startAccountOperation('logout');
 
-      /// Clear Odoo session
-      await OdooSessionManager.logout();
+      /// Same teardown as the Profile screen's logout: the Switch Accounts
+      /// list, its in-memory copy and every saved password go too. This path
+      /// used to clear only the Odoo session and the preferences, so the
+      /// in-memory account list (and the secure-storage passwords) survived
+      /// into the next login in the same app run.
+      if (context.mounted) {
+        context.read<DashboardProvider>().clearDashboard();
+        await ClearProviders.clearAllProviders(context);
+      }
+      if (context.mounted) {
+        await context.read<SessionService>().logout();
+      } else {
+        await OdooSessionManager.logout();
+      }
 
       /// Clear all preferences
       final prefs = await SharedPreferences.getInstance();

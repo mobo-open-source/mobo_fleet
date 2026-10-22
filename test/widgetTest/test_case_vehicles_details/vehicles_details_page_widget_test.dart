@@ -49,14 +49,10 @@ void main() {
     expect(find.text("Future Driver"), findsOneWidget);
     expect(find.text("Plan To Change Car"), findsOneWidget);
     expect(find.text("Assignment Date"), findsOneWidget);
-    expect(find.text("Category"), findsOneWidget);
     expect(find.text("Order Date"), findsOneWidget);
     expect(find.text("Registration Date"), findsOneWidget);
     expect(find.text("Cancellation Date"), findsOneWidget);
-    expect(find.text("Chassis Number"), findsOneWidget);
-    expect(find.text("Last Odometer"), findsOneWidget);
     expect(find.text("Fleet Manager"), findsOneWidget);
-    expect(find.text("Location"), findsOneWidget);
   });
 
   testWidgets("Vehicle detail values are shown", (WidgetTester tester) async {
@@ -145,60 +141,22 @@ void main() {
     expect(fakeProvider.vehicleDetailsNotes.text, "description");
   });
 
-  testWidgets("Edit Tax Info fields and update", (WidgetTester tester) async {
-    final fakeDashboardProvider = FakeDashboardProvider();
-    final vehiclesProvider = VehiclesProvider();
-    Widget createTestWidget() {
-      return MultiProvider(
-        providers: [
-          ChangeNotifierProvider<VehiclesDetailsProvider>.value(
-            value: fakeProvider,
-          ),
-          ChangeNotifierProvider<DashboardProvider>.value(
-            value: fakeDashboardProvider,
-          ),
-
-          ChangeNotifierProvider<VehiclesProvider>(
-            create: (_) => vehiclesProvider,
-          ),
-        ],
-        child: MaterialApp(
-          home: VehiclesDetailsPage(vehicleId: 1, imageBytes: Uint8List(0)),
-        ),
-      );
-    }
-
-    await tester.pumpWidget(createTestWidget());
+  testWidgets("Details page is read-only (edit happens on the edit screen)", (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(createTestWidget(fakeProvider));
     await tester.pumpAndSettle();
 
     fakeProvider.setSelectedVehicleDetailsLog(0);
     await tester.pumpAndSettle();
 
-    final editIcon = find.byKey(const Key('edit_tax_info_icon'));
-    expect(editIcon, findsOneWidget);
+    /// No inline pencil and no Update button any more.
+    expect(find.byKey(const Key('edit_tax_info_icon')), findsNothing);
+    expect(find.text('Update'), findsNothing);
 
-    await tester.ensureVisible(editIcon);
-    await tester.pumpAndSettle();
-
-    await tester.tap(editIcon);
-    await tester.pumpAndSettle();
-    expect(fakeProvider.horsePowerTaxationController.text, '34.0');
-
-    fakeProvider.horsePowerTaxationController.text = '50';
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Update'));
-    await tester.pumpAndSettle();
-    expect(fakeProvider.catalogValueController.text, '23.0');
-    expect(fakeProvider.isTaxInfoEdit, isTrue);
-    fakeProvider.horsePowerTaxationController.text = '50';
-    fakeProvider.catalogValueController.text = '100';
-    await tester.pumpAndSettle();
-    final updateButton = find.text('Update');
-    await tester.ensureVisible(updateButton);
-    await tester.tap(updateButton);
-    await tester.pumpAndSettle();
-    expect(fakeProvider.updateCalled, isTrue);
-    expect(fakeProvider.horsePowerTaxationController.text, '50');
-    expect(fakeProvider.catalogValueController.text, '100');
+    /// Values show as plain text rather than editable inputs.
+    expect(find.text('Horse Power Taxation'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(fakeProvider.isTaxInfoEdit, isFalse);
   });
 }

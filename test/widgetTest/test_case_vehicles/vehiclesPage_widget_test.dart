@@ -45,29 +45,26 @@ void main() {
     expect(searchBar, findsOneWidget);
   });
 
-  testWidgets("Vehicles Page shows pagination controls", (
+  testWidgets("Vehicles Page shows the count but no arrows for one page", (
     WidgetTester tester,
   ) async {
     final fakeProvider = FakeVehiclesPageProvider();
     await tester.pumpWidget(createTestWidget(fakeProvider));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is HugeIcon &&
-            widget.icon == HugeIcons.strokeRoundedArrowLeft01,
-      ),
-      findsOneWidget,
+
+    /// Arrows only appear once there is more than one page of records.
+    final arrows = find.byWidgetPredicate(
+      (widget) =>
+          widget is HugeIcon &&
+          (widget.icon == HugeIcons.strokeRoundedArrowLeft01 ||
+              widget.icon == HugeIcons.strokeRoundedArrowRight01),
     );
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is HugeIcon &&
-            widget.icon == HugeIcons.strokeRoundedArrowRight01,
-      ),
-      findsOneWidget,
-    );
+    if (fakeProvider.totalCount > fakeProvider.pageSize) {
+      expect(arrows, findsNWidgets(2));
+    } else {
+      expect(arrows, findsNothing);
+    }
   });
 
   testWidgets("Filtering concept", (WidgetTester tester) async {

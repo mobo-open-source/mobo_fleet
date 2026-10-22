@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:mobo_projects/models/contract_cost_frequency.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -45,17 +46,55 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
   /// the button can't be double-tapped while any of that is in flight.
   bool _isSubmitting = false;
 
+  /// Files picked on the create form, uploaded once the log has an id.
+  final PendingAttachments _pendingAttachments = PendingAttachments();
+
+  @override
+  void dispose() {
+    _pendingAttachments.dispose();
+    super.dispose();
+  }
+
+  /// Snapshot of every tracked controller's text once the form has settled
+  /// (today's pre-filled date for a new log, the fetched record's values for
+  /// an edit). `_hasUnsavedChanges` diffs against this, since in edit mode
+  /// every field arrives pre-filled and an emptiness check would always
+  /// report changes.
+  final Map<TextEditingController, String> _initialValues = {};
+  String _initialFrequency = ContractCostFrequency.defaultValue;
+
+  void _captureInitialSnapshot(AddContractsLogProvider provider) {
+    _initialFrequency = provider.costFrequency;
+    _initialValues
+      ..clear()
+      ..addEntries(
+        [
+          provider.referenceTxtController,
+          provider.contractStartDateTxtController,
+          provider.includedServiceTypeTxtController,
+          provider.contractExpirationTxtController,
+          provider.vendorTxtController,
+          provider.vehicleTxtController,
+          provider.activationCostTxtController,
+          provider.recurringCostTxtController,
+          provider.costDateTxtController,
+          provider.termsConditionsTxtController,
+        ].map((c) => MapEntry(c, c.text)),
+      );
+  }
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final provider = context.read<AddContractsLogProvider>();
       if (isEditMode) {
-        provider.fetchContractLogDetails(widget.logId);
         provider.fetchContractStateOptions();
+        await provider.fetchContractLogDetails(widget.logId);
       } else {
         provider.setTodayDateIfEmpty(provider.contractStartDateTxtController);
       }
+      if (mounted) _captureInitialSnapshot(provider);
     });
   }
 
@@ -66,39 +105,15 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
       message:
           'You have unsaved changes that will be lost if you leave this page. Are you sure you want to discard these changes?',
       discardLabel: 'Discard',
-      cancelLabel: 'Keep Editing',
+      cancelLabel: 'Stay',
     );
     return result ?? false;
   }
 
-  /// True once the user has typed/selected anything meaningful into the
-  /// form. `contractStartDateTxtController` is deliberately compared against
-  /// today's date rather than just checked for emptiness: on a fresh "Create"
-  /// open, [setTodayDateIfEmpty] (see initState) pre-fills it with today's
-  /// date before the user has touched anything, so a plain non-empty check
-  /// would pop the discard dialog on every back-tap even when nothing was
-  /// actually changed. `driverPurchaseTxtController` is excluded entirely —
-  /// it's a read-only value derived from the selected vehicle, not something
-  /// the user independently edits (see `selectVehicle`).
   bool _hasUnsavedChanges() {
-    final provider = context.read<AddContractsLogProvider>();
-    final today = DateTime.now();
-    final todayStr =
-        "${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}";
-    final startDateChanged =
-        provider.contractStartDateTxtController.text.trim().isNotEmpty &&
-        provider.contractStartDateTxtController.text.trim() != todayStr;
-
-    return provider.referenceTxtController.text.trim().isNotEmpty ||
-        startDateChanged ||
-        provider.includedServiceTypeTxtController.text.trim().isNotEmpty ||
-        provider.contractExpirationTxtController.text.trim().isNotEmpty ||
-        provider.vendorTxtController.text.trim().isNotEmpty ||
-        provider.vehicleTxtController.text.trim().isNotEmpty ||
-        provider.activationCostTxtController.text.trim().isNotEmpty ||
-        provider.recurringCostTxtController.text.trim().isNotEmpty ||
-        provider.costDateTxtController.text.trim().isNotEmpty ||
-        provider.termsConditionsTxtController.text.trim().isNotEmpty;
+    return _initialValues.entries.any((e) => e.key.text != e.value) ||
+        context.read<AddContractsLogProvider>().costFrequency !=
+            _initialFrequency;
   }
 
   Future<void> _handleBack() async {
@@ -341,6 +356,7 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                                   hintText: "Search Driver",
                                   isDark: isDarkTheme,
                                   controller: provider.vendorTxtController,
+                                  selectedItem: provider.selectedDriver,
                                   displayText: (driver) =>
                                       driver.completeName ?? "-",
                                   onChanged: (driver) {
@@ -429,6 +445,12 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                                     index: 2,
                                     isDarkTheme: isDarkTheme,
                                   ),
+                                  buildWidgetActivityLog(
+                                    context: context,
+                                    headText: "Attachments",
+                                    index: 3,
+                                    isDarkTheme: isDarkTheme,
+                                  ),
                                 ],
                               ),
                             ),
@@ -437,14 +459,6 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                             // same 15 above / 12 below tab-bar rhythm as the vehicle
                             // details page.
                             _buildSwitchContractsView(provider, isDarkTheme),
-                            if (isEditMode) ...[
-                              const SizedBox(height: 15),
-                              AttachmentsSection(
-                                resModel: 'fleet.vehicle.log.contract',
-                                resId: widget.logId,
-                                isDarkTheme: isDarkTheme,
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -460,68 +474,88 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
                   (isEditMode && provider.loadDetailsError) ||
                       (isEditMode && provider.logId != widget.logId)
                   ? null
-                  : Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        10,
-                        16,
-                        MediaQuery.of(context).padding.bottom + 12,
-                      ),
-                      child: MoboSubmitButton(
-                        label: isEditMode
-                            ? "Update Contract log"
-                            : "Add Contract log",
-                        loadingLabel: isEditMode ? "Updating..." : "Adding...",
-                        isLoading: provider.isSaveLoading || _isSubmitting,
-                        isReady: provider.canSave,
-                        onPressed: () async {
-                          if (provider.selectedVehicleId == null) {
-                            CustomSnackbar.showError(
-                              context,
-                              "Please select a vehicle",
-                            );
-                            return;
-                          }
-                          setState(() => _isSubmitting = true);
-                          try {
-                            final success = isEditMode
-                                ? await provider.updateContractLog()
-                                : await provider.createContractLog();
-                            if (!success) {
-                              if (!mounted) return;
-                              final reason = provider.saveErrorMessage;
-                              final action = isEditMode
-                                  ? "Failed to update contract log"
-                                  : "Failed to add contract log";
+                  : SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        child: MoboSubmitButton(
+                          label: isEditMode
+                              ? "Update Contract log"
+                              : "Add Contract log",
+                          loadingLabel: isEditMode
+                              ? "Updating..."
+                              : "Adding...",
+                          isLoading: provider.isSaveLoading || _isSubmitting,
+                          isReady: provider.canSave,
+                          onPressed: () async {
+                            if (provider.selectedVehicleId == null) {
                               CustomSnackbar.showError(
                                 context,
-                                reason == null ? action : "$action: $reason",
+                                "Please select a vehicle",
                               );
                               return;
                             }
-                            if (!mounted) return;
-                            final activityProvider = context
-                                .read<ActivityPageProvider>();
-                            activityProvider.setSelectedActivityLog(
-                              ActivityTabs.contract,
-                            );
-                            await activityProvider.fetchContractActivityDetails(
-                              resetPage: true,
-                            );
-                            if (!mounted) return;
-                            Navigator.pop(context);
-                            CustomSnackbar.showSuccess(
-                              context,
-                              isEditMode
-                                  ? "Contract log updated successfully"
-                                  : "Contract log added successfully",
-                            );
-                          } finally {
-                            if (mounted) {
-                              setState(() => _isSubmitting = false);
+                            setState(() => _isSubmitting = true);
+                            try {
+                              final success = isEditMode
+                                  ? await provider.updateContractLog()
+                                  : await provider.createContractLog();
+                              if (!success) {
+                                if (!mounted) return;
+                                final reason = provider.saveErrorMessage;
+                                final action = isEditMode
+                                    ? "Failed to update contract log"
+                                    : "Failed to add contract log";
+                                CustomSnackbar.showError(
+                                  context,
+                                  reason == null ? action : "$action: $reason",
+                                );
+                                return;
+                              }
+                              var attachmentsFailed = 0;
+                              final newId = provider.createdLogId;
+                              if (!isEditMode &&
+                                  newId != null &&
+                                  _pendingAttachments.items.isNotEmpty) {
+                                attachmentsFailed = await _pendingAttachments
+                                    .uploadAll(
+                                      resModel: 'fleet.vehicle.log.contract',
+                                      resId: newId,
+                                    );
+                              }
+                              if (!mounted) return;
+                              final activityProvider = context
+                                  .read<ActivityPageProvider>();
+                              activityProvider.setSelectedActivityLog(
+                                ActivityTabs.contract,
+                              );
+                              await activityProvider
+                                  .fetchContractActivityDetails(
+                                    resetPage: true,
+                                  );
+                              if (!mounted) return;
+                              Navigator.pop(context);
+                              if (attachmentsFailed > 0) {
+                                CustomSnackbar.showError(
+                                  context,
+                                  "Contract log added, but $attachmentsFailed attachment(s) failed to upload",
+                                );
+                              } else {
+                                CustomSnackbar.showSuccess(
+                                  context,
+                                  isEditMode
+                                      ? "Contract log updated successfully"
+                                      : "Contract log added successfully",
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() => _isSubmitting = false);
+                              }
                             }
-                          }
-                        },
+                          },
+                        ),
                       ),
                     ),
             ),
@@ -543,6 +577,21 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
         return _costView(provider, isDarkTheme);
       case 2:
         return _termsView(provider, isDarkTheme);
+      case 3:
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: isEditMode
+              ? AttachmentsSection(
+                  resModel: 'fleet.vehicle.log.contract',
+                  resId: widget.logId,
+                  isDarkTheme: isDarkTheme,
+                )
+              : AttachmentsSection(
+                  resModel: 'fleet.vehicle.log.contract',
+                  pending: _pendingAttachments,
+                  isDarkTheme: isDarkTheme,
+                ),
+        );
       default:
         return const SizedBox.shrink();
     }
@@ -633,9 +682,77 @@ class _AddContractsLogPageState extends State<AddContractsLogPage> {
             controller: provider.recurringCostTxtController,
             label: "Recurring Cost",
             allowDecimal: true,
+            suffixIcon: _frequencySuffix(provider, isDarkTheme),
           ),
         ],
       ),
+    );
+  }
+
+  /// Odoo's required `cost_frequency`, as a dropdown inside the Recurring
+  /// Cost field itself (like Odoo's "$ 4,000.00  Yearly"): the current value
+  /// with a chevron, behind a thin divider. A menu of plain text items per the
+  /// app's popup-menu convention, the selected one in the brand colour.
+  Widget _frequencySuffix(AddContractsLogProvider provider, bool isDark) {
+    const primary = AppTheme.primaryColor;
+    final current = provider.costFrequency;
+    final currentLabel = ContractCostFrequency.label(current);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 1,
+          height: 24,
+          color: isDark ? Colors.grey[700] : Colors.grey[300],
+        ),
+        PopupMenuButton<String>(
+          key: const Key('contract_cost_frequency_menu'),
+          position: PopupMenuPosition.under,
+          tooltip: 'Recurring cost frequency',
+          initialValue: current,
+          onSelected: provider.setCostFrequency,
+          itemBuilder: (_) => [
+            for (final option in ContractCostFrequency.options)
+              PopupMenuItem<String>(
+                value: option.$1,
+                child: Text(
+                  option.$2,
+                  style: TextStyle(
+                    fontWeight: option.$1 == current
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                    color: option.$1 == current
+                        ? primary
+                        : (isDark ? Colors.white : Colors.black87),
+                  ),
+                ),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  currentLabel,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 20,
+                  color: primary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -33,7 +33,11 @@ class RouteGenerator {
 
       case AppRoutes.serverSetup:
         return MaterialPageRoute(
-          builder: (_) => const ServerSetupScreen(),
+          builder: (_) => ServerSetupScreen(
+            initialErrorMessage: args is Map<String, dynamic>
+                ? args['initialErrorMessage'] as String?
+                : null,
+          ),
           settings: settings,
         );
 

@@ -17,6 +17,10 @@ class PaginationControls extends StatelessWidget {
   final String paginationText;
   final bool isDark;
 
+  /// Prev/next arrows. Off when everything fits on one page, leaving just
+  /// the record-count pill.
+  final bool showArrows;
+
   const PaginationControls({
     super.key,
     required this.canGoToPreviousPage,
@@ -25,6 +29,7 @@ class PaginationControls extends StatelessWidget {
     required this.onNextPage,
     required this.paginationText,
     required this.isDark,
+    this.showArrows = true,
   });
 
   @override
@@ -52,35 +57,43 @@ class PaginationControls extends StatelessWidget {
           ),
         ),
 
-        // ── Prev arrow ────────────────────────────────────────────────────
-        InkWell(
-          onTap: canGoToPreviousPage ? onPreviousPage : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-            child: HugeIcon(
-              icon: HugeIcons.strokeRoundedArrowLeft01,
-              size: 20,
-              color: canGoToPreviousPage
-                  ? (isDark ? Colors.white : Colors.grey[700]!)
-                  : Colors.grey[400]!,
+        if (showArrows) ...[
+          // ── Prev arrow ────────────────────────────────────────────────────
+          InkWell(
+            onTap: canGoToPreviousPage ? onPreviousPage : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: 8.0,
+                horizontal: 4.0,
+              ),
+              child: HugeIcon(
+                icon: HugeIcons.strokeRoundedArrowLeft01,
+                size: 20,
+                color: canGoToPreviousPage
+                    ? (isDark ? Colors.white : Colors.grey[700]!)
+                    : Colors.grey[400]!,
+              ),
             ),
           ),
-        ),
 
-        // ── Next arrow ────────────────────────────────────────────────────
-        InkWell(
-          onTap: canGoToNextPage ? onNextPage : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-            child: HugeIcon(
-              icon: HugeIcons.strokeRoundedArrowRight01,
-              size: 20,
-              color: canGoToNextPage
-                  ? (isDark ? Colors.white : Colors.grey[700]!)
-                  : Colors.grey[400]!,
+          // ── Next arrow ────────────────────────────────────────────────────
+          InkWell(
+            onTap: canGoToNextPage ? onNextPage : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: 8.0,
+                horizontal: 4.0,
+              ),
+              child: HugeIcon(
+                icon: HugeIcons.strokeRoundedArrowRight01,
+                size: 20,
+                color: canGoToNextPage
+                    ? (isDark ? Colors.white : Colors.grey[700]!)
+                    : Colors.grey[400]!,
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
@@ -109,6 +110,8 @@ class _VehiclesPageState extends State<VehiclesPage> {
                 children: [
                   /// Shared search bar: pill field + filter button beside it.
                   MoboSearchField(
+                    key: const Key('test_case_vehicles_'),
+                    filterButtonKey: const Key('vehiclesPage_filter_open_key'),
                     controller: provider.searchFilterController,
                     hintText: "Search vehicles...",
                     onChanged: provider.searchFilteredVehicles,
@@ -210,22 +213,37 @@ class _VehiclesPageState extends State<VehiclesPage> {
                                         const SizedBox(height: 10),
                                         Consumer<VehiclesProvider>(
                                           builder: (context, provider, child) {
-                                            return buildContainerWidget(
-                                              width:
-                                                  MediaQuery.of(
-                                                    context,
-                                                  ).size.width *
-                                                  0.5,
-                                              borderColors: AllDesigns.appColor,
-                                              onTap: () {
-                                                provider.clearAllFilter();
-                                              },
-
-                                              buttonName: "Clear All filters",
-                                              buttonTextColor:
-                                                  AllDesigns.appColor,
-                                              containerColor:
-                                                  AllDesigns.whiteColor,
+                                            return OutlinedButton(
+                                              onPressed:
+                                                  provider.clearAllFilter,
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor:
+                                                    AllDesigns.appColor,
+                                                minimumSize: Size.zero,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 24,
+                                                      vertical: 12,
+                                                    ),
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                                side: BorderSide(
+                                                  color: AllDesigns.appColor,
+                                                  width: 1.5,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                              ),
+                                              child: const Text(
+                                                "Clear All",
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
                                             );
                                           },
                                         ),
@@ -304,6 +322,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         PaginationControls(
+          showArrows: provider.totalCount > provider.pageSize,
           isDark: isDarkTheme,
           paginationText:
               '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
@@ -575,10 +594,11 @@ class _VehiclesPageState extends State<VehiclesPage> {
 
         const Spacer(),
 
-        /// Pagination only earns its place once there's more than one page
-        /// to move through — a 20-or-fewer list never needs prev/next.
-        if (provider.totalCount > 20) ...[
+        /// The count always shows; the arrows only once there's more than one
+        /// page to move through (a list that fits one page never needs prev/next).
+        if (provider.totalCount > 0) ...[
           PaginationControls(
+            showArrows: provider.totalCount > provider.pageSize,
             isDark: isDarkTheme,
             paginationText:
                 '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
@@ -605,6 +625,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
 
         const Spacer(),
         PaginationControls(
+          showArrows: provider.totalCount > provider.pageSize,
           isDark: isDarkTheme,
           paginationText:
               '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
@@ -700,12 +721,13 @@ class _VehiclesPageState extends State<VehiclesPage> {
     required Color mainWidgetColor,
     required bool isDarkTheme,
   }) {
-    showModalBottomSheet<void>(
+    showAdaptiveSheet<void>(
       context: context,
-      isDismissible: false,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => VehiclesFilterBottomSheet(isDarkTheme: isDarkTheme),
+      dismissible: false,
+      builder: (isDialog) => VehiclesFilterBottomSheet(
+        isDarkTheme: isDarkTheme,
+        isDialog: isDialog,
+      ),
     );
   }
 
@@ -721,18 +743,19 @@ class _VehiclesPageState extends State<VehiclesPage> {
       onTap: onTap,
       child: Container(
         width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
         decoration: BoxDecoration(
           color: containerColor,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColors),
+          border: Border.all(color: borderColors, width: 1.5),
         ),
         child: Center(
           child: buildText(
             text: buttonName,
             fontSize: 15,
             color: buttonTextColor,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w600,
             letterSpacing: 0,
           ),
         ),

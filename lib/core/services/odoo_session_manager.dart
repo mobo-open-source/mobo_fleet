@@ -12,6 +12,7 @@ import '../exceptions/app_exceptions.dart';
 import '../models/appsession.dart';
 import 'secure_storage_service.dart';
 import 'connectivity_service.dart';
+import 'database_expiry_service.dart';
 
 /// Whether [error] is Odoo's two-factor (TOTP) challenge rather than a genuine
 /// authentication failure.
@@ -295,6 +296,19 @@ class OdooSessionManager {
     throw PortalUserException();
   }
 
+  /// Refuses a login to a database whose subscription has expired, handing
+  /// the just-created session back to the server so no live session is left
+  /// behind. Best effort: reading the expiry date is admin-only on many
+  /// installs, in which case this passes and Odoo's own rejection of a truly
+  /// expired database (see `looksLikeExpiryError`) is still what stops it.
+  static Future<void> _assertDatabaseNotExpired(OdooClient client) async {
+    if (!await DatabaseExpiryService.isExpired(client: client)) return;
+    try {
+      await client.destroySession();
+    } catch (_) {}
+    throw const DatabaseExpiredException();
+  }
+
   static Future<LoginStatus> loginAndSaveSession({
     required String serverUrl,
     required String database,
@@ -346,8 +360,13 @@ class OdooSessionManager {
           odooSession = client.sessionId!;
         }
 
-        /// Before companies, before prefs, before the cached session: a
-        /// portal user must not leave any trace of a login behind.
+        /// 1st: database expiry. Nothing else about this login matters if
+        /// the database can no longer be used, so it is decided before the
+        /// account-type check below and before anything is persisted.
+        await _assertDatabaseNotExpired(client);
+
+        /// 2nd: before companies, before prefs, before the cached session —
+        /// a portal user must not leave any trace of a login behind.
         await _assertInternalUser(client, odooSession.userId);
 
         int? selectedCompanyId;
@@ -415,6 +434,9 @@ class OdooSessionManager {
         /// would be told their credentials were wrong.
         if (e is PortalUserException) rethrow;
 
+        /// Expired database: a verdict, not a failure to retry.
+        if (e is DatabaseExpiredException) return LoginStatus.databaseExpired;
+
         /// Handle HTML response error
         if (e is FormatException && e.toString().contains('<html>')) {
           throw Exception(
@@ -424,6 +446,15 @@ class OdooSessionManager {
 
         if (isTwoFactorChallenge(e)) {
           return LoginStatus.twoFactorEnabled;
+        }
+
+        /// Checked before the generic credential-error branch below, since
+        /// Odoo's own "database has expired" rejection would otherwise be
+        /// swallowed by it (or by the catch-all `LoginStatus.failed` at the
+        /// bottom) and show as a plain wrong-credentials/wrong-database
+        /// message instead of the real reason.
+        if (DatabaseExpiryService.looksLikeExpiryError(e.toString())) {
+          return LoginStatus.databaseExpired;
         }
 
         /// Don't retry credential errors
@@ -671,7 +702,9 @@ class OdooSessionManager {
           password,
         );
 
-        /// Same gate as [loginAndSaveSession], for the add-account path.
+        /// Same gates, in the same order, as [loginAndSaveSession]: expiry
+        /// first, then account type.
+        await _assertDatabaseNotExpired(client);
         await _assertInternalUser(client, odooSession.userId);
 
         final sessionData = AppSessionData(
@@ -692,7 +725,7 @@ class OdooSessionManager {
       } catch (e) {
         /// See [loginAndSaveSession]: a portal user is a verdict, not a
         /// transient failure, so it must not be retried or reshaped.
-        if (e is PortalUserException) rethrow;
+        if (e is PortalUserException || e is DatabaseExpiredException) rethrow;
 
         if (e is FormatException && e.toString().contains('<html>')) {
           throw Exception(
@@ -1214,7 +1247,26 @@ class OdooSessionManager {
     kwargs['context'] = ctx;
     map['kwargs'] = kwargs;
 
-    return callWithSession((client) => client.callKw(map));
+    final result = await callWithSession((client) => client.callKw(map));
+    _signalIfDashboardData(map);
+    return result;
+  }
+
+  /// Bumped after every successful create/write/unlink on a fleet record or a
+  /// partner (drivers), so the dashboard can refresh itself — its figures are
+  /// all derived from those models — without every save screen having to
+  /// remember to ask.
+  static final ValueNotifier<int> dataWriteSignal = ValueNotifier<int>(0);
+
+  static void _signalIfDashboardData(Map<String, dynamic> call) {
+    final model = call['model']?.toString() ?? '';
+    final method = call['method']?.toString() ?? '';
+    final affectsDashboard =
+        model.startsWith('fleet.') || model == 'res.partner';
+    const writes = {'create', 'write', 'unlink'};
+    if (affectsDashboard && writes.contains(method)) {
+      dataWriteSignal.value++;
+    }
   }
 
   /// Logout and clear session
@@ -1236,24 +1288,67 @@ class OdooSessionManager {
 
     final prefs = await SharedPreferences.getInstance();
 
-    /// Only remove session-related keys to preserve app settings
-    const keysToRemove = [
-      'sessionId',
-      'userLogin',
-      'database',
-      'serverUrl',
-      'userId',
-      'expiresAt',
-      'isLoggedIn',
-      'selected_company_id',
-      'selected_allowed_company_ids',
-    ];
-
-    for (final key in keysToRemove) {
+    /// Only remove account-scoped keys to preserve app settings
+    for (final key in accountScopedPrefKeys) {
       await prefs.remove(key);
     }
 
     _onSessionCleared?.call();
+  }
+
+  /// Preference keys that belong to ONE logged-in account and must never
+  /// outlive it.
+  ///
+  /// The last four used to survive both logout and account switching, which
+  /// let one database's state act on another:
+  ///  * `pending_company_id` takes precedence in company selection and is
+  ///    written straight to `res.users.company_id`, guarded only by an
+  ///    "is this id allowed" check — ids like 1/2/3 exist in nearly every
+  ///    database, so a leftover id from database A passes it in database B.
+  ///  * the two `user_profile_pending_*` maps are queued offline profile
+  ///    edits that get replayed by `res.users`/`res.partner` writes on the
+  ///    next connectivity change — into whichever account is active then.
+  ///  * `user_profile` is the cached identity (name, avatar, phone) shown
+  ///    before the network fetch returns, so it rendered the previous
+  ///    account's details under the new one.
+  ///  * `user_profile_hr_fields` caches which HR fields this server's
+  ///    `res.users` exposes (they differ across Odoo 17/18/19/20) — a
+  ///    per-server fact that must not leak into a session on another one.
+  static const List<String> accountScopedPrefKeys = [
+    'sessionId',
+    'userLogin',
+    'database',
+    'serverUrl',
+    'userId',
+    'expiresAt',
+    'isLoggedIn',
+    'selected_company_id',
+    'selected_allowed_company_ids',
+    'pending_company_id',
+    'user_profile',
+    'user_profile_write_date',
+    'user_profile_pending_users',
+    'user_profile_pending_partner',
+    'user_profile_hr_fields',
+  ];
+
+  /// Drops every trace of the outgoing account that isn't the session itself
+  /// — call before activating a different account (the session keys are
+  /// overwritten by the incoming account's own save).
+  static Future<void> clearAccountScopedState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in const [
+        'pending_company_id',
+        'user_profile',
+        'user_profile_write_date',
+        'user_profile_pending_users',
+        'user_profile_pending_partner',
+        'user_profile_hr_fields',
+      ]) {
+        await prefs.remove(key);
+      }
+    } catch (_) {}
   }
 
   /// Clear cached client

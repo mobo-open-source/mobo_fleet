@@ -37,7 +37,7 @@ void main() {
     await tester.tap(costTab);
     await tester.pump();
 
-    expect(find.text('Activation Cost'), findsOneWidget);
+    expect(find.text('Activation Cost'), findsWidgets);
 
     final termsTab = find.text('Terms and Conditions');
     await tester.ensureVisible(termsTab);

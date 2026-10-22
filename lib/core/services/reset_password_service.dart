@@ -272,6 +272,10 @@ class ResetPasswordService {
                 )
                 .timeout(const Duration(seconds: 30));
 
+            /// Odoo's own alert box is the exact verdict.
+            final alertResult = _resultFromAlert(redirectResponse.body);
+            if (alertResult != null) return alertResult;
+
             /// Check the final page for success/error indicators
             final responseBody = redirectResponse.body.toLowerCase();
             if (_containsSuccessIndicators(responseBody)) {
@@ -298,6 +302,9 @@ class ResetPasswordService {
       }
 
       if (response.statusCode == 200) {
+        final alertResult = _resultFromAlert(response.body);
+        if (alertResult != null) return alertResult;
+
         /// Check if the response contains success indicators
         final responseBody = response.body.toLowerCase();
 
@@ -383,6 +390,40 @@ class ResetPasswordService {
         };
       }
     }
+  }
+
+  /// The result box of Odoo's reset-password page, if the response has one.
+  ///
+  /// Odoo renders its verdict in an `alert-success` / `alert-danger` box
+  /// ("Password reset instructions sent to your email address." / "No account
+  /// found for this login" / "Could not reset your password"). That text is
+  /// exact, so it's trusted ahead of guessing from keywords in the whole page.
+  static ({bool success, String text})? _alertFrom(String html) {
+    final match = RegExp(
+      r'<(?:p|div)[^>]*class="[^"]*\balert\b[^"]*\balert-(success|danger|warning)\b[^"]*"[^>]*>(.*?)</(?:p|div)>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(html);
+    if (match == null) return null;
+    final text = (match.group(2) ?? '')
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.isEmpty) return null;
+    return (success: match.group(1) == 'success', text: text);
+  }
+
+  /// A ready result map from [_alertFrom], or null when the page has no alert.
+  static Map<String, dynamic>? _resultFromAlert(String html) {
+    final alert = _alertFrom(html);
+    if (alert == null) return null;
+    return alert.success
+        ? {
+            'success': true,
+            'message':
+                'Password reset email sent successfully. Please check your email for reset instructions.',
+          }
+        : {'success': false, 'message': alert.text};
   }
 
   static bool _containsSuccessIndicators(String responseBody) {
@@ -767,6 +808,9 @@ class ResetPasswordService {
       }
 
       if (postResponse.statusCode == 200) {
+        final alertResult = _resultFromAlert(postResponse.body);
+        if (alertResult != null) return alertResult;
+
         final body = postResponse.body.toLowerCase();
         if (_containsSuccessIndicators(body)) {
           return {

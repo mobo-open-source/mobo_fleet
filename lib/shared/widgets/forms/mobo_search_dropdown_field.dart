@@ -52,7 +52,7 @@ class MoboSearchDropdownField<T> extends StatefulWidget {
   /// When set, shows a "+" trailing action on the field for adding a value
   /// missing from the search results without leaving this form (e.g.
   /// "Create new service type").
-  final VoidCallback? onCreateNew;
+  final Future<void> Function()? onCreateNew;
   final String? createNewTooltip;
 
   /// Lets a caller that already owns a [TextEditingController] for this
@@ -139,19 +139,62 @@ class _MoboSearchDropdownFieldState<T>
     /// [widget.selectedItem] — still correct, since the parent's provider is
     /// what keeps that in sync with the controller's text in the first place.
     if (!_focusNode.hasFocus) {
-      final validText = _ownsController
-          ? _lastValidText
-          : (widget.selectedItem != null
-                ? widget.displayText(widget.selectedItem as T)
-                : '');
-      if (_ctrl.text != validText) {
-        _ctrl.text = validText;
+      if (_ownsController) {
+        if (_ctrl.text != _lastValidText) _ctrl.text = _lastValidText;
+      } else if (widget.selectedItem != null) {
+        /// `selectedItem` is stale right now (onSelected unfocuses before the
+        /// parent rebuilds), so check it after the next frame instead. With
+        /// no `selectedItem` the owner manages the text itself (e.g. edit
+        /// mode loading a saved value) and it is left alone.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _focusNode.hasFocus) return;
+          final item = widget.selectedItem;
+          if (item == null) return;
+          final text = widget.displayText(item);
+          if (_ctrl.text != text) _ctrl.text = text;
+        });
       }
     }
 
     /// Rebuild so the field can swap between the idle badge display and the
     /// real search box as focus changes (see selectedBadgeBuilder below).
     if (mounted) setState(() {});
+  }
+
+  /// Drops focus/suggestions around the create dialog: otherwise closing it
+  /// hands focus back to this field, which reopens the list, and the next tap
+  /// lands on its first row — silently replacing the value just created.
+  Future<void> _handleCreateNew() async {
+    _focusNode.unfocus();
+    _suggestionsController.close();
+
+    /// Closing the dialog restores focus to this field, which reopened the
+    /// list and re-ran a search while the new record was still being created
+    /// — racing with (and sometimes overwriting) the auto-selection. Refuse
+    /// focus until the whole create flow has finished.
+    _focusNode.canRequestFocus = false;
+    try {
+      await widget.onCreateNew?.call();
+    } finally {
+      if (mounted) {
+        _focusNode.unfocus();
+        _suggestionsController.close();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _focusNode.canRequestFocus = true;
+
+          /// Re-assert the text of whatever the caller selected during the
+          /// create (an externally owned controller isn't synced by
+          /// [didUpdateWidget]).
+          final item = widget.selectedItem;
+          if (item != null) {
+            final text = widget.displayText(item);
+            if (_ctrl.text != text) _ctrl.text = text;
+            _lastValidText = text;
+          }
+        });
+      }
+    }
   }
 
   void _syncText(T? item) {
@@ -204,6 +247,21 @@ class _MoboSearchDropdownFieldState<T>
               )
               .toList();
     return _withSelectedFirst(results);
+  }
+
+  /// Remote-mode search. Tapping a field that already holds a selection
+  /// re-runs the search with whatever text is shown — the selected item's own
+  /// display text (e.g. "Renault/Clio"). Sent to the server as a literal
+  /// query that matches nothing ("No data found"), so treat it as an empty
+  /// query instead and list the options, like local mode already does.
+  Future<List<T>> _remoteSearch(String pattern) {
+    final selected = widget.selectedItem;
+    final text = pattern.trim().toLowerCase();
+    final selectedText = selected != null
+        ? widget.displayText(selected).trim().toLowerCase()
+        : _lastValidText.trim().toLowerCase();
+    final isOwnText = text.isNotEmpty && text == selectedText;
+    return widget.remoteSearch!(isOwnText ? '' : pattern);
   }
 
   /// Moves the current selection to the front of the list, if present,
@@ -374,7 +432,7 @@ class _MoboSearchDropdownFieldState<T>
                           Icons.add_circle_outline,
                           color: AppTheme.primaryColor,
                         ),
-                        onPressed: widget.onCreateNew,
+                        onPressed: _handleCreateNew,
                       )
                     : selected
                     ? GestureDetector(
@@ -394,10 +452,16 @@ class _MoboSearchDropdownFieldState<T>
             );
           },
           debounceDuration: const Duration(milliseconds: 300),
-          suggestionsCallback: widget.remoteSearch ?? _search,
+          suggestionsCallback: widget.remoteSearch == null
+              ? _search
+              : _remoteSearch,
           itemBuilder: (ctx, item) {
+            /// Custom rows (e.g. `MoboDropdownOptionTile`) carry their own
+            /// `InkWell`, which wins the tap over TypeAhead's own handler —
+            /// so `onSelected` never fired and the list stayed open. Ignoring
+            /// the row's pointer events lets TypeAhead handle the tap.
             if (widget.itemBuilder != null) {
-              return widget.itemBuilder!(ctx, item);
+              return IgnorePointer(child: widget.itemBuilder!(ctx, item));
             }
             final isSelected =
                 widget.selectedItem != null && item == widget.selectedItem;

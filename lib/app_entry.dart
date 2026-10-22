@@ -11,6 +11,7 @@ import 'shared/widgets/loaders/loading_indicator.dart';
 import 'features/login/pages/server_setup_screen.dart';
 import 'features/login/pages/app_lock_screen.dart';
 import 'core/services/session_service.dart';
+import 'core/services/database_expiry_service.dart';
 import 'core/services/odoo_session_manager.dart';
 import 'core/services/biometric_context_service.dart';
 import 'core/routing/page_transition.dart';
@@ -76,7 +77,21 @@ class _AppEntryState extends State<AppEntry> {
     /// If logged in and session is valid, check if the Fleet module is installed
     bool inventoryInstalled = false;
 
+    String? databaseExpiredMessage;
+
+    /// 1st: database expiry, ahead of the Fleet-module probe below. Odoo only
+    /// starts refusing NEW logins once a database is truly expired, so a
+    /// restored session would otherwise keep working until the next login
+    /// attempt. Logged out here so it is not treated as logged-in from this
+    /// point on, and the module check is skipped altogether.
     if (isLoggedIn && sessionValid) {
+      if (await DatabaseExpiryService.enforceOnActiveSession()) {
+        databaseExpiredMessage = DatabaseExpiredException.message;
+      }
+    }
+
+    /// 2nd: the Fleet module is installed.
+    if (isLoggedIn && sessionValid && databaseExpiredMessage == null) {
       /// `ir.module.module` is only readable by `base.group_system` — an
       /// ordinary fleet user querying it gets an AccessError, which is
       /// indistinguishable here from "not installed". That was showing the
@@ -142,9 +157,10 @@ class _AppEntryState extends State<AppEntry> {
     }
 
     return {
-      'isLoggedIn': isLoggedIn,
+      'isLoggedIn': isLoggedIn && databaseExpiredMessage == null,
       'biometricEnabled': biometricEnabled,
       'inventoryInstalled': inventoryInstalled,
+      'databaseExpiredMessage': databaseExpiredMessage,
     };
   }
 
@@ -176,6 +192,16 @@ class _AppEntryState extends State<AppEntry> {
 
         if (snapshot.hasError || snapshot.data == null) {
           return const ServerSetupScreen();
+        }
+
+        /// The restored session's database turned out to have expired --
+        /// already logged out inside _checkAuthStatus, so just explain why
+        /// and land on Server Setup (inline, like every other error there)
+        /// instead of ever building the home shell.
+        final databaseExpiredMessage =
+            snapshot.data!['databaseExpiredMessage'] as String?;
+        if (databaseExpiredMessage != null) {
+          return ServerSetupScreen(initialErrorMessage: databaseExpiredMessage);
         }
 
         final isLoggedIn = snapshot.data!['isLoggedIn'] as bool;

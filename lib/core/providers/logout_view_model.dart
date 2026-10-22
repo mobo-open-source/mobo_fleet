@@ -105,6 +105,10 @@ class LogoutViewModel extends ChangeNotifier {
     }
   }
 
+  /// Logs out immediately, with no confirmation — for when the app itself
+  /// decides the session can't be used (e.g. the user has no Fleet access).
+  Future<void> logoutNow(BuildContext context) => _performLogout(context);
+
   Future<void> _performLogout(BuildContext context) async {
     BuildContext? dialogContext;
 

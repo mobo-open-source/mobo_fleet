@@ -10,6 +10,7 @@ import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 import 'package:mobo_projects/features/company/providers/company_provider.dart';
 import 'package:mobo_projects/features/profile/providers/profile_provider.dart';
+import 'package:mobo_projects/core/services/session_service.dart';
 
 void main() {
   testWidgets("AppBar title matches index 1, 2, 3", (
@@ -27,6 +28,7 @@ void main() {
           ChangeNotifierProvider(create: (_) => ActivityPageProvider()),
           ChangeNotifierProvider(create: (_) => ProfileProvider()),
           ChangeNotifierProvider(create: (_) => CompanyProvider()),
+          ChangeNotifierProvider(create: (_) => SessionService()),
           ChangeNotifierProvider(create: (_) => FleetPermissionProvider()),
         ],
         child: const MaterialApp(

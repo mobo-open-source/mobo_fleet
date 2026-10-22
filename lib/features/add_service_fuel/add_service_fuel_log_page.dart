@@ -136,7 +136,7 @@ class _AddServiceFuelLogPageState extends State<AddServiceFuelLogPage> {
       message:
           'You have unsaved changes that will be lost if you leave this page. Are you sure you want to discard these changes?',
       discardLabel: 'Discard',
-      cancelLabel: 'Keep Editing',
+      cancelLabel: 'Stay',
     );
     return result ?? false;
   }
@@ -178,484 +178,484 @@ class _AddServiceFuelLogPageState extends State<AddServiceFuelLogPage> {
           return GestureDetector(
             onTap: () => FocusScope.of(context).unfocus(),
             child: Scaffold(
-            appBar: AppBar(
-              surfaceTintColor: Colors.transparent,
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              leading: SizedBox(
-                width: 36,
-                height: 36,
-                child: IconButton(
-                  icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedArrowLeft01,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.blackColor,
-                    size: 25,
+              appBar: AppBar(
+                surfaceTintColor: Colors.transparent,
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                leading: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowLeft01,
+                      color: isDarkTheme
+                          ? AllDesigns.whiteColor
+                          : AllDesigns.blackColor,
+                      size: 25,
+                    ),
+                    onPressed: _handleBack,
                   ),
-                  onPressed: _handleBack,
+                ),
+                title: buildText(
+                  text: isEditMode
+                      ? "Edit Service / Fuel Log"
+                      : "Create Service / Fuel Log",
+                  fontSize: 20,
+                  color: isDarkTheme
+                      ? AllDesigns.whiteColor
+                      : AllDesigns.blackColor,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
                 ),
               ),
-              title: buildText(
-                text: isEditMode
-                    ? "Edit Service / Fuel Log"
-                    : "Create Service / Fuel Log",
-                fontSize: 20,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-              ),
-            ),
 
-            /// `provider.logId != widget.logId` (not `isLoadingDetails`) is
-            /// what gates the spinner: `isLoadingDetails` only flips true
-            /// once `fetchServiceLogDetails` actually runs, which is kicked
-            /// off from a post-frame callback — so on the very first build
-            /// (before that callback fires) it's still `false` and the form
-            /// would render with blank fields for a frame. Comparing ids is
-            /// true from that very first build (the provider hasn't loaded
-            /// *this* record yet), so the spinner shows immediately instead.
-            body: (isEditMode && provider.loadDetailsError)
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            "Couldn't load this log.",
-                            style: TextStyle(
-                              color: isDarkTheme
-                                  ? AllDesigns.whiteColor
-                                  : AllDesigns.blackColor,
-                              fontSize: 16,
+              /// `provider.logId != widget.logId` (not `isLoadingDetails`) is
+              /// what gates the spinner: `isLoadingDetails` only flips true
+              /// once `fetchServiceLogDetails` actually runs, which is kicked
+              /// off from a post-frame callback — so on the very first build
+              /// (before that callback fires) it's still `false` and the form
+              /// would render with blank fields for a frame. Comparing ids is
+              /// true from that very first build (the provider hasn't loaded
+              /// *this* record yet), so the spinner shows immediately instead.
+              body: (isEditMode && provider.loadDetailsError)
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              "Couldn't load this log.",
+                              style: TextStyle(
+                                color: isDarkTheme
+                                    ? AllDesigns.whiteColor
+                                    : AllDesigns.blackColor,
+                                fontSize: 16,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          OutlinedButton(
-                            onPressed: () =>
-                                provider.fetchServiceLogDetails(widget.logId),
-                            child: const Text("Retry"),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : (isEditMode && provider.logId != widget.logId)
-                ? const Center(child: CircularProgressIndicator())
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: ResponsiveUtils.constrainedContent(
-                      context,
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: [
-                          if (isEditMode) ...[
-                            OdooStatusBar(
-                              options: provider.stateOptions,
-                              currentValue: provider.serviceState,
-                              isDarkTheme: isDarkTheme,
-                              isUpdating: provider.isStateUpdating,
-                              onSelect: (value) async {
-                                final success = await provider
-                                    .updateServiceState(value);
-                                if (!mounted) return;
-                                if (!success) {
-                                  CustomSnackbar.showError(
-                                    context,
-                                    "Couldn't update the service status",
-                                  );
-                                }
-                              },
+                            const SizedBox(height: 16),
+                            OutlinedButton(
+                              onPressed: () =>
+                                  provider.fetchServiceLogDetails(widget.logId),
+                              child: const Text("Retry"),
                             ),
-                            const SizedBox(height: 12),
                           ],
-                          createFuelLogInfoCard(
-                            isDarkTheme: isDarkTheme,
-                            title: isEditMode
-                                ? "Edit Fuel / Service Log"
-                                : "Add Fuel / Service Log",
-                            children: [
-                              _widgetServiceTextFormFieldWidget(
-                                maxLines: 1,
-                                provider: provider,
-                                mainText: "Description (Optional)",
-                                controller: provider.descriptionController,
-                                hintText: "Enter the description",
-                                inputFormatters: [],
-                                keyboardType: TextInputType.text,
+                        ),
+                      ),
+                    )
+                  : (isEditMode && provider.logId != widget.logId)
+                  ? const Center(child: CircularProgressIndicator())
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: ResponsiveUtils.constrainedContent(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.start,
+                          children: [
+                            if (isEditMode) ...[
+                              OdooStatusBar(
+                                options: provider.stateOptions,
+                                currentValue: provider.serviceState,
                                 isDarkTheme: isDarkTheme,
-                              ),
-                              const SizedBox(height: 10),
-                              MoboSearchSelectField<VehicleItem>(
-                                subText: "Vehicles",
-                                // §6 — provider.validateRequiredFields() enforces this
-                                isRequired: true,
-                                leadingIcon: HugeIcons.strokeRoundedCar05,
-                                controller: provider.vehicleController,
-                                hintText: "Select Vehicle",
-                                dropdownIcon: provider.showVehicleList
-                                    ? HugeIcons.strokeRoundedArrowUp01
-                                    : HugeIcons.strokeRoundedArrowDown01,
-                                showDropdown: provider.showVehicleList,
-                                isLoading: provider.isVehicleLoading,
-                                items: provider.filteredVehicles,
-                                onFieldTap: () =>
-                                    provider.toggleVehicleList(context),
-                                onSearch: provider.updateVehicleSearch,
-                                onItemTap: provider.selectVehicle,
-                                isItemSelected: (v) =>
-                                    provider.selectedVehicle?.id == v.id,
-                                titleBuilder: (v) => v.model.name,
-                                subtitleBuilder: (v) =>
-                                    "Plate: ${v.licensePlate}",
-                                isDarkTheme: isDarkTheme,
-                              ),
-
-                              if (provider.vehicleError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Vehicle is required",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              if (provider.vehicleListError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Couldn't load vehicles — tap the field to retry",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 10),
-                              MoboSearchSelectField(
-                                subText: "Services",
-                                isRequired: true,
-                                leadingIcon: HugeIcons.strokeRoundedTools,
-                                controller: provider.serviceTypeController,
-                                onFieldTap: () =>
-                                    provider.toggleServiceList(context),
-                                onSearch: provider.updateServiceTypeSearch,
-                                hintText: "Select Service Type",
-                                dropdownIcon: provider.showServiceList
-                                    ? HugeIcons.strokeRoundedArrowUp01
-                                    : HugeIcons.strokeRoundedArrowDown01,
-                                showDropdown: provider.showServiceList,
-                                isLoading: provider.isServiceLoading,
-                                items: provider.filteredServiceTypes,
-                                titleBuilder: (v) => v.name,
-                                onItemTap: provider.selectServiceType,
-                                isItemSelected: (t) =>
-                                    provider.selectedServiceType?.id == t.id,
-                                isDarkTheme: isDarkTheme,
-                                createNewLabel: "Create new service type",
-                                onCreateNew: () async {
-                                  final name = await CommonDialog.prompt(
-                                    context,
-                                    title: "New Service Type",
-                                    placeholder: "Service type name",
-                                    confirmText: "Create",
-                                  );
-                                  if (name == null || name.isEmpty) return;
+                                isUpdating: provider.isStateUpdating,
+                                onSelect: (value) async {
                                   final success = await provider
-                                      .createAndSelectServiceType(name);
-                                  if (!success && mounted) {
+                                      .updateServiceState(value);
+                                  if (!mounted) return;
+                                  if (!success) {
                                     CustomSnackbar.showError(
                                       context,
-                                      "Failed to create service type",
+                                      "Couldn't update the service status",
                                     );
                                   }
                                 },
                               ),
-                              if (provider.serviceError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Service type is required",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              if (provider.serviceListError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Couldn't load service types — tap the field to retry",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 10),
-                              MoboSearchSelectField<DriverItem>(
-                                subText: "Drivers",
-                                leadingIcon: HugeIcons.strokeRoundedUser,
-                                controller: provider.driverController,
-                                hintText: "Select Driver",
-                                dropdownIcon: provider.showDriversList
-                                    ? HugeIcons.strokeRoundedArrowUp01
-                                    : HugeIcons.strokeRoundedArrowDown01,
-                                showDropdown: provider.showDriversList,
-                                isLoading: provider.isDriverLoading,
-                                items: provider.filteredDrivers,
-                                onFieldTap: provider.toggleDriversList,
-                                onSearch: provider.updateDriverSearch,
-                                onItemTap: provider.selectDriver,
-                                isItemSelected: (d) =>
-                                    provider.selectedDriver?.id == d.id,
-                                titleBuilder: (d) => d.name,
-                                subtitleBuilder: (d) => d.phone,
-                                leadingBuilder: (d) => _buildDriverAvatar(d),
-                                isDarkTheme: isDarkTheme,
-                              ),
-                              if (provider.driverListError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Couldn't load drivers — tap the field to retry",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 10),
-                              MoboDateField(
-                                label: "Date",
-                                hintText: "Select the Date",
-                                isDark: isDarkTheme,
-                                value: _parseControllerDate(
-                                  provider.dateController.text,
-                                ),
-                                firstDate: _serviceDateFirstDate(provider),
-                                lastDate: DateTime(2100),
-                                onChanged: provider.setSelectedDate,
-                              ),
-                              const SizedBox(height: 10),
-                              MoboQuantityField(
-                                controller: provider.odometerController,
-                                label: "Odometer Value",
-                                hintText: "Enter the Odometer value",
-                                allowDecimal: false,
-                              ),
-
-                              const SizedBox(height: 10),
-                              MoboQuantityField(
-                                controller: provider.costController,
-                                label: "Cost",
-                                hintText: "Enter the cost",
-                                allowDecimal: false,
-                              ),
-                              const SizedBox(height: 10),
-                              MoboSearchSelectField<VendorItem>(
-                                subText: "Vendors",
-                                leadingIcon: HugeIcons.strokeRoundedTools,
-                                controller: provider.vendorController,
-                                onFieldTap: provider.toggleVendorsList,
-                                onSearch: provider.updateVendorsSearch,
-                                hintText: "Select Vendors",
-                                dropdownIcon: provider.showVendorsList
-                                    ? HugeIcons.strokeRoundedArrowUp01
-                                    : HugeIcons.strokeRoundedArrowDown01,
-                                showDropdown: provider.showVendorsList,
-                                isLoading: provider.isVendorLoading,
-                                items: provider.filteredVendors,
-                                titleBuilder: (v) => v.name,
-                                onItemTap: provider.selectVendor,
-                                isItemSelected: (v) =>
-                                    provider.selectedVendor?.id == v.id,
-                                leadingBuilder: (v) => _buildVendorAvatar(v),
-                                isDarkTheme: isDarkTheme,
-                              ),
-                              if (provider.vendorListError)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: 16,
-                                    top: 6,
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      "Couldn't load vendors — tap the field to retry",
-                                      style: const TextStyle(
-                                        color: StatusColors.red,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 10),
-                              _widgetServiceTextFormFieldWidget(
-                                maxLines: 3,
-                                provider: provider,
-                                mainText: "Notes",
-                                controller: provider.notesController,
-                                hintText: "Enter the Description",
-                                inputFormatters: [],
-                                keyboardType: TextInputType.text,
-                                isDarkTheme: isDarkTheme,
-                              ),
+                              const SizedBox(height: 12),
                             ],
-                          ),
-                        ],
+                            createFuelLogInfoCard(
+                              isDarkTheme: isDarkTheme,
+                              title: isEditMode
+                                  ? "Edit Fuel / Service Log"
+                                  : "Add Fuel / Service Log",
+                              children: [
+                                _widgetServiceTextFormFieldWidget(
+                                  maxLines: 1,
+                                  provider: provider,
+                                  mainText: "Description (Optional)",
+                                  controller: provider.descriptionController,
+                                  hintText: "Enter the description",
+                                  inputFormatters: [],
+                                  keyboardType: TextInputType.text,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField<VehicleItem>(
+                                  subText: "Vehicles",
+                                  // §6 — provider.validateRequiredFields() enforces this
+                                  isRequired: true,
+                                  leadingIcon: HugeIcons.strokeRoundedCar05,
+                                  controller: provider.vehicleController,
+                                  hintText: "Select Vehicle",
+                                  dropdownIcon: provider.showVehicleList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showVehicleList,
+                                  isLoading: provider.isVehicleLoading,
+                                  items: provider.filteredVehicles,
+                                  onFieldTap: () =>
+                                      provider.toggleVehicleList(context),
+                                  onSearch: provider.updateVehicleSearch,
+                                  onItemTap: provider.selectVehicle,
+                                  isItemSelected: (v) =>
+                                      provider.selectedVehicle?.id == v.id,
+                                  titleBuilder: (v) => v.model.name,
+                                  subtitleBuilder: (v) =>
+                                      "Plate: ${v.licensePlate}",
+                                  isDarkTheme: isDarkTheme,
+                                ),
+
+                                if (provider.vehicleError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Vehicle is required",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (provider.vehicleListError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Couldn't load vehicles — tap the field to retry",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField(
+                                  subText: "Services",
+                                  isRequired: true,
+                                  leadingIcon: HugeIcons.strokeRoundedTools,
+                                  controller: provider.serviceTypeController,
+                                  onFieldTap: () =>
+                                      provider.toggleServiceList(context),
+                                  onSearch: provider.updateServiceTypeSearch,
+                                  hintText: "Select Service Type",
+                                  dropdownIcon: provider.showServiceList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showServiceList,
+                                  isLoading: provider.isServiceLoading,
+                                  items: provider.filteredServiceTypes,
+                                  titleBuilder: (v) => v.name,
+                                  onItemTap: provider.selectServiceType,
+                                  isItemSelected: (t) =>
+                                      provider.selectedServiceType?.id == t.id,
+                                  isDarkTheme: isDarkTheme,
+                                  createNewLabel: "Create new service type",
+                                  onCreateNew: () async {
+                                    final name = await CommonDialog.prompt(
+                                      context,
+                                      title: "New Service Type",
+                                      placeholder: "Service type name",
+                                      confirmText: "Create",
+                                    );
+                                    if (name == null || name.isEmpty) return;
+                                    final success = await provider
+                                        .createAndSelectServiceType(name);
+                                    if (!success && mounted) {
+                                      CustomSnackbar.showError(
+                                        context,
+                                        "Failed to create service type",
+                                      );
+                                    }
+                                  },
+                                ),
+                                if (provider.serviceError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Service type is required",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (provider.serviceListError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Couldn't load service types — tap the field to retry",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField<DriverItem>(
+                                  subText: "Drivers",
+                                  leadingIcon: HugeIcons.strokeRoundedUser,
+                                  controller: provider.driverController,
+                                  hintText: "Select Driver",
+                                  dropdownIcon: provider.showDriversList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showDriversList,
+                                  isLoading: provider.isDriverLoading,
+                                  items: provider.filteredDrivers,
+                                  onFieldTap: provider.toggleDriversList,
+                                  onSearch: provider.updateDriverSearch,
+                                  onItemTap: provider.selectDriver,
+                                  isItemSelected: (d) =>
+                                      provider.selectedDriver?.id == d.id,
+                                  titleBuilder: (d) => d.name,
+                                  subtitleBuilder: (d) => d.phone,
+                                  leadingBuilder: (d) => _buildDriverAvatar(d),
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                if (provider.driverListError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Couldn't load drivers — tap the field to retry",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 10),
+                                MoboDateField(
+                                  label: "Date",
+                                  hintText: "Select the Date",
+                                  isDark: isDarkTheme,
+                                  value: _parseControllerDate(
+                                    provider.dateController.text,
+                                  ),
+                                  firstDate: _serviceDateFirstDate(provider),
+                                  lastDate: DateTime(2100),
+                                  onChanged: provider.setSelectedDate,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboQuantityField(
+                                  controller: provider.odometerController,
+                                  label: "Odometer Value",
+                                  hintText: "Enter the Odometer value",
+                                  allowDecimal: false,
+                                ),
+
+                                const SizedBox(height: 10),
+                                MoboQuantityField(
+                                  controller: provider.costController,
+                                  label: "Cost",
+                                  hintText: "Enter the cost",
+                                  allowDecimal: false,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField<VendorItem>(
+                                  subText: "Vendors",
+                                  leadingIcon: HugeIcons.strokeRoundedTools,
+                                  controller: provider.vendorController,
+                                  onFieldTap: provider.toggleVendorsList,
+                                  onSearch: provider.updateVendorsSearch,
+                                  hintText: "Select Vendors",
+                                  dropdownIcon: provider.showVendorsList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showVendorsList,
+                                  isLoading: provider.isVendorLoading,
+                                  items: provider.filteredVendors,
+                                  titleBuilder: (v) => v.name,
+                                  onItemTap: provider.selectVendor,
+                                  isItemSelected: (v) =>
+                                      provider.selectedVendor?.id == v.id,
+                                  leadingBuilder: (v) => _buildVendorAvatar(v),
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                if (provider.vendorListError)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16,
+                                      top: 6,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        "Couldn't load vendors — tap the field to retry",
+                                        style: const TextStyle(
+                                          color: StatusColors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 10),
+                                _widgetServiceTextFormFieldWidget(
+                                  maxLines: 3,
+                                  provider: provider,
+                                  mainText: "Notes",
+                                  controller: provider.notesController,
+                                  hintText: "Enter the Description",
+                                  inputFormatters: [],
+                                  keyboardType: TextInputType.text,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
 
-            /// Pinned to the bottom of the viewport instead of scrolling with
-            /// the form content, so it stays reachable without scrolling all
-            /// the way down — same placement as the reference app's sticky
-            /// save button (`bottomNavigationBar`, not inline form content).
-            /// Hidden during the edit-mode error/loading states, since the
-            /// body isn't the form in those states.
-            bottomNavigationBar:
-                (isEditMode && provider.loadDetailsError) ||
-                    (isEditMode && provider.logId != widget.logId)
-                ? null
-                : Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      10,
-                      16,
-                      MediaQuery.of(context).padding.bottom + 12,
-                    ),
-                    child: MoboSubmitButton(
-                      label: isEditMode ? "Update fuel log" : "Add fuel log",
-                      loadingLabel: isEditMode ? "Updating..." : "Adding...",
-                      isLoading: provider.isSaveLoading || _isSubmitting,
-                      isReady: provider.canSave,
-                      onPressed: () async {
-                        // Commit whatever field is still focused (e.g.
-                        // the vehicle/service picker) before reading
-                        // its value, so a save right after picking a
-                        // suggestion never races the field's own
-                        // focus-loss handling.
-                        FocusScope.of(context).unfocus();
+              /// Pinned to the bottom of the viewport instead of scrolling with
+              /// the form content, so it stays reachable without scrolling all
+              /// the way down — same placement as the reference app's sticky
+              /// save button (`bottomNavigationBar`, not inline form content).
+              /// Hidden during the edit-mode error/loading states, since the
+              /// body isn't the form in those states.
+              bottomNavigationBar:
+                  (isEditMode && provider.loadDetailsError) ||
+                      (isEditMode && provider.logId != widget.logId)
+                  ? null
+                  : Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        10,
+                        16,
+                        MediaQuery.of(context).padding.bottom + 12,
+                      ),
+                      child: MoboSubmitButton(
+                        label: isEditMode ? "Update fuel log" : "Add fuel log",
+                        loadingLabel: isEditMode ? "Updating..." : "Adding...",
+                        isLoading: provider.isSaveLoading || _isSubmitting,
+                        isReady: provider.canSave,
+                        onPressed: () async {
+                          // Commit whatever field is still focused (e.g.
+                          // the vehicle/service picker) before reading
+                          // its value, so a save right after picking a
+                          // suggestion never races the field's own
+                          // focus-loss handling.
+                          FocusScope.of(context).unfocus();
 
-                        if (!provider.validateRequiredFields()) {
-                          CustomSnackbar.showError(
-                            context,
-                            "Please fill required fields",
-                          );
-                          return;
-                        }
-
-                        // Only re-validate the typed text against the
-                        // picker list when there isn't already a
-                        // concrete selection (from the dropdown, or
-                        // trusted from the loaded record) — avoids
-                        // redundant re-matching that can only ever
-                        // clear a perfectly valid selection.
-                        if (provider.selectedVehicle == null) {
-                          provider.validateTypedVehicle(context);
-                        }
-                        if (provider.selectedServiceType == null) {
-                          provider.validateTypedService(context);
-                        }
-
-                        if (!provider.hasVehicleSelection ||
-                            !provider.hasServiceTypeSelection) {
-                          return;
-                        }
-
-                        setState(() => _isSubmitting = true);
-                        try {
-                          final success = isEditMode
-                              ? await provider.updateServiceLog()
-                              : await provider.createServiceLog();
-
-                          if (!success) {
-                            if (!mounted) return;
+                          if (!provider.validateRequiredFields()) {
                             CustomSnackbar.showError(
                               context,
-                              isEditMode
-                                  ? "Update fuel log unsuccessful"
-                                  : "Create fuel log unsuccessful",
+                              "Please fill required fields",
                             );
                             return;
                           }
-                          if (!mounted) return;
-                          final activityProvider = context
-                              .read<ActivityPageProvider>();
-                          activityProvider.setSelectedActivityLog(
-                            ActivityTabs.service,
-                          );
-                          activityProvider.fetchFuelLogActivity();
-                          activityProvider.fetchServiceActivityDetails();
 
-                          if (!mounted) return;
-                          Navigator.pop(context);
-
-                          CustomSnackbar.showSuccess(
-                            context,
-                            isEditMode
-                                ? "Successfully updated the log"
-                                : "Successfully added into the Service",
-                          );
-                          if (!isEditMode) {
-                            await ReviewService().trackSignificantEvent();
+                          // Only re-validate the typed text against the
+                          // picker list when there isn't already a
+                          // concrete selection (from the dropdown, or
+                          // trusted from the loaded record) — avoids
+                          // redundant re-matching that can only ever
+                          // clear a perfectly valid selection.
+                          if (provider.selectedVehicle == null) {
+                            provider.validateTypedVehicle(context);
                           }
-                        } catch (e) {
-                          if (mounted) {
-                            CustomSnackbar.showError(
-                              context,
-                              "Something went wrong — please try again",
+                          if (provider.selectedServiceType == null) {
+                            provider.validateTypedService(context);
+                          }
+
+                          if (!provider.hasVehicleSelection ||
+                              !provider.hasServiceTypeSelection) {
+                            return;
+                          }
+
+                          setState(() => _isSubmitting = true);
+                          try {
+                            final success = isEditMode
+                                ? await provider.updateServiceLog()
+                                : await provider.createServiceLog();
+
+                            if (!success) {
+                              if (!mounted) return;
+                              CustomSnackbar.showError(
+                                context,
+                                isEditMode
+                                    ? "Update fuel log unsuccessful"
+                                    : "Create fuel log unsuccessful",
+                              );
+                              return;
+                            }
+                            if (!mounted) return;
+                            final activityProvider = context
+                                .read<ActivityPageProvider>();
+                            activityProvider.setSelectedActivityLog(
+                              ActivityTabs.service,
                             );
+                            activityProvider.fetchFuelLogActivity();
+                            activityProvider.fetchServiceActivityDetails();
+
+                            if (!mounted) return;
+                            Navigator.pop(context);
+
+                            CustomSnackbar.showSuccess(
+                              context,
+                              isEditMode
+                                  ? "Successfully updated the log"
+                                  : "Successfully added into the Service",
+                            );
+                            if (!isEditMode) {
+                              await ReviewService().trackSignificantEvent();
+                            }
+                          } catch (e) {
+                            if (mounted) {
+                              CustomSnackbar.showError(
+                                context,
+                                "Something went wrong — please try again",
+                              );
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() => _isSubmitting = false);
+                            }
                           }
-                        } finally {
-                          if (mounted) {
-                            setState(() => _isSubmitting = false);
-                          }
-                        }
-                      },
+                        },
+                      ),
                     ),
-                  ),
             ),
           );
         },

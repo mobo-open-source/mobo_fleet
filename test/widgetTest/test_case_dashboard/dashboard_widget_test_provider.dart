@@ -18,8 +18,9 @@ class FakeDashboardProvider extends DashboardProvider {
 
   @override
   Future<void> fetchDashboardNewData(
-    BuildContext context, {
+    BuildContext? context, {
     bool forceRefresh = false,
+    bool silent = false,
   }) async {
     isDashboardDataLoading = false;
     modelFleetDashboardData = ModelFleetDashboardData(
@@ -33,6 +34,7 @@ class FakeDashboardProvider extends DashboardProvider {
         monthlyFleetCost: 2300,
         fuelCost: 4500,
         serviceAndRepairCost: 3500,
+        month: PeriodCost(fleet: 2300, fuel: 4500, service: 3500),
       ),
       upcoming: Upcoming(
         contractRenewal: 4,

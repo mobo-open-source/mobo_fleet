@@ -11,6 +11,15 @@ class FleetPermissionProvider extends ChangeNotifier {
   bool isFleetAdmin = false;
   bool isLoading = false;
 
+  /// The check itself failed (network error, no session user) — as opposed
+  /// to the server answering that the user has no Fleet group. A failure is
+  /// not a verdict: it must never be treated as "access denied".
+  bool permissionCheckFailed = false;
+
+  /// The server confirmed this user is in neither Fleet group.
+  bool get isAccessDenied =>
+      checkedOnces && !isLoading && !permissionCheckFailed && !canAccessFleet;
+
   bool get hasChecked => checkedOnces;
   bool get isChecking => isCheckingg;
 
@@ -19,6 +28,7 @@ class FleetPermissionProvider extends ChangeNotifier {
 
     isCheckingg = true;
     isLoading = true;
+    permissionCheckFailed = false;
     notifyListeners();
 
     bool hasFleetAdmin = false;
@@ -32,6 +42,7 @@ class FleetPermissionProvider extends ChangeNotifier {
       if (session?.userId == null) {
         canAccessFleet = false;
         isFleetAdmin = false;
+        permissionCheckFailed = true;
         return;
       }
 
@@ -75,6 +86,7 @@ class FleetPermissionProvider extends ChangeNotifier {
     } catch (e) {
       canAccessFleet = false;
       isFleetAdmin = false;
+      permissionCheckFailed = true;
     } finally {
       checkedOnces = true;
       isCheckingg = false;
@@ -97,10 +109,24 @@ class FleetPermissionProvider extends ChangeNotifier {
     await _checkPermission();
   }
 
+  /// Resolves once the permission is known. If another caller already has a
+  /// check in flight this waits for it instead of returning early — callers
+  /// read [canAccessFleet] straight after, and an early return left it at its
+  /// unresolved default (false), so a page that raced the check treated the
+  /// user as denied and never loaded its data.
   Future<void> ensurePermissionChecked() async {
-    if (checkedOnces || isCheckingg) return;
-    await _checkPermission();
+    if (checkedOnces) return;
+    if (!isCheckingg) {
+      await _checkPermission();
+      return;
+    }
+    while (isCheckingg) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
   }
+
+  /// Alias kept for callers that read better as "wait until resolved".
+  Future<void> ensureResolved() => ensurePermissionChecked();
 
   void allowAllForTest() {
     canAccessFleet = true;
@@ -111,6 +137,7 @@ class FleetPermissionProvider extends ChangeNotifier {
     isCheckingg = false;
     canAccessFleet = false;
     isLoading = false;
+    permissionCheckFailed = false;
     notifyListeners();
   }
 }

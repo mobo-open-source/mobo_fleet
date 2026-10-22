@@ -17,10 +17,16 @@ class ActivityPageFilterBottomSheet extends StatefulWidget {
   final bool isDarkTheme;
   final int activityIndex;
 
+  /// True when hosted in a centred dialog (landscape) rather than slid up
+  /// from the bottom — drops the drag handle, rounds all four corners and
+  /// stops pinning the height to 80 percent of the screen.
+  final bool isDialog;
+
   const ActivityPageFilterBottomSheet({
     super.key,
     required this.isDarkTheme,
     required this.activityIndex,
+    this.isDialog = false,
   });
 
   @override
@@ -111,15 +117,22 @@ class _ActivityPageFilterBottomSheetState
     final provider = context.watch<ActivityPageProvider>();
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.8,
+      height: widget.isDialog
+          ? MediaQuery.of(context).size.height - 48
+          : MediaQuery.of(context).size.height * 0.8,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: widget.isDialog
+            ? BorderRadius.circular(16)
+            : const BorderRadius.vertical(top: Radius.circular(16)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHandle(isDark),
+          if (widget.isDialog)
+            const SizedBox(height: 8)
+          else
+            _buildHandle(isDark),
           _buildHeader(isDark),
           _buildTabBar(isDark),
           Expanded(
@@ -401,28 +414,29 @@ class _ActivityPageFilterBottomSheetState
   }
 
   Widget _buildActiveChip(String label, bool isDark, VoidCallback onRemove) {
+    const primary = AppTheme.primaryColor;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: AppTheme.primaryColor.withValues(alpha: 0.1),
+        color: primary.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.2)),
+        border: Border.all(color: primary.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             label,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12,
-              color: AppTheme.primaryColor,
+              color: primary,
               fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(width: 6),
           GestureDetector(
             onTap: onRemove,
-            child: Icon(Icons.close, size: 14, color: AppTheme.primaryColor),
+            child: const Icon(Icons.close, size: 14, color: primary),
           ),
         ],
       ),

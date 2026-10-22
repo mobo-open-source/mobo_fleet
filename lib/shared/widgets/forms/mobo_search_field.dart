@@ -36,6 +36,10 @@ class MoboSearchField extends StatefulWidget {
   final FocusNode? focusNode;
   final bool autofocus;
 
+  /// Optional keys for the clear / filter buttons (used by widget tests).
+  final Key? clearButtonKey;
+  final Key? filterButtonKey;
+
   const MoboSearchField({
     super.key,
     required this.controller,
@@ -44,6 +48,8 @@ class MoboSearchField extends StatefulWidget {
     this.onSubmitted,
     this.onClear,
     this.onFilterTap,
+    this.clearButtonKey,
+    this.filterButtonKey,
     this.enabled = true,
     this.focusNode,
     this.autofocus = false,
@@ -237,6 +243,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
                 ),
                 if (hasText)
                   IconButton(
+                    key: widget.clearButtonKey,
                     icon: Icon(Icons.clear_rounded, color: iconColor, size: 18),
                     tooltip: 'Clear search',
                     visualDensity: VisualDensity.compact,
@@ -274,6 +281,7 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
         color: isDark ? Colors.grey[850] : Colors.white,
         borderRadius: BorderRadius.circular(_buttonRadius),
         child: InkWell(
+          key: widget.filterButtonKey,
           onTap: widget.enabled ? widget.onFilterTap : null,
           borderRadius: BorderRadius.circular(_buttonRadius),
           child: SizedBox(

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:developer';
 
 import 'package:http/http.dart' as http;
+import '../../../core/services/database_expiry_service.dart';
 
 /// Outcome of a two-factor verification attempt.
 class TotpVerifyResult {
@@ -222,6 +223,30 @@ class OdooTotpService {
         'params': {'db': database, 'login': username, 'password': password},
       }),
     );
+
+    /// A truly expired database rejects this step outright with a JSON-RPC
+    /// error (no session cookie at all) -- checked before falling through
+    /// to the cookie-missing log below, so callers can show the real
+    /// reason instead of a generic "could not reach the server".
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['error'] != null) {
+        final err = decoded['error'];
+        final data = err is Map ? err['data'] : null;
+        final msg =
+            (data is Map ? data['message'] : null)?.toString() ??
+            (err is Map ? err['message'] : null)?.toString() ??
+            '';
+        if (DatabaseExpiryService.looksLikeExpiryError(msg)) {
+          throw const DatabaseExpiredException();
+        }
+      }
+    } on DatabaseExpiredException {
+      rethrow;
+    } catch (_) {
+      // Not JSON, or no usable error shape -- fall through to the normal
+      // cookie-based outcome below.
+    }
 
     // Prefer whatever cookie this response carries, since storing
     // `pre_uid` marks the session dirty and Odoo re-issues it; fall back to

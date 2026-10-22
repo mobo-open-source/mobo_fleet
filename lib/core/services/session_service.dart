@@ -1,3 +1,4 @@
+import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:mobo_projects/core/utils/odoo_binary_normalizer.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -291,11 +292,21 @@ class SessionService extends ChangeNotifier {
       String? imageBase64;
       String userDisplayName = session.userLogin;
 
-      /// Try to fetch user details including image
+      /// Try to fetch user details including image.
+      ///
+      /// Uses a client scoped to THIS session, never
+      /// `OdooSessionManager.getClient()`'s shared one: right after an "Add
+      /// Account" / "Switch Account" flow that shared client can still be
+      /// authenticated as a different account, so reading `[session.userId]`
+      /// through it risked caching the wrong person's name and photo into
+      /// this row — permanently, since every Switch Accounts render reads it
+      /// first.
       try {
-        final client = await OdooSessionManager.getClient();
-
-        if (client != null && session.userId != null) {
+        if (session.userId != null) {
+          final client = OdooClient(
+            session.serverUrl,
+            sessionId: session.odooSession,
+          );
           final userDetails = OdooBinaryNormalizer.normalize(
             await client.callKw({
               'model': 'res.users',
@@ -305,8 +316,6 @@ class SessionService extends ChangeNotifier {
                 ['name', 'image_1920'],
               ],
               'kwargs': {},
-
-              /// Add missing 'kwargs': {} here
             }),
           );
 
@@ -324,12 +333,34 @@ class SessionService extends ChangeNotifier {
         }
       } catch (e) {}
 
+      /// A failed read must not wipe what this account already shows: keep
+      /// the stored photo/name when the fresh fetch came back empty.
+      final previous = _storedAccounts.cast<Map<String, dynamic>?>().firstWhere(
+        (a) =>
+            a?['userId']?.toString() == session.userId.toString() &&
+            normalizeServerUrl(a?['serverUrl']?.toString() ?? '') ==
+                normalizeServerUrl(session.serverUrl) &&
+            a?['database'] == session.database,
+        orElse: () => null,
+      );
+      if (previous != null) {
+        if (imageBase64 == null || imageBase64.isEmpty) {
+          imageBase64 = previous['imageBase64']?.toString();
+        }
+        if (userDisplayName == session.userLogin) {
+          final prevName = previous['userName']?.toString();
+          if (prevName != null && prevName.isNotEmpty) {
+            userDisplayName = prevName;
+          }
+        }
+      }
+
       /// Create account data (WITHOUT password - stored securely)
       final accountData = {
         'id': session.userId.toString(),
         'name': userDisplayName,
         'email': session.userLogin,
-        'url': session.serverUrl.trim(),
+        'url': normalizeServerUrl(session.serverUrl),
         'database': session.database,
         'username': session.userLogin,
         'isCurrent': markAsCurrent,
@@ -339,7 +370,7 @@ class SessionService extends ChangeNotifier {
         /// Keep compatibility fields
         'userId': session.userId.toString(),
         'userName': userDisplayName,
-        'serverUrl': session.serverUrl,
+        'serverUrl': normalizeServerUrl(session.serverUrl),
 
         /// DON'T store password here - use secure storage
         'sessionId': session.sessionId,
@@ -358,9 +389,11 @@ class SessionService extends ChangeNotifier {
       /// unequal and get stored as a second, duplicate row.
       final existingIndex = _storedAccounts.indexWhere(
         (account) =>
-            account['id'] == accountData['id'] &&
-            normalizeServerUrl(account['url']?.toString() ?? '') ==
-                normalizeServerUrl(accountData['url']?.toString() ?? '') &&
+            account['userId']?.toString() == accountData['userId'] &&
+            normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+                normalizeServerUrl(
+                  accountData['serverUrl']?.toString() ?? '',
+                ) &&
             account['database'] == accountData['database'],
       );
 
@@ -371,6 +404,10 @@ class SessionService extends ChangeNotifier {
       }
 
       await _saveStoredAccountsWithRetry();
+
+      /// Catch any duplicate this call just created or exposed right away,
+      /// rather than leaving it until the next app start.
+      await _cleanupDuplicateAccounts();
 
       /// Store password with multiple patterns
       if (password.isNotEmpty) {

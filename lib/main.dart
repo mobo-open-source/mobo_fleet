@@ -138,7 +138,14 @@ class _MyAppState extends State<MyApp> {
           routes: {
             '/driverDetails': (context) => DriversDetailsPage(),
             '/addFuelLog': (context) => AddServiceFuelLogPage(),
-            '/server_setup': (_) => const ServerSetupScreen(),
+            '/server_setup': (context) {
+              final args = ModalRoute.of(context)?.settings.arguments;
+              return ServerSetupScreen(
+                initialErrorMessage: args is Map<String, dynamic>
+                    ? args['initialErrorMessage'] as String?
+                    : null,
+              );
+            },
             '/home': (_) => const DashboardPage(),
             '/addOdometerLog': (_) => const AddOdometerLogPage(),
             '/addContractLog': (_) => const AddContractsLogPage(),

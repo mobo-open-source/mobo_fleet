@@ -1,11 +1,12 @@
 import 'dart:typed_data';
+import 'package:mobo_projects/features/vehicles_details/change_stage_sheet.dart';
+import 'package:mobo_projects/features/activity/vehicle_activity_page.dart';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:lottie/lottie.dart';
-import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_provider.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 
 import 'package:mobo_projects/models/model_fetched_fleet_fuel_type_selections.dart';
@@ -19,12 +20,10 @@ import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:flutter_html/flutter_html.dart';
 import '../../models/model_fleet_vehicle_details.dart';
-import '../../shared/widgets/snackbars/custom_snackbar.dart';
-import '../../shared/widgets/attachments/attachments_section.dart';
+import 'vehicle_info_tab_content.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_bool_field.dart';
-import 'package:mobo_projects/shared/widgets/forms/mobo_dropdown_option_tile.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_search_select_field.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 
@@ -88,15 +87,23 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     });
   }
 
-  /// Sends the shell to the Activity tab, scoped to this vehicle, and closes
-  /// this page so that tab is what the user lands on.
+  /// Opens the Activity log [activityTabIndex] scoped to this vehicle as its
+  /// own route on top of this page, so Back returns here instead of leaving
+  /// the user on the home shell (where Back would close the app).
   void _openActivityTab(BuildContext context, int activityTabIndex) {
-    context.read<BottomNavigationBarProvider>().openTab(
-      FleetTabs.activity,
-      activityTabIndex: activityTabIndex,
+    final records = context
+        .read<VehiclesDetailsProvider>()
+        .modelFleetVehicleDetails
+        ?.records;
+    final plate = (records != null && records.isNotEmpty)
+        ? records.first.licensePlate
+        : null;
+    VehicleActivityPage.open(
+      context,
       vehicleId: widget.vehicleId,
+      activityTabIndex: activityTabIndex,
+      vehicleLabel: plate?.toString(),
     );
-    Navigator.pop(context);
   }
 
   Widget build(BuildContext context) {
@@ -153,6 +160,8 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                       : AllDesigns.greyShade600Color,
                   size: 25,
                   onTap: () {
+                    final detailsProvider = context
+                        .read<VehiclesDetailsProvider>();
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -160,7 +169,12 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                           vehicleId: widget.vehicleId,
                         ),
                       ),
-                    );
+                    ).then((_) {
+                      /// Show whatever the edit screen just saved.
+                      if (mounted) {
+                        detailsProvider.fetchVehicleDetails(widget.vehicleId);
+                      }
+                    });
                   },
                 ),
                 PopupMenuButton<String>(
@@ -189,29 +203,18 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                         );
                         break;
                       case 'contracts':
-
-                        /// Switch the shell this page was opened from, then pop
-                        /// back onto it — pushing a second
-                        /// [BottomNavigationBarPage] stacked an entire extra
-                        /// shell, nav bar and all, on top of this detail page.
                         _openActivityTab(context, ActivityTabs.contract);
                         break;
 
-                      case 'services':
+                      case 'fuel':
+                        _openActivityTab(context, ActivityTabs.fuel);
+                        break;
 
-                        /// Switch the shell this page was opened from, then pop
-                        /// back onto it — pushing a second
-                        /// [BottomNavigationBarPage] stacked an entire extra
-                        /// shell, nav bar and all, on top of this detail page.
+                      case 'services':
                         _openActivityTab(context, ActivityTabs.service);
                         break;
 
                       case 'odometer':
-
-                        /// Switch the shell this page was opened from, then pop
-                        /// back onto it — pushing a second
-                        /// [BottomNavigationBarPage] stacked an entire extra
-                        /// shell, nav bar and all, on top of this detail page.
                         _openActivityTab(context, ActivityTabs.odometer);
                         break;
 
@@ -220,11 +223,10 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                             .read<VehiclesDetailsProvider>();
                         final currentVehicle =
                             provider.modelFleetVehicleDetails?.records.first;
-                        _showChangeStageSheet(
-                          context: context,
-                          provider: provider,
+                        ChangeStageSheet.show(
+                          context,
+                          vehicleId: widget.vehicleId,
                           currentStateId: currentVehicle?.state.id,
-                          isDarkTheme: isDarkTheme,
                         );
                         break;
                     }
@@ -244,6 +246,14 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                       child: _popupMenuItem(
                         icon: HugeIcons.strokeRoundedBook02,
                         text: 'Contracts',
+                        isDarkTheme: isDarkTheme,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'fuel',
+                      child: _popupMenuItem(
+                        icon: HugeIcons.strokeRoundedFuelStation,
+                        text: 'Fuel',
                         isDarkTheme: isDarkTheme,
                       ),
                     ),
@@ -336,83 +346,60 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                           ? 'bike'
                           : '';
 
+                      final detail1 = buildDetail1Container(
+                        driver: vehicle?.driver?.name ?? "",
+                        model: vehicle?.model?.name ?? "",
+                        licensePlate: vehicle?.licensePlate ?? "",
+                        vehicleType: vehicleType,
+                        context: context,
+                        chasisno: vehicle?.vinSn ?? "",
+                        tags: provider?.vehicleTags ?? [],
+                        provider: provider,
+                        isDarkTheme: isDarkTheme,
+                      );
+                      final detail2 = buildDetail2Container(
+                        vehicleType: vehicleType,
+                        driverName: vehicle?.driver?.name ?? "",
+                        state: vehicle?.state?.name ?? "",
+                        mobilityCard: vehicle?.mobilityCard ?? "",
+                        provider: provider,
+                        assignedDate:
+                            vehicle?.nextAssignationDate.toString() ?? "",
+                        futureDriver: vehicle?.futureDriver?.name ?? "",
+                        cancellationDate:
+                            vehicle?.writeOffDate.toString() ?? "",
+                        fleetManager: vehicle?.manager?.name ?? "",
+                        lastOdometer: vehicle?.odometer.toString() ?? "",
+                        odometerUnit: vehicle?.odometerUnit ?? "",
+                        location: vehicle?.location ?? "",
+                        orderDate: vehicle?.orderDate.toString() ?? "",
+                        chassisNo: vehicle?.vinSn.toString() ?? "",
+                        registrationDate:
+                            vehicle?.acquisitionDate.toString() ?? "",
+                        category: vehicle?.category?.name.toString() ?? "",
+                        isDarkTheme: isDarkTheme,
+                      );
+
+                      if (MediaQuery.orientationOf(context) ==
+                          Orientation.landscape) {
+                        return _buildLandscapeBody(
+                          context: context,
+                          provider: provider,
+                          isDarkTheme: isDarkTheme,
+                          detail1: detail1,
+                          detail2: detail2,
+                        );
+                      }
+
                       return Padding(
                         padding: const EdgeInsets.all(8.0),
                         child: Column(
                           children: [
-                            buildDetail1Container(
-                              driver: vehicle?.driver?.name ?? "",
-                              model: vehicle?.model?.name ?? "",
-                              licensePlate: vehicle?.licensePlate ?? "",
-                              vehicleType: vehicleType,
-                              context: context,
-                              chasisno: vehicle?.vinSn ?? "",
-                              tags: provider?.vehicleTags ?? [],
-                              provider: provider,
-                              isDarkTheme: isDarkTheme,
-                            ),
+                            detail1,
                             const SizedBox(height: 10),
-                            buildDetail2Container(
-                              vehicleType: vehicleType,
-                              driverName: vehicle?.driver?.name ?? "",
-                              state: vehicle?.state?.name ?? "",
-                              mobilityCard: vehicle?.mobilityCard ?? "",
-                              provider: provider,
-                              assignedDate:
-                                  vehicle?.nextAssignationDate.toString() ?? "",
-                              futureDriver: vehicle?.futureDriver?.name ?? "",
-                              cancellationDate:
-                                  vehicle?.writeOffDate.toString() ?? "",
-                              fleetManager: vehicle?.manager?.name ?? "",
-                              lastOdometer: vehicle?.odometer.toString() ?? "",
-                              odometerUnit: vehicle?.odometerUnit ?? "",
-                              location: vehicle?.location ?? "",
-                              orderDate: vehicle?.orderDate.toString() ?? "",
-                              chassisNo: vehicle?.vinSn.toString() ?? "",
-                              registrationDate:
-                                  vehicle?.acquisitionDate.toString() ?? "",
-                              category:
-                                  vehicle?.category?.name.toString() ?? "",
-                              isDarkTheme: isDarkTheme,
-                            ),
+                            detail2,
                             const SizedBox(height: 15),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  buildWidgetVehicleDetailsLog(
-                                    context: context,
-                                    headText: "Tax Info",
-                                    index: 0,
-                                    isDarkTheme: isDarkTheme,
-                                  ),
-                                  buildWidgetVehicleDetailsLog(
-                                    key: const Key(
-                                      "test_case_switch_vehicleDetails_model_key",
-                                    ),
-                                    context: context,
-                                    headText: "Model",
-                                    index: 1,
-                                    isDarkTheme: isDarkTheme,
-                                  ),
-                                  buildWidgetVehicleDetailsLog(
-                                    key: const Key(
-                                      "test_case_switch_vehicleDetails__notes_key",
-                                    ),
-                                    context: context,
-                                    headText: "Note",
-                                    index: 2,
-                                    isDarkTheme: isDarkTheme,
-                                  ),
-                                  buildWidgetVehicleDetailsLog(
-                                    context: context,
-                                    headText: "Attachments",
-                                    index: 3,
-                                    isDarkTheme: isDarkTheme,
-                                  ),
-                                ],
-                              ),
-                            ),
+                            _buildTabsRow(context, isDarkTheme),
                             const SizedBox(height: 12),
                             buildBottomDetailsContainer(
                               context: context,
@@ -426,169 +413,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                   ),
                 ),
               ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// Bottom sheet listing the fleet Kanban stages (`fleet.vehicle.state`) —
-  /// the mobile stand-in for dragging a card between Odoo's Kanban columns.
-  /// Tapping a stage writes it immediately; there's no separate Apply step
-  /// since this is a single pick, not a multi-field form (§19 applies that
-  /// convention to filter/edit sheets, not single-choice pickers like this).
-  void _showChangeStageSheet({
-    required BuildContext context,
-    required VehiclesDetailsProvider provider,
-    required int? currentStateId,
-    required bool isDarkTheme,
-  }) {
-    provider.fetchVehicleStates();
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetContext).size.height * 0.6,
-            ),
-            decoration: BoxDecoration(
-              color: isDarkTheme
-                  ? AllDesigns.greyShade800Color
-                  : Colors.grey[50],
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadius.lg),
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: isDarkTheme ? Colors.grey[700] : Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Change Stage",
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isDarkTheme
-                              ? AllDesigns.whiteColor
-                              : AllDesigns.blackColor,
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => Navigator.pop(sheetContext),
-                        child: buildIcon(
-                          icon: HugeIcons.strokeRoundedCancel01,
-                          color: isDarkTheme
-                              ? AllDesigns.whiteColor
-                              : AllDesigns.greyShade700Color,
-                          size: 22,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Flexible(
-                  child: Consumer<VehiclesDetailsProvider>(
-                    builder: (_, sheetProvider, __) {
-                      if (sheetProvider.isVehicleStateLoading) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 32),
-                          child: Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        );
-                      }
-
-                      if (sheetProvider.vehicleStateError) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 24,
-                          ),
-                          child: Text(
-                            "Couldn't load stages — tap the menu again to retry",
-                            style: TextStyle(
-                              color: StatusColors.red,
-                              fontSize: 13,
-                            ),
-                          ),
-                        );
-                      }
-
-                      final states =
-                          sheetProvider.modelVehicleState?.records ?? [];
-
-                      if (states.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 32),
-                          child: Center(child: Text("No stages available")),
-                        );
-                      }
-
-                      return ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.only(bottom: 12),
-                        itemCount: states.length,
-                        itemBuilder: (_, index) {
-                          final item = states[index];
-                          final bool isSelected = item.id == currentStateId;
-                          final bool isUpdating =
-                              sheetProvider.isVehicleStateUpdating;
-
-                          return MoboDropdownOptionTile(
-                            title: item.name,
-                            isSelected: isSelected,
-                            onTap: isSelected || isUpdating
-                                ? () {}
-                                : () async {
-                                    final success = await sheetProvider
-                                        .updateVehicleState(
-                                          vehicleId: widget.vehicleId,
-                                          newState: item,
-                                        );
-                                    Navigator.pop(sheetContext);
-                                    if (!context.mounted) return;
-                                    if (success) {
-                                      CustomSnackbar.showSuccess(
-                                        context,
-                                        "Moved to ${item.name}",
-                                      );
-                                    } else {
-                                      CustomSnackbar.showError(
-                                        context,
-                                        "Couldn't update the stage",
-                                      );
-                                    }
-                                  },
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
             ),
           ),
         );
@@ -1063,12 +887,16 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                 : buildIcon(icon: icon, color: AppTheme.primaryColor, size: 16),
           ),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppTheme.secondaryLabelColor(isDarkTheme),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppTheme.secondaryLabelColor(isDarkTheme),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -1233,15 +1061,108 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     );
   }
 
+  /// The Tax Info / Model / Note / Attachments pill tabs — shared by the
+  /// portrait and landscape bodies so the two can never drift apart.
+  Widget _buildTabsRow(BuildContext context, bool isDarkTheme) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          buildWidgetVehicleDetailsLog(
+            context: context,
+            headText: "Tax Info",
+            index: 0,
+            isDarkTheme: isDarkTheme,
+          ),
+          buildWidgetVehicleDetailsLog(
+            key: const Key("test_case_switch_vehicleDetails_model_key"),
+            context: context,
+            headText: "Model",
+            index: 1,
+            isDarkTheme: isDarkTheme,
+          ),
+          buildWidgetVehicleDetailsLog(
+            key: const Key("test_case_switch_vehicleDetails__notes_key"),
+            context: context,
+            headText: "Note",
+            index: 2,
+            isDarkTheme: isDarkTheme,
+          ),
+          buildWidgetVehicleDetailsLog(
+            context: context,
+            headText: "Attachments",
+            index: 3,
+            isDarkTheme: isDarkTheme,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Landscape: a wide screen has room to show the vehicle details and the
+  /// tab area side by side instead of one tall scroll that hides one below
+  /// the other — details on the left, pill tabs + their content on the right.
+  Widget _buildLandscapeBody({
+    required BuildContext context,
+    required VehiclesDetailsProvider provider,
+    required bool isDarkTheme,
+    required Widget detail1,
+    required Widget detail2,
+  }) {
+    final dividerColor = isDarkTheme
+        ? AllDesigns.greyShade800Color
+        : AllDesigns.greyShade300Color;
+    final height = MediaQuery.sizeOf(context).height;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 4,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+            child: Column(
+              children: [detail1, const SizedBox(height: 10), detail2],
+            ),
+          ),
+        ),
+        SizedBox(
+          height: height * 0.65,
+          child: VerticalDivider(width: 1, thickness: 1, color: dividerColor),
+        ),
+        Expanded(
+          flex: 5,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildTabsRow(context, isDarkTheme),
+                const SizedBox(height: 12),
+                buildBottomDetailsContainer(
+                  context: context,
+                  provider: provider,
+                  isDarkTheme: isDarkTheme,
+                  height: height * 0.65,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget buildBottomDetailsContainer({
     required BuildContext context,
     required VehiclesDetailsProvider provider,
     required bool isDarkTheme,
+    double? height,
   }) {
     final size = MediaQuery.of(context).size;
     return SizedBox(
-      width: size.width,
-      height: size.height * 0.5,
+      width: double.infinity,
+      height: height ?? size.height * 0.5,
       child: MoboCard(
         margin: EdgeInsets.zero,
 
@@ -1261,20 +1182,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    /// Fixed above the scrollable content below (not inside
-                    /// it) so it stays visible — and at a consistent
-                    /// position across all three tabs that have one —
-                    /// instead of scrolling away with whichever tab's
-                    /// fields happen to be tall enough to scroll. Hidden on
-                    /// the Attachments tab, which already has its own "+"
-                    /// action in its own header.
-                    if (provider.selectedVehicleDetailsIndex != 3) ...[
-                      _buildTabEditIcon(
-                        provider: provider,
-                        isDarkTheme: isDarkTheme,
-                      ),
-                      const SizedBox(height: 8),
-                    ],
                     Expanded(
                       child: _buildSelectedContent(
                         provider.selectedVehicleDetailsIndex,
@@ -1286,94 +1193,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            if (provider.isTaxInfoEdit ||
-                provider.isModelInfoEdit ||
-                provider.isNotesInfoEdit) ...[
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: provider.isVehiclesDetailsUpdating
-                    ? null
-                    : () async {
-                        final vehiclesProvider = context
-                            .read<VehiclesProvider>();
-                        final dashboardProvider = context
-                            .read<DashboardProvider>();
-
-                        final bool success = await provider
-                            .updateVehicleDetails();
-                        if (!mounted) return;
-                        if (success) {
-                          await vehiclesProvider.fetchVehicles(domain: []);
-
-                          Navigator.of(context).pop(true);
-
-                          CustomSnackbar.showSuccess(
-                            context,
-                            "Vehicle updated successfully",
-                          );
-                          await dashboardProvider.refreshDashboard(context);
-                        } else {
-                          final reason = provider.saveErrorMessage;
-                          CustomSnackbar.showError(
-                            context,
-                            reason == null
-                                ? "Vehicle update failed"
-                                : "Vehicle update failed: $reason",
-                          );
-                        }
-                        if (success) provider.editClearFunction();
-                        provider.closeAllDropdowns();
-                      },
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: provider.isVehiclesDetailsUpdating
-                        ? AllDesigns.greyShade300Color
-                        : AllDesigns.appColor,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (provider.isVehiclesDetailsUpdating) ...[
-                        LoadingAnimationWidget.staggeredDotsWave(
-                          color: AllDesigns.whiteColor,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        buildText(
-                          "Updating...",
-                          fontSize: 16,
-                          color: AllDesigns.whiteColor,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
-                        ),
-                      ] else ...[
-                        buildIcon(
-                          icon: HugeIcons.strokeRoundedFileAdd,
-                          color: provider.isVehiclesDetailsUpdating
-                              ? AllDesigns.black54
-                              : AllDesigns.whiteColor,
-                          size: 25,
-                        ),
-                        const SizedBox(width: 8),
-                        buildText(
-                          "Update",
-                          fontSize: 20,
-                          color: provider.isVehiclesDetailsUpdating
-                              ? AllDesigns.greyShade700Color
-                              : AllDesigns.whiteColor,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
           ],
         ),
       ),
@@ -1428,525 +1247,13 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     bool isDarkTheme,
     VehiclesDetailsProvider provider,
   ) {
-    switch (index) {
-      case 0:
-        return _buildTaxInfoWidget(isDarkTheme: isDarkTheme);
-      case 1:
-        return _buildModelWidget(isDarkTheme: isDarkTheme, provider: provider);
-      case 2:
-        return _buildNotesWidget(isDarkTheme: isDarkTheme);
-      case 3:
-        return SingleChildScrollView(
-          child: AttachmentsSection(
-            resModel: 'fleet.vehicle',
-            resId: widget.vehicleId,
-            isDarkTheme: isDarkTheme,
-            embedded: true,
-          ),
-        );
-      default:
-        return Container();
-    }
-  }
-
-  /// The pencil toggle for whichever of Tax Info/Model/Note is active —
-  /// pulled out of each tab's own content so it can render once, fixed
-  /// above the scrollable content in [buildBottomDetailsContainer], instead
-  /// of being duplicated per tab and scrolling away with the fields.
-  Widget _buildTabEditIcon({
-    required VehiclesDetailsProvider provider,
-    required bool isDarkTheme,
-  }) {
-    final bool isEdit;
-    final VoidCallback onTap;
-    switch (provider.selectedVehicleDetailsIndex) {
-      case 1:
-        isEdit = provider.isModelInfoEdit;
-        onTap = provider.toggleModelInfoEdit;
-      case 2:
-        isEdit = provider.isNotesInfoEdit;
-        onTap = () {
-          if (!provider.isNotesInfoEdit) {
-            provider.vehicleDetailsNotes.text = provider.stripHtmlTags(
-              provider.vehicleDetailsNotes.text,
-            );
-          }
-          provider.toggleNotesInfoEdit();
-        };
-      default:
-        isEdit = provider.isTaxInfoEdit;
-        onTap = provider.toggleTaxInfoEditMode;
-    }
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        buildIcon(
-          key: const Key('edit_tax_info_icon'),
-          onTap: onTap,
-          icon: HugeIcons.strokeRoundedPencilEdit02,
-          color: isEdit
-              ? AllDesigns.appColor
-              : isDarkTheme
-              ? AllDesigns.whiteColor
-              : AllDesigns.blackColor,
-          size: 25,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTaxInfoWidget({required bool isDarkTheme}) {
-    final provider = Provider.of<VehiclesDetailsProvider>(
-      context,
-      listen: false,
-    );
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          buildTextData(
-            "FISCALITY",
-            fontWeight: FontWeight.w700,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextData(
-            "Horse Power Taxation",
-            fontWeight: FontWeight.w300,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextFormField(
-            controller: provider.horsePowerTaxationController,
-            readOnly: !provider.isTaxInfoEdit,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(height: 15),
-          buildTextData(
-            "CONTRACT",
-            fontWeight: FontWeight.w700,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          _widgetVehiclesDatePicker(
-            readonly: !provider.isTaxInfoEdit,
-            provider: provider,
-            text: "First Contract Date",
-            controller: provider.firstContractDateController,
-            isDarkTheme: isDarkTheme,
-          ),
-
-          const SizedBox(height: 10),
-          buildTextData(
-            "Catalog Value (VAT Incl.)",
-            fontWeight: FontWeight.w300,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextFormField(
-            controller: provider.catalogValueController,
-            readOnly: !provider.isTaxInfoEdit,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(height: 10),
-          buildTextData(
-            "Purchase Value",
-            fontWeight: FontWeight.w300,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextFormField(
-            controller: provider.purchaseValueController,
-            readOnly: !provider.isTaxInfoEdit,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(height: 10),
-          buildTextData(
-            "Residual Value",
-            fontWeight: FontWeight.w300,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextFormField(
-            controller: provider.residualValueController,
-            readOnly: !provider.isTaxInfoEdit,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(height: 10),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildModelWidget({
-    required bool isDarkTheme,
-    required VehiclesDetailsProvider provider,
-  }) {
-    return SingleChildScrollView(
-      key: Key("test_case_model_widget_key"),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          buildTextData(
-            "MODEL",
-            fontWeight: FontWeight.w700,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          MoboSearchSelectField<int>(
-            subText: "Model Year",
-            leadingIcon: HugeIcons.strokeRoundedCalendar01,
-            controller: provider.modelYearController,
-            hintText: "Select Year",
-            dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-            showDropdown:
-                provider.showYearDropdown &&
-                provider.isModelInfoEdit &&
-                provider.modelYearController.text.trim().isEmpty,
-            isLoading: false,
-            items: provider.filteredYears,
-            titleBuilder: (year) => year.toString(),
-            onSearch: provider.filterYears,
-            onFieldTap: provider.toggleYearDropdown,
-            onItemTap: provider.selectYear,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextData(
-            "Color",
-            fontWeight: FontWeight.w300,
-            isDarkTheme: isDarkTheme,
-          ),
-          const SizedBox(height: 10),
-          buildTextFormField(
-            controller: provider.modelColorController,
-            readOnly: !provider.isModelInfoEdit,
-          ),
-          const SizedBox(height: 10),
-          if (provider.isCar) ...[
-            buildTextData(
-              "Seating Capacity",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.modelSeatingCapacityController,
-              readOnly: !provider.isModelInfoEdit,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-            const SizedBox(height: 10),
-            buildTextData(
-              "Number of Doors",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.modelNoOfDoorsController,
-              readOnly: !provider.isModelInfoEdit,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-            MoboBoolField(
-              label: "Trailer Hitch",
-              value: provider.isChecked,
-              onChanged: (v) => provider.trailerHitchedToggle(v),
-            ),
-            const SizedBox(height: 15),
-            buildTextData(
-              "ENGINE",
-              fontWeight: FontWeight.w700,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            MoboSearchSelectField<FuelTypeSelectionItem>(
-              subText: "Fuel Type",
-              controller: provider.engineFuelTypeController,
-              hintText: "",
-              dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown:
-                  provider.showFuelTypeDropdown &&
-                  provider.isModelInfoEdit &&
-                  provider.engineFuelTypeController.text.trim().isEmpty,
-              isLoading: provider.isFuelTypeLoading,
-              items: provider.filteredFuelTypes,
-              titleBuilder: (item) => item.label,
-              onSearch: provider.filterFuelTypes,
-              onFieldTap: provider.toggleFuelTypeDropdown,
-              onItemTap: provider.selectFuelType,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 5),
-            MoboSearchSelectField<TransmissionTypeSelectionItem>(
-              subText: "Transmission Type",
-              controller: provider.engineTransmissionController,
-              hintText: "",
-              dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown:
-                  provider.showTransmissionDropDown &&
-                  provider.isModelInfoEdit &&
-                  provider.engineTransmissionController.text.trim().isEmpty,
-              isLoading: provider.isTransmissionTypeLoading,
-              items: provider.filteredTransmissionTypes,
-              titleBuilder: (item) => item.label,
-              onSearch: provider.filterTransmissionTypes,
-              onFieldTap: provider.toggleTransmissionTypeDropDown,
-              onItemTap: provider.selectTransmissionType,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextData(
-              "Power",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.enginePowerController,
-              readOnly: !provider.isModelInfoEdit,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-
-            /// Odoo only grew `vehicle_range` in 18, so on a 17 database this
-            /// field has no value to show and nowhere to save to — hide it
-            /// rather than offer an input that silently goes nowhere.
-            if (provider.supportsVehicleRange) ...[
-              const SizedBox(height: 10),
-              buildTextData(
-                "Range",
-                fontWeight: FontWeight.w300,
-                isDarkTheme: isDarkTheme,
-              ),
-              const SizedBox(height: 10),
-              buildTextFormField(
-                controller: provider.engineRangeController,
-                readOnly: !provider.isModelInfoEdit,
-              ),
-            ],
-            const SizedBox(height: 10),
-            buildTextData(
-              "CO₂ Emissions",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.engineC02EmissionController,
-              readOnly: !provider.isModelInfoEdit,
-            ),
-            const SizedBox(height: 10),
-            buildTextData(
-              "Emission Standard",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.engineEmissionStandardController,
-              readOnly: !provider.isModelInfoEdit,
-            ),
-          ],
-          const SizedBox(height: 15),
-          if (provider.isBike) ...[
-            MoboSearchSelectField<BikeFrameTypeItem>(
-              subText: "Bike Frame Type",
-              controller: provider.bikeFrameTypeController,
-              hintText: "Select Frame Type",
-              dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
-              showDropdown:
-                  provider.showBikeFrameTypeDropdown &&
-                  provider.isModelInfoEdit &&
-                  provider.bikeFrameTypeController.text.trim().isEmpty,
-              isLoading: provider.isBikeFrameTypeLoading,
-              items: provider.filteredBikeFrameTypes,
-              titleBuilder: (item) => item.label,
-              onSearch: provider.filterBikeFrameTypes,
-              onFieldTap: provider.toggleBikeFrameTypeDropdown,
-              onItemTap: provider.selectBikeFrameType,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextData(
-              "Frame Size (cm)",
-              fontWeight: FontWeight.w300,
-              isDarkTheme: isDarkTheme,
-            ),
-            const SizedBox(height: 10),
-            buildTextFormField(
-              controller: provider.bikeFrameSizeController,
-              readOnly: !provider.isModelInfoEdit,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-
-            const SizedBox(height: 10),
-
-            MoboBoolField(
-              label: "Electric Assistance",
-              value: provider.hasElectricAssistance,
-              onChanged: provider.isModelInfoEdit
-                  ? (v) => provider.toggleElectricAssistance(v)
-                  : null,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNotesWidget({required bool isDarkTheme}) {
-    final provider = Provider.of<VehiclesDetailsProvider>(
-      context,
-      listen: false,
-    );
-
-    final String notes = provider.vehicleDetailsNotes.text.trim();
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (provider.isNotesInfoEdit)
-            buildTextFormField(
-              controller: provider.vehicleDetailsNotes,
-              maxLines: 6,
-            )
-          else
-            notes.isEmpty
-                ? buildText(
-                    "No notes available",
-                    fontSize: 14,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.greyShade600Color,
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      return SizedBox(
-                        width: constraints.maxWidth,
-                        child: Html(
-                          data: notes,
-                          style: {
-                            "body": Style(
-                              margin: Margins.zero,
-                              padding: HtmlPaddings.zero,
-                              fontSize: FontSize(14),
-                              color: AllDesigns.blackColor,
-                            ),
-                          },
-                        ),
-                      );
-                    },
-                  ),
-        ],
-      ),
-    );
-  }
-
-  Widget buildTextFormField({
-    required TextEditingController controller,
-    bool readOnly = false,
-    int? maxLines,
-    TextInputType? keyboardType,
-    List<TextInputFormatter>? inputFormatters,
-  }) {
-    final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    return TextFormField(
-      controller: controller,
-      readOnly: readOnly,
-      maxLines: maxLines,
-      inputFormatters: inputFormatters,
-      keyboardType: keyboardType,
-      style: AppTheme.fieldValueStyle(isDarkTheme),
-      decoration: InputDecoration(
-        filled: true,
-        fillColor: AppTheme.inputFill(isDarkTheme),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 14,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppTheme.primaryColor, width: 2),
-        ),
-      ),
-    );
-  }
-
-  Widget _widgetVehiclesDatePicker({
-    required TextEditingController controller,
-    required VehiclesDetailsProvider provider,
-    String? text,
-    required bool readonly,
-    required bool isDarkTheme,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        buildText(
-          text.toString(),
-          fontSize: 14,
-          color: isDarkTheme
-              ? AllDesigns.whiteColor
-              : AllDesigns.greyShade500Color,
-          fontWeight: FontWeight.w500,
-          letterSpacing: 1,
-        ),
-        const SizedBox(height: 10),
-
-        /// The controller keeps Odoo's ISO `yyyy-MM-dd` (it's what gets saved);
-        /// only the text shown is `dd/MM/yyyy`. The key rebuilds the field
-        /// whenever the underlying value changes.
-        ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => TextFormField(
-            key: ValueKey('date_${controller.text}'),
-            initialValue: AppDate.fromString(controller.text, empty: ''),
-            readOnly: true,
-            onTap: () {
-              !readonly ? provider.chooseDate(context, controller) : null;
-            },
-            style: AppTheme.fieldValueStyle(isDarkTheme),
-            decoration: InputDecoration(
-              prefixIcon: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: buildIcon(
-                  icon: HugeIcons.strokeRoundedCalendar03,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade700Color,
-                  size: 25,
-                ),
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                borderSide: const BorderSide(
-                  color: AppTheme.primaryColor,
-                  width: 2,
-                ),
-              ),
-              filled: true,
-              fillColor: AppTheme.inputFill(isDarkTheme),
-            ),
-          ),
-        ),
-      ],
+    /// Read-only: tax, model, notes and attachments are all edited from the
+    /// Edit screen (the pencil in the app bar), never inline here.
+    return VehicleInfoTabContent(
+      index: index,
+      editable: false,
+      isDarkTheme: isDarkTheme,
+      vehicleId: widget.vehicleId,
     );
   }
 
@@ -1970,22 +1277,6 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
         fontWeight: fontWeight,
         color: color,
         letterSpacing: letterSpacing,
-      ),
-    );
-  }
-
-  Widget buildTextData(
-    String text, {
-    FontWeight fontWeight = FontWeight.w400,
-    required bool isDarkTheme,
-  }) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 14,
-        fontWeight: fontWeight,
-        color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-        letterSpacing: 1,
       ),
     );
   }

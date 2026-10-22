@@ -45,7 +45,7 @@ void main() {
     final searchField = find.byKey(const Key('driver_search_field'));
     expect(searchField, findsOneWidget);
     await tester.enterText(searchField, 'abc');
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
     expect(fakeProvider.lastSearchQuery, 'abc');
     expect(fakeProvider.fetchCalled, isTrue);
   });

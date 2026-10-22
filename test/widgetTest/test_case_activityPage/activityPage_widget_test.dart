@@ -43,10 +43,12 @@ void main() {
     await tester.pumpWidget(createTestWidget(fakeProvider));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final searchField = find.byType(TextFormField);
+    final searchField = find.byType(TextField);
     expect(searchField, findsOneWidget);
     await tester.enterText(searchField, 'abc');
-    await tester.pump();
+
+    /// The shared search field debounces typing before it calls the provider.
+    await tester.pump(const Duration(milliseconds: 500));
     expect(fakeProvider.lastSearchValue, 'abc');
     expect(fakeProvider.refreshCalled, true);
   });
@@ -56,7 +58,7 @@ void main() {
     await tester.pumpWidget(createTestWidget(fakeProvider));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final searchField = find.byType(TextFormField);
+    final searchField = find.byType(TextField);
     await tester.enterText(searchField, 'Petrol');
     await tester.pump();
     final clearIcon = find.byKey(const Key('activity_clear_search'));
@@ -201,6 +203,6 @@ void main() {
     expect(find.byType(FleetPermissionView), findsOneWidget);
 
     expect(find.byKey(const Key('activity_tab_0')), findsNothing);
-    expect(find.byType(TextFormField), findsNothing);
+    expect(find.byType(TextField), findsNothing);
   });
 }

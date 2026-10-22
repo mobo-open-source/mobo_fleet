@@ -4,9 +4,8 @@ import '../../../core/theme/app_theme.dart';
 
 /// Active filters badge (CLAUDE.md §18).
 ///
-/// Outline-only with a transparent background — the one deliberate exception
-/// among badges and chips, so it doesn't compete with the status badges and
-/// tags it usually sits beside.
+/// A solid black pill (white text), visually matching the group-by pill it
+/// usually sits beside.
 class ActiveFiltersBadge extends StatelessWidget {
   final int count;
 
@@ -40,37 +39,18 @@ class ActiveFiltersBadge extends StatelessWidget {
       );
     }
 
+    /// Same solid pill as the group-by pill beside it: black fill / white
+    /// text (inverted in dark mode), count and label in one shade.
+    final fg = isDark ? Colors.black : Colors.white;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.transparent,
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.2)
-              : Colors.black.withValues(alpha: 0.1),
-        ),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
+        color: isDark ? Colors.white : Colors.black,
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            'Active',
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? Colors.white : Colors.black,
-            ),
-          ),
-        ],
+      child: Text(
+        '$count Active',
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
       ),
     );
   }

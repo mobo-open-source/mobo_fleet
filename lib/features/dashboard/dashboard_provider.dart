@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:typed_data';
@@ -12,6 +13,46 @@ import 'package:provider/provider.dart';
 class DashboardProvider extends ChangeNotifier {
   bool isDashboardDataLoading = false;
   bool _isDisposed = false;
+
+  DashboardProvider() {
+    OdooSessionManager.dataWriteSignal.addListener(_onDataWritten);
+  }
+
+  Timer? _writeDebounce;
+  bool _silentRefreshing = false;
+  bool _refreshAgain = false;
+
+  /// A fleet record or partner was just created/changed/deleted somewhere in
+  /// the app: re-read the dashboard in the background (no shimmer, the current
+  /// figures stay on screen until the new ones arrive). Debounced so a save
+  /// that issues several writes triggers one refresh.
+  void _onDataWritten() {
+    if (modelFleetDashboardData == null) return;
+    _writeDebounce?.cancel();
+    _writeDebounce = Timer(const Duration(milliseconds: 700), _silentRefresh);
+  }
+
+  Future<void> _silentRefresh() async {
+    if (_isDisposed || modelFleetDashboardData == null) return;
+    if (_silentRefreshing || isDashboardDataLoading) {
+      _refreshAgain = true;
+      return;
+    }
+    _silentRefreshing = true;
+    try {
+      await fetchDashboardNewData(null, forceRefresh: true, silent: true);
+    } finally {
+      _silentRefreshing = false;
+      if (_refreshAgain) {
+        _refreshAgain = false;
+        _writeDebounce?.cancel();
+        _writeDebounce = Timer(
+          const Duration(milliseconds: 300),
+          _silentRefresh,
+        );
+      }
+    }
+  }
 
   ModelFleetDashboardData? modelFleetDashboardData;
 
@@ -30,6 +71,148 @@ class DashboardProvider extends ChangeNotifier {
 
   void safeNotify() {
     if (!_isDisposed) notifyListeners();
+  }
+
+  /// Cost Overview period toggle: false = this month, true = today.
+  bool showTodayCost = false;
+
+  void setShowTodayCost(bool value) {
+    if (showTodayCost == value) return;
+    showTodayCost = value;
+    safeNotify();
+  }
+
+  /// Every contract log, with just the fields the cost maths needs. Fetched
+  /// once per dashboard load and priced locally for each period, since the
+  /// recurring cost of a contract depends on how its start/expiry dates
+  /// overlap the period rather than on a single date to filter by.
+  Future<List<Map<String, dynamic>>> _fetchContracts() async {
+    final List logs = await _callKw({
+      'model': 'fleet.vehicle.log.contract',
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {
+        'domain': [],
+        'fields': [
+          'amount',
+          'date',
+          'start_date',
+          'expiration_date',
+          'cost_generated',
+          'cost_frequency',
+        ],
+      },
+    });
+    return logs.cast<Map<String, dynamic>>();
+  }
+
+  static DateTime? _parseDay(dynamic v) {
+    if (v is! String || v.length < 10) return null;
+    final d = DateTime.tryParse(v.substring(0, 10));
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// Contract cost falling in the inclusive [from]..[to] range, following the
+  /// same rules as Odoo's own Costs Analysis report so the two agree:
+  ///  * the one-off `amount`, dated by the cost `date` (or `start_date` when
+  ///    the optional cost date is blank);
+  ///  * `daily` recurring cost × the days the contract overlaps the range;
+  ///  * `monthly` recurring cost once for each month the contract spans;
+  ///  * `yearly` recurring cost in the month of the contract's anniversary.
+  /// Monthly and yearly costs are billed per month, so they only count when
+  /// [wholeMonth] is true — a single day (the Today view) gets one-off and
+  /// daily costs only.
+  num _contractCostInRange(
+    List<Map<String, dynamic>> contracts,
+    DateTime from,
+    DateTime to, {
+    required bool wholeMonth,
+  }) {
+    final start0 = DateTime(from.year, from.month, from.day);
+    final end0 = DateTime(to.year, to.month, to.day);
+    final monthStart = DateTime(from.year, from.month, 1);
+    num total = 0;
+
+    for (final c in contracts) {
+      final amount = (c['amount'] as num?) ?? 0;
+      final recurring = (c['cost_generated'] as num?) ?? 0;
+      final date = _parseDay(c['date']);
+      final start = _parseDay(c['start_date']);
+      final expiry = _parseDay(c['expiration_date']);
+      final freq = c['cost_frequency'];
+
+      final anchor = date ?? start;
+      if (anchor != null && !anchor.isBefore(start0) && !anchor.isAfter(end0)) {
+        total += amount;
+      }
+
+      if (recurring == 0 || start == null || expiry == null) continue;
+
+      if (freq == 'daily') {
+        final overlapStart = start.isAfter(start0) ? start : start0;
+        final rangeEnd = end0.add(const Duration(days: 1));
+        final overlapEnd = expiry.isBefore(rangeEnd) ? expiry : rangeEnd;
+        final days = overlapEnd.difference(overlapStart).inDays;
+        if (days > 0) total += recurring * days;
+      } else if (wholeMonth &&
+          !monthStart.isBefore(DateTime(start.year, start.month, 1)) &&
+          !monthStart.isAfter(DateTime(expiry.year, expiry.month, 1))) {
+        if (freq == 'monthly') {
+          total += recurring;
+        } else if (freq == 'yearly' && (anchor ?? start).month == from.month) {
+          total += recurring;
+        }
+      }
+    }
+    return total;
+  }
+
+  /// Total / fuel / service-and-repair / contract cost for the inclusive
+  /// [from]..[to] range. Fuel is whatever [fuelTypeIds] names; everything
+  /// else on `fleet.vehicle.log.services` counts as service and repair, the
+  /// same split the all-time figures use. Contract logs are a separate slice,
+  /// and [PeriodCost.fleet] is the sum of all three.
+  Future<PeriodCost> _periodCost(
+    String dateField,
+    DateTime from,
+    DateTime to,
+    List<int> fuelTypeIds,
+    List<Map<String, dynamic>> contracts, {
+    required bool wholeMonth,
+  }) async {
+    final List logs = await _callKw({
+      'model': 'fleet.vehicle.log.services',
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {
+        'domain': [
+          [dateField, '>=', formatDate(from)],
+          [dateField, '<=', formatDate(to)],
+        ],
+        'fields': ['amount', 'service_type_id'],
+      },
+    });
+    num services = 0, fuel = 0;
+    for (final log in logs) {
+      final amount = (log['amount'] as num?) ?? 0;
+      services += amount;
+      final type = log['service_type_id'];
+      if (type is List && type.isNotEmpty && fuelTypeIds.contains(type[0])) {
+        fuel += amount;
+      }
+    }
+    final num contract = _contractCostInRange(
+      contracts,
+      from,
+      to,
+      wholeMonth: wholeMonth,
+    );
+    return PeriodCost(
+      fleet: services + contract,
+      fuel: fuel,
+      service: services - fuel,
+      contract: contract,
+    );
   }
 
   /// Call Kw
@@ -93,6 +276,27 @@ class DashboardProvider extends ChangeNotifier {
     });
   }
 
+  /// Distinct drivers currently assigned to a vehicle (not every contact).
+  Future<int> _countAssignedDrivers() async {
+    final List vehicles = await _callKw({
+      'model': 'fleet.vehicle',
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {
+        'domain': [
+          ['driver_id', '!=', false],
+        ],
+        'fields': ['driver_id'],
+      },
+    });
+    return vehicles
+        .map((v) => v['driver_id'])
+        .whereType<List>()
+        .map((d) => d.first)
+        .toSet()
+        .length;
+  }
+
   /// Fetch total service and Repair amount
   Future<num> _sumAmount(List domain) async {
     final List logs = await _callKw({
@@ -107,15 +311,15 @@ class DashboardProvider extends ChangeNotifier {
     return logs.fold<num>(0, (s, e) => s + (e['amount'] ?? 0));
   }
 
-  /// All-time sum of `fleet.vehicle.log.contract.amount` — the third slice
-  /// of the Cost Analysis category breakdown.
-  Future<num> _sumContractAmount() async {
+  /// Sum of `fleet.vehicle.log.contract.amount` over [domain] (all-time when
+  /// omitted) — the third slice of the Cost Analysis category breakdown.
+  Future<num> _sumContractAmount({List<dynamic> domain = const []}) async {
     final List logs = await _callKw({
       'model': 'fleet.vehicle.log.contract',
       'method': 'search_read',
       'args': [],
       'kwargs': {
-        'domain': [],
+        'domain': domain,
         'fields': ['amount'],
       },
     });
@@ -129,11 +333,11 @@ class DashboardProvider extends ChangeNotifier {
       "${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}";
 
   /// Total fleet cost per calendar month for the last 6 months (this month
-  /// included), oldest first. Sourced from `fleet.vehicle.log.services`
-  /// only (not contracts) — that model's `date` is set on every record,
-  /// where a contract log's cost `date` is optional and often left blank,
-  /// which would make month buckets built from it unreliable.
-  Future<List<MonthlyCostPoint>> _fetchMonthlyCostTrend() async {
+  /// included), oldest first: service logs plus contract costs, priced by
+  /// [_contractCostInRange] (one-off and recurring).
+  Future<List<MonthlyCostPoint>> _fetchMonthlyCostTrend(
+    List<Map<String, dynamic>> contracts,
+  ) async {
     final firstOfThisMonth = DateTime(today.year, today.month, 1);
     final windowStart = DateTime(
       firstOfThisMonth.year,
@@ -164,13 +368,30 @@ class DashboardProvider extends ChangeNotifier {
         _monthKey(DateTime(windowStart.year, windowStart.month + i, 1)): 0.0,
     };
 
-    for (final log in logs) {
-      final dateStr = log[dateField];
-      if (dateStr is! String || dateStr.length < 7) continue;
+    void addToBucket(dynamic dateStr, dynamic amount) {
+      if (dateStr is! String || dateStr.length < 7) return;
       final key = dateStr.substring(0, 7);
-      if (!totalsByMonth.containsKey(key)) continue;
+      if (!totalsByMonth.containsKey(key)) return;
       totalsByMonth[key] =
-          totalsByMonth[key]! + ((log['amount'] as num?)?.toDouble() ?? 0.0);
+          totalsByMonth[key]! + ((amount as num?)?.toDouble() ?? 0.0);
+    }
+
+    for (final log in logs) {
+      addToBucket(log[dateField], log['amount']);
+    }
+
+    for (final key in totalsByMonth.keys.toList()) {
+      final parts = key.split('-');
+      final monthStart = DateTime(int.parse(parts[0]), int.parse(parts[1]), 1);
+      final monthEnd = DateTime(monthStart.year, monthStart.month + 1, 0);
+      totalsByMonth[key] =
+          totalsByMonth[key]! +
+          _contractCostInRange(
+            contracts,
+            monthStart,
+            monthEnd,
+            wholeMonth: true,
+          ).toDouble();
     }
 
     const monthAbbrev = [
@@ -199,24 +420,37 @@ class DashboardProvider extends ChangeNotifier {
 
   /// Fetch Dashboard Data
   Future<void> fetchDashboardNewData(
-    BuildContext context, {
+    BuildContext? context, {
     bool forceRefresh = false,
+    bool silent = false,
   }) async {
     if (modelFleetDashboardData != null && !forceRefresh) return;
 
-    isDashboardDataLoading = true;
-    safeNotify();
+    if (!silent) {
+      isDashboardDataLoading = true;
+      safeNotify();
+    }
 
     try {
       final dateField = await OdooSessionManager.fleetServiceDateField();
 
       final int totalVehicles = await _count('fleet.vehicle', []);
 
-      final int activeDrivers = await _count('res.partner', []);
+      final int activeDrivers = await _countAssignedDrivers();
+
+      /// Fuel logs share the services model but belong to the Fuel tab, so
+      /// they are excluded here and from "Services due" — the Service tab
+      /// lists exactly what is counted, with no fuel rows.
+      final List<int> fuelTypeIds = await FleetFuelTypes.ids();
+      final List<dynamic> nonFuel = fuelTypeIds.isEmpty
+          ? []
+          : [
+              ['service_type_id', 'not in', fuelTypeIds],
+            ];
 
       final int vehiclesInService = await _count(
         'fleet.vehicle.log.services',
-        [],
+        nonFuel,
       );
 
       final int vehiclesInUse = await _count('fleet.vehicle', [
@@ -224,16 +458,9 @@ class DashboardProvider extends ChangeNotifier {
         ['driver_id', '!=', false],
       ]);
 
-      final num monthlyFleetCost = await _sumAmount([
-        [dateField, '>=', formatDate(startOfMonth)],
-        [dateField, '<=', formatDate(endOfMonth)],
-      ]);
-
       /// Fuel is identified by service-type id, not by name: no stock type is
       /// literally called "Fuel", so the old `['service_type_id.name','=','Fuel']`
       /// matched nothing and this figure was permanently 0. See [FleetFuelTypes].
-      final List<int> fuelTypeIds = await FleetFuelTypes.ids();
-
       /// With nothing configured as fuel the total is 0 by definition — don't
       /// send Odoo an empty `in` list to find that out.
       final num fuelCost = fuelTypeIds.isEmpty
@@ -253,8 +480,27 @@ class DashboardProvider extends ChangeNotifier {
 
       final num contractCost = await _sumContractAmount();
 
+      final now = DateTime.now();
+      final contracts = await _fetchContracts();
+      final todayCost = await _periodCost(
+        dateField,
+        now,
+        now,
+        fuelTypeIds,
+        contracts,
+        wholeMonth: false,
+      );
+      final monthCost = await _periodCost(
+        dateField,
+        DateTime(now.year, now.month, 1),
+        DateTime(now.year, now.month + 1, 0),
+        fuelTypeIds,
+        contracts,
+        wholeMonth: true,
+      );
+
       final List<MonthlyCostPoint> monthlyCostTrend =
-          await _fetchMonthlyCostTrend();
+          await _fetchMonthlyCostTrend(contracts);
 
       final int contractRenewal = await _count('fleet.vehicle.log.contract', [
         ['state', '=', 'expired'],
@@ -266,6 +512,7 @@ class DashboardProvider extends ChangeNotifier {
           'in',
           ['new', 'running'],
         ],
+        ...nonFuel,
       ]);
 
       final int insuranceExpiry = await _count('fleet.vehicle.log.contract', [
@@ -281,10 +528,12 @@ class DashboardProvider extends ChangeNotifier {
           vehiclesInUse: vehiclesInUse,
         ),
         costOverview: CostOverview(
-          monthlyFleetCost: monthlyFleetCost,
+          monthlyFleetCost: monthCost.fleet,
           fuelCost: fuelCost,
           serviceAndRepairCost: serviceAndRepairCost,
           contractCost: contractCost,
+          today: todayCost,
+          month: monthCost,
         ),
         upcoming: Upcoming(
           contractRenewal: contractRenewal,
@@ -295,7 +544,7 @@ class DashboardProvider extends ChangeNotifier {
       );
     } catch (e) {
     } finally {
-      isDashboardDataLoading = false;
+      if (!silent) isDashboardDataLoading = false;
       safeNotify();
     }
   }
@@ -349,6 +598,8 @@ class DashboardProvider extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _writeDebounce?.cancel();
+    OdooSessionManager.dataWriteSignal.removeListener(_onDataWritten);
     super.dispose();
     clearDashboard();
   }

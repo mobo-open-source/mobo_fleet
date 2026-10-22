@@ -41,7 +41,14 @@ class CostOverview {
     required this.fuelCost,
     required this.serviceAndRepairCost,
     this.contractCost = 0,
+    this.today = PeriodCost.zero,
+    this.month = PeriodCost.zero,
   });
+
+  /// Cost Overview figures for the Today / This month toggle. [fuelCost] and
+  /// [serviceAndRepairCost] below stay all-time — they back Cost Analysis.
+  final PeriodCost today;
+  final PeriodCost month;
 
   final num monthlyFleetCost;
   final num fuelCost;
@@ -67,6 +74,24 @@ class CostOverview {
     "Service and repair cost": serviceAndRepairCost,
     "Contract cost": contractCost,
   };
+}
+
+/// Total, fuel, service-and-repair and contract cost for one date range.
+/// [fleet] is the sum of the other three.
+class PeriodCost {
+  const PeriodCost({
+    this.fleet = 0,
+    this.fuel = 0,
+    this.service = 0,
+    this.contract = 0,
+  });
+
+  static const zero = PeriodCost();
+
+  final num fleet;
+  final num fuel;
+  final num service;
+  final num contract;
 }
 
 /// One point on the Cost Analysis trend chart: a calendar month and the

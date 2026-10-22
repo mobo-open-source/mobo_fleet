@@ -16,6 +16,7 @@ class EmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final EdgeInsetsGeometry padding;
+  final double illustrationSize;
 
   const EmptyState({
     super.key,
@@ -26,6 +27,7 @@ class EmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.padding = const EdgeInsets.all(24),
+    this.illustrationSize = 220,
   });
 
   @override
@@ -34,15 +36,15 @@ class EmptyState extends StatelessWidget {
 
     Widget fallbackIcon() => Icon(
       icon ?? Icons.inbox_outlined,
-      size: 96,
+      size: illustrationSize * 0.45,
       color: isDark ? Colors.grey[600] : Colors.grey[400],
     );
 
     final Widget illustration = (lottieAsset != null && lottieAsset!.isNotEmpty)
         ? Lottie.asset(
             lottieAsset!,
-            width: 220,
-            height: 220,
+            width: illustrationSize,
+            height: illustrationSize,
             repeat: true,
             fit: BoxFit.contain,
             errorBuilder: (context, error, stack) => fallbackIcon(),

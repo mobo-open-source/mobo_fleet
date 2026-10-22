@@ -226,97 +226,111 @@ class VehiclesProvider extends ChangeNotifier {
   Future<void> applyVehicleTypeFilter() async {
     isFilterApplying = true;
     notifyListeners();
-    List<dynamic> domain = [];
 
-    /// Filter conditions
+    /// Odoo 20 replaced `plan_to_change_car`/`plan_to_change_bike` with the
+    /// single `plan_to_change_vehicle`; filtering on the old names there fails
+    /// with "Invalid field". These mirror each version's own search-view
+    /// domains for "Available" and "Planned for Change".
+    final bool isOdoo20 =
+        await OdooSessionManager.getServerMajorVersion() >= 20;
 
-    Map<String, List<dynamic>> filterDomains = {
+    final List<dynamic> plannedDomain = isOdoo20
+        ? [
+            ["plan_to_change_vehicle", "=", true],
+          ]
+        : [
+            "|",
+            "&",
+            ["vehicle_type", "=", "bike"],
+            ["plan_to_change_bike", "=", true],
+            "&",
+            ["vehicle_type", "=", "car"],
+            ["plan_to_change_car", "=", true],
+          ];
+
+    final List<dynamic> availableDomain = isOdoo20
+        ? [
+            "&",
+            ["future_driver_id", "=", false],
+            "|",
+            ["driver_id", "=", false],
+            ["plan_to_change_vehicle", "=", true],
+          ]
+        : [
+            "&",
+            ["future_driver_id", "=", false],
+            "|",
+            ["driver_id", "=", false],
+            "|",
+            "&",
+            ["plan_to_change_car", "=", true],
+            ["vehicle_type", "=", "car"],
+            "&",
+            ["plan_to_change_bike", "=", true],
+            ["vehicle_type", "=", "bike"],
+          ];
+
+    /// Same grouping as Odoo's own search view: filters in one group are OR'd
+    /// together, and the groups are AND'd with each other.
+    final Map<String, List<dynamic>> availabilityGroup = {
+      "Available": availableDomain,
+      "Planned for Change": plannedDomain,
+    };
+    final Map<String, List<dynamic>> typeGroup = {
       "Car": [
         ['vehicle_type', '=', 'car'],
       ],
-
       "Bike": [
         ['vehicle_type', '=', 'bike'],
       ],
-
-      "Available": [
-        "&",
-        ["future_driver_id", "=", false],
-        "|",
-        ["driver_id", "=", false],
-        "|",
-        "&",
-        ["plan_to_change_car", "=", true],
-        ["vehicle_type", "=", "car"],
-        "&",
-        ["plan_to_change_bike", "=", true],
-        ["vehicle_type", "=", "bike"],
-      ],
-
       "Trailer Hook": [
         ["trailer_hook", "=", true],
       ],
-      "Planned for Change": [
+    };
+    final Map<String, List<dynamic>> needActionGroup = {
+      "Need Action": [
         "|",
-        "&",
-        ["vehicle_type", "=", "bike"],
-        ["plan_to_change_bike", "=", true],
-        "&",
-        ["vehicle_type", "=", "car"],
-        ["plan_to_change_car", "=", true],
+        ["contract_renewal_due_soon", "=", true],
+        ["contract_renewal_overdue", "=", true],
+      ],
+    };
+    /// Matches the dashboard's "Vehicle (in use)" figure: a vehicle with a
+    /// driver assigned (archived ones are excluded by Odoo's default).
+    final Map<String, List<dynamic>> usageGroup = {
+      "In Use": [
+        ["driver_id", "!=", false],
+      ],
+    };
+    final Map<String, List<dynamic>> archivedGroup = {
+      "Archived": [
+        ["active", "=", false],
       ],
     };
 
-    List<dynamic> needActionDomain = [
-      "|",
-      ["contract_renewal_due_soon", "=", true],
-      ["contract_renewal_overdue", "=", true],
+    List<dynamic> orGroup(Map<String, List<dynamic>> group) {
+      final parts = [
+        for (final e in group.entries)
+          if (selectedFilters.contains(e.key)) e.value,
+      ];
+      if (parts.isEmpty) return const [];
+      return [
+        for (var i = 0; i < parts.length - 1; i++) '|',
+        for (final part in parts) ...part,
+      ];
+    }
+
+    final groups = [
+      orGroup(availabilityGroup),
+      orGroup(typeGroup),
+      orGroup(needActionGroup),
+      orGroup(usageGroup),
+      orGroup(archivedGroup),
+    ].where((g) => g.isNotEmpty).toList();
+
+    final List<dynamic> domain = [
+      for (var i = 0; i < groups.length - 1; i++) '&',
+      for (final g in groups) ...g,
     ];
-
-    List<dynamic> archivedDomain = [
-      ["active", "=", false],
-    ];
-
-    List<String> selected = selectedFilters.toList();
-
-    List<String> vehicleFilters = selected
-        .where((f) => filterDomains.containsKey(f))
-        .toList();
-
-    if (vehicleFilters.isEmpty) {
-      domain = [];
-    } else if (vehicleFilters.length == 1) {
-      domain = filterDomains[vehicleFilters[0]]!;
-    } else {
-      domain = [];
-      int count = vehicleFilters.length;
-
-      for (int i = 0; i < count - 1; i++) {
-        domain.add('|');
-      }
-
-      for (var filter in vehicleFilters) {
-        domain.addAll(filterDomains[filter]!);
-      }
-    }
-
-    /// Second Condition Check
-    if (selected.contains("Need Action")) {
-      if (domain.isEmpty) {
-        domain = needActionDomain;
-      } else {
-        domain = ["&", ...domain, ...needActionDomain];
-      }
-    }
-
-    /// Third Condition Check
-    if (selected.contains("Archived")) {
-      if (domain.isEmpty) {
-        domain = archivedDomain;
-      } else {
-        domain = ["&", ...domain, ...archivedDomain];
-      }
-    }
 
     await fetchVehicles(domain: domain, resetPage: true, fetchCount: true);
     isFilterApplying = false;
@@ -568,6 +582,21 @@ class VehiclesProvider extends ChangeNotifier {
     searchFilterController.clear();
     await fetchVehicles(domain: [], resetPage: true, fetchCount: true);
     notifyListeners();
+  }
+
+  /// Shows exactly the vehicles a dashboard figure counted: search text and
+  /// every other filter are dropped, then [filter] (if any) is applied.
+  Future<void> showOnlyFilter(String? filter) async {
+    isClearingAllFields = true;
+    searchFilterController.clear();
+    searchFilterBrandTextController.clear();
+    searchFilterDriverTextController.clear();
+    selectedBrandName = null;
+    selectedDriverName = null;
+    selectedFilters.clear();
+    if (filter != null) selectedFilters.add(filter);
+    await applyVehicleTypeFilter();
+    isClearingAllFields = false;
   }
 
   Future<void> clearAllFilter() async {

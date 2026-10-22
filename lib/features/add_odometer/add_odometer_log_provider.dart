@@ -245,11 +245,28 @@ class AddOdometerLogProvider extends ChangeNotifier {
     selectedVehicleId = vehicle.id;
 
     vehicleController.text = vehicle.model.name;
+
+    /// The log's driver follows the vehicle's current driver (`driver_id`, a
+    /// partner) — as Odoo's own form does. Only the employee driver used to
+    /// be copied, so the Driver field stayed empty. A vehicle with no driver
+    /// clears it instead of keeping the previous vehicle's driver.
+    final driverId = vehicle.driver.id;
+    if (driverId != null) {
+      selectedDriver = null;
+      selectedDriverId = driverId;
+      driverController.text = vehicle.driver.name;
+    } else {
+      selectedDriver = null;
+      selectedDriverId = null;
+      driverController.clear();
+    }
+
     if (vehicle.driverEmployee.id != null) {
       driverEmployeeController.text = vehicle.driverEmployee.name;
       selectedDriverEmployeeId = vehicle.driverEmployee.id;
     } else {
       driverEmployeeController.text = "";
+      selectedDriverEmployeeId = null;
     }
 
     notifyListeners();

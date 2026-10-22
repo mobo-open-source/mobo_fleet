@@ -125,6 +125,11 @@ class ActivityPageProvider extends ChangeNotifier {
   static const int _servicePageSize = 40;
   static const int _contractPageSize = 40;
 
+  int get fuelPageSize => _fuelPageSize;
+  int get odometerPageSize => _odometerPageSize;
+  int get servicePageSize => _servicePageSize;
+  int get contractPageSize => _contractPageSize;
+
   bool _hasInitialized = false;
   bool get hasInitialized => _hasInitialized;
 
@@ -434,6 +439,14 @@ class ActivityPageProvider extends ChangeNotifier {
   };
 
   Map<String, List<dynamic>> serviceFilterDomains = {
+    /// The dashboard's "Services due" figure: logs still waiting on work.
+    "Due": [
+      [
+        "state",
+        "in",
+        ["new", "running"],
+      ],
+    ],
     "Archived": [
       ["active", "=", false],
     ],
@@ -448,11 +461,50 @@ class ActivityPageProvider extends ChangeNotifier {
     ],
   };
 
-  final Map<String, List<dynamic>> contractFilterDomains1 = {
+  /// A getter, not a field: "Insurance Expired" compares against today's
+  /// date, which a map built once at construction would pin to launch day.
+  Map<String, List<dynamic>> get contractFilterDomains1 => {
+    "Insurance Expired": [
+      ["cost_subtype_id.name", "=", "Insurance"],
+      [
+        "expiration_date",
+        "<",
+        DateTime.now().toIso8601String().substring(0, 10),
+      ],
+    ],
     "Archived": [
       ["active", "=", false],
     ],
   };
+
+  /// Lands a tab on exactly the records a dashboard figure counted: every
+  /// other filter and the search text are dropped (a leftover one would make
+  /// the list disagree with the number that was tapped), then [filter] — if
+  /// any — is applied to [tab]. Does not fetch; the page's refresh does.
+  void applyDashboardPreset(int tab, String? filter) {
+    selectedFuelFilters.clear();
+    selectedOdometerFilters.clear();
+    selectedServiceFilters.clear();
+    selectedContractFilters.clear();
+    _searchQuery = '';
+    searchActivityText.clear();
+    _resetPages();
+    if (filter == null) return;
+    switch (tab) {
+      case 0:
+        selectedFuelFilters.add(filter);
+        break;
+      case 1:
+        selectedOdometerFilters.add(filter);
+        break;
+      case 2:
+        selectedServiceFilters.add(filter);
+        break;
+      case 3:
+        selectedContractFilters.add(filter);
+        break;
+    }
+  }
 
   List<dynamic> _buildDomains(List<List<dynamic>> conditions) {
     if (conditions.isEmpty) return [];
@@ -888,6 +940,7 @@ class ActivityPageProvider extends ChangeNotifier {
           'offset': offset,
           'fields': [
             'id',
+            'name',
             'date',
             'vehicle_id',
             'driver_id',

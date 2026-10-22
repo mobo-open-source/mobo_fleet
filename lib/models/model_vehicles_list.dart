@@ -154,3 +154,28 @@ class TagItem {
     );
   }
 }
+
+/// A `fleet.vehicle.model` record (brand + model), as chosen in the vehicle
+/// form's Model field — distinct from [VehicleItem], an actual vehicle.
+class VehicleModelItem {
+  final int id;
+  final String name;
+  final String vehicleType;
+
+  const VehicleModelItem({
+    required this.id,
+    required this.name,
+    required this.vehicleType,
+  });
+
+  factory VehicleModelItem.fromJson(Map<String, dynamic> json) {
+    final type = json['vehicle_type'];
+    return VehicleModelItem(
+      id: json['id'] as int,
+      name: (json['display_name'] ?? json['name'] ?? '-').toString(),
+      vehicleType: (type == null || type == false)
+          ? ''
+          : type.toString().toLowerCase(),
+    );
+  }
+}

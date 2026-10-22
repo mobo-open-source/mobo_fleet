@@ -8,6 +8,7 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:mobo_projects/app_entry.dart';
 import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/providers/clear_provider.dart';
+import 'package:mobo_projects/core/services/database_expiry_service.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/features/login/providers/login_provider.dart';
@@ -61,6 +62,12 @@ class _TotpPageState extends State<TotpPage> {
   String? _pendingSessionId;
   Future<String?>? _pendingSessionFuture;
 
+  /// Set by [_startPendingSession] when the password step itself failed for
+  /// a reason worth telling apart from a generic connectivity problem (e.g.
+  /// the database has expired) -- surfaced by [_submitTotp] instead of its
+  /// default "could not reach the server" message.
+  String? _pendingSessionError;
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +81,7 @@ class _TotpPageState extends State<TotpPage> {
 
   Future<String?> _startPendingSession() async {
     try {
+      _pendingSessionError = null;
       final sessionId = await _totpService.startMfaSession(
         serverUrl: widget.serverUrl,
         database: widget.database,
@@ -82,6 +90,9 @@ class _TotpPageState extends State<TotpPage> {
       );
       _pendingSessionId = sessionId;
       return sessionId;
+    } on DatabaseExpiredException {
+      _pendingSessionError = DatabaseExpiredException.message;
+      return null;
     } catch (e) {
       log('otp_page: could not start the pending 2FA session: $e');
       return null;
@@ -135,6 +146,7 @@ class _TotpPageState extends State<TotpPage> {
       if (sessionId == null) {
         setState(() {
           _error =
+              _pendingSessionError ??
               'Could not reach the server. Please check your connection and try again.';
         });
         return;
@@ -203,6 +215,17 @@ class _TotpPageState extends State<TotpPage> {
     required String sessionId,
     required Map<String, dynamic> sessionInfo,
   }) async {
+    /// 1st: database expiry — same order as the password-only login. Read
+    /// from the `expiration_date` Odoo reports in `session_info` (present on
+    /// subscription databases; absent means nothing to check here).
+    final expiration = sessionInfo['expiration_date'];
+    if (DatabaseExpiryService.isExpiredAt(
+      expiration is String ? expiration : null,
+    )) {
+      return DatabaseExpiredException.message;
+    }
+
+    /// 2nd: account type.
     if (OdooSessionManager.isPortalSessionInfo(sessionInfo)) {
       return PortalUserException.portalUserMessage;
     }

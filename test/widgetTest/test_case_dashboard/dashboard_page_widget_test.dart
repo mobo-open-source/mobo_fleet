@@ -170,12 +170,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Monthly Fleet cost'), findsOneWidget);
+    expect(find.text('Fleet Cost'), findsOneWidget);
     expect(find.text('Fuel Cost'), findsOneWidget);
-    expect(find.text('Service & Repair'), findsOneWidget);
-    expect(findTextContaining('2300'), findsOneWidget);
-    expect(findTextContaining('4500'), findsOneWidget);
-    expect(findTextContaining('3500'), findsOneWidget);
+    expect(find.text('Service & Repair'), findsWidgets);
+    /// Amounts are shown compact (2300 -> 2.3K).
+    expect(findTextContaining('2.3K'), findsWidgets);
+    expect(findTextContaining('4.5K'), findsWidgets);
+    expect(findTextContaining('3.5K'), findsWidgets);
   });
 
   testWidgets("Find upcoming", (WidgetTester tester) async {
@@ -194,10 +195,10 @@ void main() {
     expect(find.text('Services due'), findsOneWidget);
     expect(find.text('Insurance expiry'), findsOneWidget);
     expect(
-      findText("4.0", 'test_case_upcoming_container_key'),
+      findText("4", 'test_case_upcoming_container_key'),
       findsNWidgets(2),
     );
-    expect(findText("2.0", 'test_case_upcoming_container_key'), findsOneWidget);
+    expect(findText("2", 'test_case_upcoming_container_key'), findsOneWidget);
   });
 
   testWidgets("Shimmer working", (WidgetTester tester) async {

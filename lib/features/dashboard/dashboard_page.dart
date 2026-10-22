@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
+import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -118,6 +120,13 @@ class _DashboardPageState extends State<DashboardPage> {
                 final quickStats = data.quickStats;
                 final costOverview = data.costOverview;
                 final upcoming = data.upcoming;
+                final showToday = provider.showTodayCost;
+                final periodCost =
+                    (showToday ? costOverview?.today : costOverview?.month) ??
+                    PeriodCost.zero;
+                final periodLabel = showToday
+                    ? "Today's spend"
+                    : "This month's spend";
 
                 return SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -160,9 +169,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 headText: "Total vehicles",
                                 subtext: "Count of Total vehicles",
                                 color: StatusColors.green,
-                                onTap: () => context
-                                    .read<BottomNavigationBarProvider>()
-                                    .openTab(FleetTabs.vehicles),
+                                onTap: () => _openVehicles(context, null),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -177,9 +184,10 @@ class _DashboardPageState extends State<DashboardPage> {
                                 headText: "Active Drivers",
                                 subtext: "Count of Active Drivers",
                                 color: StatusColors.blue,
-                                onTap: () => context
-                                    .read<BottomNavigationBarProvider>()
-                                    .openTab(FleetTabs.drivers),
+                                onTap: () => _openDrivers(
+                                  context,
+                                  DriversPageProvider.assignedFilter,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -217,9 +225,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 headText: "Vehicle (in use)",
                                 subtext: "Vehicles currently in use",
                                 color: Colors.deepPurple,
-                                onTap: () => context
-                                    .read<BottomNavigationBarProvider>()
-                                    .openTab(FleetTabs.vehicles),
+                                onTap: () => _openVehicles(context, 'In Use'),
                               ),
                             ),
                           ],
@@ -227,79 +233,83 @@ class _DashboardPageState extends State<DashboardPage> {
                       ),
                       const SizedBox(height: 20),
 
-                      buildText(
-                        text: "Cost Overview",
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: isDarkTheme ? Colors.white : Colors.black87,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          buildText(
+                            text: "Cost Overview",
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                            color: isDarkTheme ? Colors.white : Colors.black87,
+                          ),
+                          _buildCostPeriodToggle(
+                            isDark: isDarkTheme,
+                            showToday: provider.showTodayCost,
+                            onChanged: provider.setShowTodayCost,
+                          ),
+                        ],
                       ),
 
                       const SizedBox(height: 10),
-                      StaggeredGrid.count(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        children: [
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 1,
-                            child: buildWidgetCostOverview(
-                              isDarkTheme: isDarkTheme,
 
-                              context: context,
-                              costOverviewCount:
-                                  costOverview?.monthlyFleetCost.toDouble() ??
-                                  0.00,
-                              costOverviewMainText: "Monthly Fleet cost",
-                              costOverviewSubText: "Monthly cost of fleet",
-                              color: StatusColors.green,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(FleetTabs.activity),
-                            ),
-                          ),
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 1,
-                            child: buildWidgetCostOverview(
-                              isDarkTheme: isDarkTheme,
+                      /// The two half-width tiles sit in one row stretched to
+                      /// the taller one, so they always share a height.
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: buildWidgetCostOverview(
+                                isDarkTheme: isDarkTheme,
 
-                              context: context,
-                              costOverviewCount:
-                                  costOverview?.fuelCost.toDouble() ?? 0.00,
-                              costOverviewMainText: "Fuel Cost",
-                              costOverviewSubText: "Fuel expenses",
-                              color: StatusColors.blue,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(
-                                    FleetTabs.activity,
-                                    activityTabIndex: ActivityTabs.fuel,
-                                  ),
+                                context: context,
+                                costOverviewCount: periodCost.fleet.toDouble(),
+                                costOverviewMainText: "Fleet Cost",
+                                costOverviewSubText:
+                                    "$periodLabel · Service + Contracts",
+                                color: StatusColors.green,
+                                icon: HugeIcons.strokeRoundedProfile,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(FleetTabs.activity),
+                              ),
                             ),
-                          ),
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 2,
-                            child: buildWidgetCostOverview(
-                              isDarkTheme: isDarkTheme,
-                              context: context,
-                              costOverviewCount:
-                                  costOverview?.serviceAndRepairCost
-                                      .toDouble() ??
-                                  0.00,
-                              costOverviewMainText: "Service & Repair",
-                              costOverviewSubText: "Maintenance expenses",
-                              color: StatusColors.orange,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(
-                                    FleetTabs.activity,
-                                    activityTabIndex: ActivityTabs.service,
-                                  ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: buildWidgetCostOverview(
+                                isDarkTheme: isDarkTheme,
+
+                                context: context,
+                                costOverviewCount: periodCost.fuel.toDouble(),
+                                costOverviewMainText: "Fuel Cost",
+                                costOverviewSubText: "Fuel expenses",
+                                color: StatusColors.blue,
+                                icon: HugeIcons.strokeRoundedProfile,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(
+                                      FleetTabs.activity,
+                                      activityTabIndex: ActivityTabs.fuel,
+                                    ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      buildWidgetCostOverview(
+                        isDarkTheme: isDarkTheme,
+                        context: context,
+                        costOverviewCount: periodCost.service.toDouble(),
+                        costOverviewMainText: "Service & Repair",
+                        costOverviewSubText: "Maintenance expenses",
+                        color: StatusColors.orange,
+                        icon: HugeIcons.strokeRoundedProfile,
+                        onTap: () =>
+                            context.read<BottomNavigationBarProvider>().openTab(
+                              FleetTabs.activity,
+                              activityTabIndex: ActivityTabs.service,
+                            ),
                       ),
                       const SizedBox(height: 20),
 
@@ -333,71 +343,73 @@ class _DashboardPageState extends State<DashboardPage> {
                         color: isDarkTheme ? Colors.white : Colors.black87,
                       ),
                       const SizedBox(height: 10),
-                      StaggeredGrid.count(
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        children: [
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 1,
-                            child: buildWidgetUpcoming(
-                              isDarkTheme: isDarkTheme,
-                              context: context,
-                              upcomingCount:
-                                  upcoming?.contractRenewal.toDouble() ?? 0.00,
-                              upcomingMainText: "Contract renewals",
-                              upcomingSubText: "Contracts to renew",
-                              color: StatusColors.green,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(
-                                    FleetTabs.activity,
-                                    activityTabIndex: ActivityTabs.contract,
-                                  ),
+
+                      /// Two half-width tiles per row, stretched to the taller one.
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: buildWidgetUpcoming(
+                                isDarkTheme: isDarkTheme,
+                                context: context,
+                                upcomingCount:
+                                    upcoming?.contractRenewal.toDouble() ??
+                                    0.00,
+                                upcomingMainText: "Contract renewals",
+                                upcomingSubText: "Contracts to renew",
+                                color: StatusColors.green,
+                                icon: HugeIcons.strokeRoundedProfile,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(
+                                      FleetTabs.activity,
+                                      activityTabIndex: ActivityTabs.contract,
+                                      activityFilter: 'Expired',
+                                    ),
+                              ),
                             ),
-                          ),
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 1,
-                            child: buildWidgetUpcoming(
-                              isDarkTheme: isDarkTheme,
-                              context: context,
-                              upcomingCount:
-                                  upcoming?.serviceDues.toDouble() ?? 0.00,
-                              upcomingMainText: "Services due",
-                              upcomingSubText: "Pending services",
-                              color: StatusColors.blue,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(
-                                    FleetTabs.activity,
-                                    activityTabIndex: ActivityTabs.service,
-                                  ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: buildWidgetUpcoming(
+                                isDarkTheme: isDarkTheme,
+                                context: context,
+                                upcomingCount:
+                                    upcoming?.serviceDues.toDouble() ?? 0.00,
+                                upcomingMainText: "Services due",
+                                upcomingSubText: "Pending services",
+                                color: StatusColors.blue,
+                                icon: HugeIcons.strokeRoundedProfile,
+                                onTap: () => context
+                                    .read<BottomNavigationBarProvider>()
+                                    .openTab(
+                                      FleetTabs.activity,
+                                      activityTabIndex: ActivityTabs.service,
+                                      activityFilter: 'Due',
+                                    ),
+                              ),
                             ),
-                          ),
-                          StaggeredGridTile.fit(
-                            crossAxisCellCount: 2,
-                            child: buildWidgetUpcoming(
-                              isDarkTheme: isDarkTheme,
-                              context: context,
-                              upcomingCount:
-                                  upcoming?.insuranceExpiry.toDouble() ?? 0.00,
-                              upcomingMainText: "Insurance expiry",
-                              upcomingSubText: "Insurance expiration",
-                              color: StatusColors.orange,
-                              icon: HugeIcons.strokeRoundedProfile,
-                              onTap: () => context
-                                  .read<BottomNavigationBarProvider>()
-                                  .openTab(
-                                    FleetTabs.activity,
-                                    activityTabIndex: ActivityTabs.contract,
-                                  ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
+                          ],
+                        ),
                       ),
+                      const SizedBox(height: 12),
+                      buildWidgetUpcoming(
+                        isDarkTheme: isDarkTheme,
+                        context: context,
+                        upcomingCount:
+                            upcoming?.insuranceExpiry.toDouble() ?? 0.00,
+                        upcomingMainText: "Insurance expiry",
+                        upcomingSubText: "Insurance expiration",
+                        color: StatusColors.orange,
+                        icon: HugeIcons.strokeRoundedProfile,
+                        onTap: () =>
+                            context.read<BottomNavigationBarProvider>().openTab(
+                              FleetTabs.activity,
+                              activityTabIndex: ActivityTabs.contract,
+                              activityFilter: 'Insurance Expired',
+                            ),
+                      ),
+                      const SizedBox(height: 10),
                     ],
                   ),
                 );
@@ -682,6 +694,79 @@ Widget buildWidgetQuickStats({
   );
 }
 
+/// Today / Month pill for the Cost Overview header (§7 segmented control).
+Widget _buildCostPeriodToggle({
+  required bool isDark,
+  required bool showToday,
+  required ValueChanged<bool> onChanged,
+}) {
+  Widget segment(String label, bool today) {
+    final selected = showToday == today;
+    return GestureDetector(
+      onTap: () => onChanged(today),
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.primaryColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: selected
+                ? Colors.white
+                : (isDark ? Colors.white70 : Colors.black54),
+          ),
+        ),
+      ),
+    );
+  }
+
+  return Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: isDark ? Colors.grey[800] : Colors.grey[100],
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [segment("Today", true), segment("Month", false)],
+    ),
+  );
+}
+
+/// 1200 -> "1.2K", 1500000 -> "1.5M", 2.5e9 -> "2.5B". Below 1000 the value
+/// is shown as is (up to 2 decimals, trailing zeros dropped).
+String formatCompactAmount(num value) {
+  String trim(double v, int decimals) {
+    final text = v.toStringAsFixed(decimals);
+    return text.contains('.') ? text.replaceFirst(RegExp(r'\.?0+$'), '') : text;
+  }
+
+  final abs = value.abs().toDouble();
+  final sign = value < 0 ? '-' : '';
+  const units = [(1e12, 'T'), (1e9, 'B'), (1e6, 'M'), (1e3, 'K')];
+  for (var i = 0; i < units.length; i++) {
+    final (size, suffix) = units[i];
+    if (abs >= size) {
+      var scaled = abs / size;
+
+      /// 999.96K rounds to "1000K" — promote it to the next unit instead.
+      if (double.parse(scaled.toStringAsFixed(1)) >= 1000 && i > 0) {
+        return '$sign${trim(abs / units[i - 1].$1, 1)}${units[i - 1].$2}';
+      }
+      return '$sign${trim(scaled, 1)}$suffix';
+    }
+  }
+  return '$sign${trim(abs, 2)}';
+}
+
 /// Widget Cost Overview
 Widget buildWidgetCostOverview({
   required BuildContext context,
@@ -692,11 +777,12 @@ Widget buildWidgetCostOverview({
   required List<List<dynamic>> icon,
   required bool isDarkTheme,
   VoidCallback? onTap,
+  Key containerKey = const Key('test_case_cost_overview_container_key'),
 }) {
   return _tappableTile(
     onTap: onTap,
     child: Container(
-      key: const Key('test_case_cost_overview_container_key'),
+      key: containerKey,
       decoration: BoxDecoration(
         color: isDarkTheme
             ? AllDesigns.greyShade800Color
@@ -725,7 +811,7 @@ Widget buildWidgetCostOverview({
                     alignment: Alignment.center,
                     fit: BoxFit.scaleDown,
                     child: buildText(
-                      text: costOverviewCount.toString(),
+                      text: formatCompactAmount(costOverviewCount ?? 0),
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       height: 1.1,
@@ -734,7 +820,8 @@ Widget buildWidgetCostOverview({
                   const SizedBox(height: 5),
                   buildText(
                     text: costOverviewMainText,
-                    fontSize: 16,
+                    maxLines: 2,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: isDarkTheme
                         ? AllDesigns.whiteColor
@@ -743,7 +830,8 @@ Widget buildWidgetCostOverview({
                   const SizedBox(height: 5),
                   buildText(
                     text: costOverviewSubText,
-                    fontSize: 12,
+                    maxLines: 2,
+                    fontSize: 11,
                     fontWeight: FontWeight.normal,
                     color: isDarkTheme
                         ? AllDesigns.whiteColor
@@ -844,7 +932,7 @@ Widget buildCostTrendChart({
                             isDarkTheme ? Colors.black87 : Colors.white,
                         getTooltipItem: (group, groupIndex, rod, rodIndex) {
                           return BarTooltipItem(
-                            rod.toY.toStringAsFixed(2),
+                            formatCompactAmount(rod.toY),
                             TextStyle(
                               color: AppTheme.valueColor(isDarkTheme),
                               fontWeight: FontWeight.w600,
@@ -1028,7 +1116,7 @@ Widget _costBreakdownRow({
               ],
             ),
             buildText(
-              text: amount.toStringAsFixed(2),
+              text: formatCompactAmount(amount),
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: isDarkTheme
@@ -1054,7 +1142,8 @@ Widget _costBreakdownRow({
   );
 }
 
-/// Widget Upcoming
+/// Widget Upcoming — same tile as the cost overview, so the two sections
+/// size, wrap and shrink identically; the count is a whole number.
 Widget buildWidgetUpcoming({
   required BuildContext context,
   required double? upcomingCount,
@@ -1065,86 +1154,16 @@ Widget buildWidgetUpcoming({
   required bool isDarkTheme,
   VoidCallback? onTap,
 }) {
-  return _tappableTile(
+  return buildWidgetCostOverview(
+    context: context,
+    costOverviewCount: upcomingCount,
+    costOverviewMainText: upcomingMainText,
+    costOverviewSubText: upcomingSubText,
+    color: color,
+    icon: icon,
+    isDarkTheme: isDarkTheme,
     onTap: onTap,
-    child: Container(
-      key: const Key('test_case_upcoming_container_key'),
-      decoration: BoxDecoration(
-        color: isDarkTheme
-            ? AllDesigns.greyShade800Color
-            : AllDesigns.whiteColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkTheme ? 0.2 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  FittedBox(
-                    alignment: Alignment.center,
-                    fit: BoxFit.scaleDown,
-                    child: buildText(
-                      text: upcomingCount.toString(),
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-
-                  buildText(
-                    text: upcomingMainText,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.greyShade600Color,
-                  ),
-                  const SizedBox(height: 5),
-
-                  buildText(
-                    text: upcomingSubText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.normal,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.greyShade500Color,
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(width: 10),
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                color: (color ?? StatusColors.grey).withValues(alpha: 0.1),
-              ),
-              child: HugeIcon(
-                icon: icon,
-                color: color ?? StatusColors.grey,
-                size: 24,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+    containerKey: const Key('test_case_upcoming_container_key'),
   );
 }
 
@@ -1234,4 +1253,17 @@ Widget _title({required Color color}) {
       borderRadius: BorderRadius.circular(6),
     ),
   );
+}
+
+/// Opens the Vehicles tab showing exactly the records a dashboard figure
+/// counted — [filter] null means the unfiltered list.
+void _openVehicles(BuildContext context, String? filter) {
+  context.read<VehiclesProvider>().showOnlyFilter(filter);
+  context.read<BottomNavigationBarProvider>().openTab(FleetTabs.vehicles);
+}
+
+/// Same for the Drivers tab.
+void _openDrivers(BuildContext context, String? filter) {
+  context.read<DriversPageProvider>().showOnlyFilter(filter);
+  context.read<BottomNavigationBarProvider>().openTab(FleetTabs.drivers);
 }

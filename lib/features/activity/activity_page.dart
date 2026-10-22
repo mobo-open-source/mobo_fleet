@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/models/contract_cost_frequency.dart';
+import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -29,10 +31,14 @@ class ActivityPage extends StatefulWidget {
   /// test added start
   final int? vehicleId;
   final int? activityTabIndex;
+
+  /// A filter to land the tab on (e.g. "Expired"), from a dashboard figure.
+  final String? presetFilter;
   const ActivityPage({
     super.key,
     this.vehicleId,
     this.activityTabIndex,
+    this.presetFilter,
     this.skipPermissionGate = false,
   });
 
@@ -63,6 +69,12 @@ class _ActivityPageState extends State<ActivityPage> {
         listen: false,
       );
       provider.setVehicleId(widget.vehicleId);
+      if (widget.activityTabIndex != null) {
+        provider.applyDashboardPreset(
+          widget.activityTabIndex!,
+          widget.presetFilter,
+        );
+      }
       switch (widget.activityTabIndex) {
         case ActivityTabs.odometer:
           provider.setSelectedActivityLog(1);
@@ -156,6 +168,8 @@ class _ActivityPageState extends State<ActivityPage> {
                   /// so the search bar is inset identically on all three.
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: MoboSearchField(
+                    clearButtonKey: const Key('activity_clear_search'),
+                    filterButtonKey: const Key('activity_filter_select'),
                     controller: provider.searchActivityText,
                     hintText: provider.searchHintText,
                     onChanged: provider.updateSearch,
@@ -166,13 +180,12 @@ class _ActivityPageState extends State<ActivityPage> {
                     /// itself shows a placeholder on the Filter tab for the
                     /// other two — see `ActivityPageFilterBottomSheet`).
                     onFilterTap: () {
-                      showModalBottomSheet(
+                      showAdaptiveSheet<void>(
                         context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => ActivityPageFilterBottomSheet(
+                        builder: (isDialog) => ActivityPageFilterBottomSheet(
                           isDarkTheme: isDarkTheme,
                           activityIndex: provider.selectedActivityIndex,
+                          isDialog: isDialog,
                         ),
                       );
                     },
@@ -585,6 +598,14 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// §8 — a single fuel-log card, shared by the flat list and the grouped
   /// tiles so loading/loaded/grouped states all render identically.
+  /// Heading for a log card: the record's own name (the contract's name, the
+  /// service/fuel type, the odometer entry's name) as Odoo's lists show it,
+  /// falling back to the generic [fallback] only when it's blank.
+  String _logTitle(dynamic name, String fallback) {
+    final text = name?.toString().trim() ?? '';
+    return (text.isEmpty || text == '-') ? fallback : text;
+  }
+
   Widget _buildFuelItem(dynamic fuelData, bool isDarkTheme) {
     return MoboCard(
       margin: EdgeInsets.zero,
@@ -604,7 +625,7 @@ class _ActivityPageState extends State<ActivityPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           buildText(
-            text: "Fuel Logs",
+            text: _logTitle(fuelData.serviceType, "Fuel Log"),
             fontSize: 16,
             color: AllDesigns.appColor,
             fontWeight: FontWeight.bold,
@@ -665,8 +686,9 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.serviceTotalCount <= 20) return const SizedBox();
+    if (provider.serviceTotalCount == 0) return const SizedBox();
     return activityPaginationBase(
+      showArrows: provider.serviceTotalCount > provider.servicePageSize,
       text:
           '${provider.serviceStartIndex}-${provider.serviceEndIndex}/${provider.serviceTotalCount}',
       canGoPrevious: provider.canServicePrevious,
@@ -685,11 +707,13 @@ class _ActivityPageState extends State<ActivityPage> {
     required bool canGoNext,
     required VoidCallback? onNext,
     required bool isDarkTheme,
+    required bool showArrows,
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         PaginationControls(
+          showArrows: showArrows,
           isDark: isDarkTheme,
           paginationText: text,
           canGoToPreviousPage: canGoPrevious,
@@ -706,9 +730,10 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.contractTotalCount <= 20) return const SizedBox();
+    if (provider.contractTotalCount == 0) return const SizedBox();
 
     return activityPaginationBase(
+      showArrows: provider.contractTotalCount > provider.contractPageSize,
       text:
           '${provider.contractStartIndex}-${provider.contractEndIndex}/${provider.contractTotalCount}',
       canGoPrevious: provider.canContractPrevious,
@@ -721,8 +746,9 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// Widget Fuel Pagination
   Widget fuelPaginationWidget(ActivityPageProvider provider, bool isDarkTheme) {
-    if (provider.fuelTotalCount <= 20) return const SizedBox();
+    if (provider.fuelTotalCount == 0) return const SizedBox();
     return activityPaginationBase(
+      showArrows: provider.fuelTotalCount > provider.fuelPageSize,
       text:
           '${provider.fuelStartIndex}-${provider.fuelEndIndex}/${provider.fuelTotalCount}',
       canGoPrevious: provider.canFuelPrevious,
@@ -874,7 +900,7 @@ class _ActivityPageState extends State<ActivityPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           buildText(
-            text: "Odometer Logs",
+            text: _logTitle(odometer.name, "Odometer Log"),
             fontSize: 16,
             color: AllDesigns.appColor,
             fontWeight: FontWeight.bold,
@@ -1032,12 +1058,11 @@ class _ActivityPageState extends State<ActivityPage> {
 
                   if (hasFilters)
                     buildContainerWidget(
-                      width: MediaQuery.of(context).size.width * 0.5,
                       borderColors: AllDesigns.appColor,
                       onTap: () async {
                         await provider.clearServiceFiltersAndReload();
                       },
-                      buttonName: "Clear All filters",
+                      buttonName: "Clear All",
                       buttonTextColor: AllDesigns.appColor,
                       containerColor: AllDesigns.whiteColor,
                     ),
@@ -1093,7 +1118,7 @@ class _ActivityPageState extends State<ActivityPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           buildText(
-            text: "Service Logs",
+            text: _logTitle(service.serviceType.name, "Service Log"),
             fontSize: 16,
             color: AllDesigns.appColor,
             fontWeight: FontWeight.bold,
@@ -1285,12 +1310,11 @@ class _ActivityPageState extends State<ActivityPage> {
 
                   if (hasFilters)
                     buildContainerWidget(
-                      width: MediaQuery.of(context).size.width * 0.5,
                       borderColors: AllDesigns.appColor,
                       onTap: () async {
                         await provider.clearContractFiltersAndReload();
                       },
-                      buttonName: "Clear All filters",
+                      buttonName: "Clear All",
                       buttonTextColor: AllDesigns.appColor,
                       containerColor: AllDesigns.whiteColor,
                     ),
@@ -1346,7 +1370,7 @@ class _ActivityPageState extends State<ActivityPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           buildText(
-            text: "Contracts Logs",
+            text: _logTitle(contract.name, "Contract Log"),
             fontSize: 16,
             color: AllDesigns.appColor,
             fontWeight: FontWeight.bold,
@@ -1398,7 +1422,8 @@ class _ActivityPageState extends State<ActivityPage> {
               return safeLabelValueRow(
                 label: "Recurring Cost",
                 value:
-                    "${settings.selectedCurrencySymbol} ${contract.costGenerated}",
+                    "${settings.selectedCurrencySymbol} ${contract.costGenerated}"
+                    "${ContractCostFrequency.label(contract.costFrequency).isEmpty ? '' : ' · ${ContractCostFrequency.label(contract.costFrequency)}'}",
                 labelFontSize: 15,
                 valueFontSize: 15,
                 labelWeight: FontWeight.w700,
@@ -1417,9 +1442,10 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.odometerTotalCount <= 20) return const SizedBox();
+    if (provider.odometerTotalCount == 0) return const SizedBox();
 
     return activityPaginationBase(
+      showArrows: provider.odometerTotalCount > provider.odometerPageSize,
       text:
           '${provider.odometerStartIndex}-${provider.odometerEndIndex}/${provider.odometerTotalCount}',
       canGoPrevious: provider.canOdometerPrevious,
@@ -1655,18 +1681,19 @@ class _ActivityPageState extends State<ActivityPage> {
       onTap: onTap,
       child: Container(
         width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
         decoration: BoxDecoration(
           color: containerColor,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColors),
+          border: Border.all(color: borderColors, width: 1.5),
         ),
         child: Center(
           child: buildText(
             text: buttonName,
             fontSize: 15,
             color: buttonTextColor,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w600,
             letterSpacing: 0,
           ),
         ),

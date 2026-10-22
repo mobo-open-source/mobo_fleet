@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/models/contract_cost_frequency.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:mobo_projects/features/add_contracts/fetch_fleet_services_types.dart';
@@ -33,6 +34,17 @@ class AddContractsLogProvider extends ChangeNotifier {
       TextEditingController();
   final TextEditingController activationCostTxtController =
       TextEditingController();
+
+  /// Recurring cost frequency (`cost_frequency`). Odoo requires it, so it
+  /// always holds a value; new contracts start on Odoo's own default.
+  String costFrequency = ContractCostFrequency.defaultValue;
+
+  void setCostFrequency(String value) {
+    if (costFrequency == value) return;
+    costFrequency = value;
+    notifyListeners();
+  }
+
   final TextEditingController recurringCostTxtController =
       TextEditingController();
   final TextEditingController costDateTxtController = TextEditingController();
@@ -220,7 +232,7 @@ class AddContractsLogProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
-      final int newId = await odooClient({
+      final dynamic created = await odooClient({
         'model': 'fleet.service.type',
         'method': 'create',
         'args': [
@@ -228,6 +240,7 @@ class AddContractsLogProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      final int newId = created is List ? created.first as int : created as int;
 
       selectServiceType(
         ServiceTypeItem(id: newId, name: trimmed, category: contract),
@@ -274,6 +287,10 @@ class AddContractsLogProvider extends ChangeNotifier {
     if (cleaned.isEmpty) return 'Unknown error';
     return cleaned.length > 200 ? '${cleaned.substring(0, 200)}…' : cleaned;
   }
+
+  /// Id of the record the last successful [createContractLog] made, so the
+  /// page can attach files picked before it existed.
+  int? createdLogId;
 
   /// Function to create Contract Log
   Future<bool> createContractLog() async {
@@ -325,6 +342,7 @@ class AddContractsLogProvider extends ChangeNotifier {
 
     payload['cost_generated'] =
         double.tryParse(recurringCostTxtController.text) ?? 0.0;
+    payload['cost_frequency'] = costFrequency;
 
     if (termsConditionsTxtController.text.trim().isNotEmpty) {
       payload['notes'] = termsConditionsTxtController.text.trim();
@@ -332,12 +350,17 @@ class AddContractsLogProvider extends ChangeNotifier {
 
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
-      await odooClient({
+      final created = await odooClient({
         'model': 'fleet.vehicle.log.contract',
         'method': 'create',
         'args': [payload],
         'kwargs': {},
       });
+      createdLogId = created is int
+          ? created
+          : (created is List && created.isNotEmpty
+                ? created.first as int
+                : null);
       resetData();
       return true;
     } catch (e) {
@@ -396,6 +419,7 @@ class AddContractsLogProvider extends ChangeNotifier {
             'date',
             'amount',
             'cost_generated',
+            'cost_frequency',
             'notes',
             'vehicle_id',
             'state',
@@ -421,6 +445,9 @@ class AddContractsLogProvider extends ChangeNotifier {
       activationCostTxtController.text = record['amount']?.toString() ?? '';
       recurringCostTxtController.text =
           record['cost_generated']?.toString() ?? '';
+      costFrequency = record['cost_frequency'] is String
+          ? record['cost_frequency']
+          : ContractCostFrequency.defaultValue;
       termsConditionsTxtController.text = record['notes'] is String
           ? record['notes']
           : '';
@@ -546,6 +573,7 @@ class AddContractsLogProvider extends ChangeNotifier {
       /// outright. The driver follows the vehicle; Odoo derives it.
       'amount': double.tryParse(activationCostTxtController.text) ?? 0.0,
       'cost_generated': double.tryParse(recurringCostTxtController.text) ?? 0.0,
+      'cost_frequency': costFrequency,
       'notes': termsConditionsTxtController.text.trim().isEmpty
           ? false
           : termsConditionsTxtController.text.trim(),
@@ -597,6 +625,7 @@ class AddContractsLogProvider extends ChangeNotifier {
     vendorTxtController.clear();
     activationCostTxtController.clear();
     recurringCostTxtController.clear();
+    costFrequency = ContractCostFrequency.defaultValue;
     costDateTxtController.clear();
     termsConditionsTxtController.clear();
     vehicleTxtController.clear();

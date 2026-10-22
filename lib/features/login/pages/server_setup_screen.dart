@@ -12,9 +12,15 @@ class ServerSetupScreen extends StatefulWidget {
   final String? database;
   final bool isAddingAccount;
 
+  /// Shown inline (same as every other error on this screen) as soon as it
+  /// first builds -- e.g. "this database has expired" after a forced logout
+  /// landed here, which otherwise has no other way to explain itself.
+  final String? initialErrorMessage;
+
   const ServerSetupScreen({
     super.key,
     this.isAddingAccount = false,
+    this.initialErrorMessage,
     this.database,
     this.url,
   });
@@ -28,6 +34,12 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   /// Animation controllers
 
   bool _didPrefill = false;
+
+  /// Owned here (rather than via `ChangeNotifierProvider(create: ...)`) so
+  /// `initialErrorMessage` can be seeded onto it before the first build --
+  /// otherwise the sync-from-provider pass in the Consumer below would
+  /// overwrite a locally-seeded `inlineError` with this provider's null.
+  late final LoginProvider _provider;
   late AnimationController _databaseFadeController;
   late Animation<double> _databaseFadeAnimation;
 
@@ -50,6 +62,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   @override
   void initState() {
     super.initState();
+    _provider = LoginProvider();
+    if (widget.initialErrorMessage != null) {
+      inlineError = widget.initialErrorMessage;
+      _provider.errorMessage = widget.initialErrorMessage;
+    }
     _databaseFadeController = AnimationController(
       duration: const Duration(milliseconds: 300),
       vsync: this,
@@ -66,6 +83,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   void dispose() {
     _urlDebounce?.cancel();
     _databaseFadeController.dispose();
+    _provider.dispose();
     super.dispose();
   }
 
@@ -104,8 +122,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => LoginProvider(),
+    return ChangeNotifierProvider.value(
+      value: _provider,
       child: Consumer<LoginProvider>(
         builder: (context, provider, child) {
           /// Handle database field animation

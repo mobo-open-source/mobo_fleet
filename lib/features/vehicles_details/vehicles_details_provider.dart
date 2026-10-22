@@ -44,6 +44,26 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   /// the same optimistic stance [OdooFieldSupport] takes on a failed probe.
   bool supportsVehicleRange = true;
 
+  /// Whether this database has `fleet.vehicle.horsepower_tax` (removed in
+  /// Odoo 20). Hidden when absent: the save prunes unsupported keys, so an
+  /// editable input would accept a value and silently drop it. Resolved from
+  /// the server's own field list like [supportsVehicleRange], and optimistic
+  /// (`true`) until a probe says otherwise.
+  bool supportsHorsepowerTax = true;
+
+  /// Resolves optional-field support without needing a vehicle record, so the
+  /// create form (which never runs `fetchVehicleDetails`) hides them too.
+  Future<void> resolveFieldSupport() async {
+    final available = await OdooFieldSupport.fieldsOf('fleet.vehicle');
+    if (available.isEmpty) return;
+    final range = available.contains('vehicle_range');
+    final tax = available.contains('horsepower_tax');
+    if (range == supportsVehicleRange && tax == supportsHorsepowerTax) return;
+    supportsVehicleRange = range;
+    supportsHorsepowerTax = tax;
+    notifyListeners();
+  }
+
   int selectedVehicleDetailsIndex = 0;
   int? vehicleId;
   int? driverId;
@@ -56,8 +76,8 @@ class VehiclesDetailsProvider extends ChangeNotifier {
 
   ModelFleetVehicleDetails? modelFleetVehicleDetails;
   ModelFleetVehicleTags? modelFleetVehicleTags;
-  vehiclesList.ModelVehicleList? _vehicleList;
-  vehiclesList.VehicleItem? selectedVehicle;
+  List<vehiclesList.VehicleModelItem> _vehicleList = const [];
+  vehiclesList.VehicleModelItem? selectedVehicle;
   ModelFetchVehicleCategory? modelVehicleCategory;
   VehicleCategoryItem? vehicleCategoryItem;
   ModelFleetVehicleState? modelVehicleState;
@@ -306,6 +326,9 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     selectedFuelTypeKey = null;
     selectedVehicleType = null;
     selectedTransmissionTypeKey = null;
+    selectedBikeFrameTypeKey = null;
+    vehicleCategoryItem = null;
+    _hasElectricAssistance = false;
     _isChecked = false;
     _isCarAvailable = true;
     _planToChangeCar = false;
@@ -376,19 +399,14 @@ class VehiclesDetailsProvider extends ChangeNotifier {
   /// Vehicles Fetching for Dropdown
 
   /// Results come straight from the server search (see [fetchVehiclesList]).
-  List<vehiclesList.VehicleItem> get filteredVehicles =>
-      _vehicleList?.records ?? const [];
+  List<vehiclesList.VehicleModelItem> get filteredVehicles => _vehicleList;
 
   void validateTypedVehicle(BuildContext context) {
     final typedText = vehicleController.text.trim().toLowerCase();
 
     if (typedText.isEmpty) return;
 
-    final exists =
-        _vehicleList?.records.any(
-          (v) => v.model.name.toLowerCase() == typedText,
-        ) ??
-        false;
+    final exists = _vehicleList.any((v) => v.name.toLowerCase() == typedText);
 
     if (!exists) {
       selectedVehicle = null;
@@ -398,11 +416,20 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     }
   }
 
-  void selectVehicle(vehiclesList.VehicleItem vehicle) {
+  void selectVehicle(vehiclesList.VehicleModelItem vehicle) {
     selectedVehicle = vehicle;
-    vehicleController.text = vehicle.model.name;
+    vehicleController.text = vehicle.name;
     _search = "";
     showVehicleList = false;
+
+    /// The model decides whether the car or the bike sections (and the
+    /// matching "plan to change" flag) apply — on a create form nothing else
+    /// sets it, so the Model tab stayed empty after picking a model.
+    final type = normalizeVehicleType(vehicle.vehicleType);
+    if (type.isNotEmpty && type != selectedVehicleType) {
+      selectedVehicleType = type;
+      if (type == 'bike') loadBikeFrameTypes();
+    }
     notifyListeners();
   }
 
@@ -435,7 +462,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       isVehicleLoading = true;
       vehicleError = false;
       notifyListeners();
-      final result = await FetchFleetManager.fetchVehicles(query: query);
+      final result = await FetchFleetManager.fetchVehicleModels(query: query);
       if (!_vehicleRemote.isLatest(token)) return;
       _vehicleList = result;
     } catch (e) {
@@ -477,7 +504,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
-      final int newId = await odooClient({
+      final dynamic created = await odooClient({
         'model': 'fleet.vehicle.model.category',
         'method': 'create',
         'args': [
@@ -485,6 +512,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      final int newId = created is List ? created.first as int : created as int;
 
       final newCategory = VehicleCategoryItem(
         id: newId,
@@ -697,7 +725,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final odooClient = await OdooSessionManager.callKwWithCompany;
-      final int newId = await odooClient({
+      final dynamic created = await odooClient({
         'model': 'fleet.vehicle.tag',
         'method': 'create',
         'args': [
@@ -705,6 +733,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         ],
         'kwargs': {},
       });
+      final int newId = created is List ? created.first as int : created as int;
 
       final newTag = FleetTagItem(id: newId, name: trimmed, color: color);
 
@@ -1111,6 +1140,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'location',
         'plan_to_change_car',
         'plan_to_change_bike',
+        'plan_to_change_vehicle',
         'horsepower_tax',
         'car_value',
         'net_car_value',
@@ -1139,6 +1169,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         requestedFields,
       );
       supportsVehicleRange = fields.contains('vehicle_range');
+      supportsHorsepowerTax = fields.contains('horsepower_tax');
 
       final List<dynamic> response = await odooClient({
         'model': 'fleet.vehicle',
@@ -1201,8 +1232,8 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       await fetchVehiclesList();
 
       try {
-        selectedVehicle = _vehicleList!.records.firstWhere(
-          (v) => v.model.id == vehicle.model.id,
+        selectedVehicle = _vehicleList.firstWhere(
+          (v) => v.id == vehicle.model.id,
         );
       } catch (_) {
         selectedVehicle = null;
@@ -1334,6 +1365,10 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     return cleaned.length > 200 ? '${cleaned.substring(0, 200)}…' : cleaned;
   }
 
+  /// Id of the vehicle the last successful [addNewVehicleDetails] created, so
+  /// the page can attach files picked before it existed.
+  int? createdVehicleId;
+
   Future<bool> addNewVehicleDetails() async {
     if (isVehiclesDetailsUpdating) return false;
     if (!validateVehicleModel()) return false;
@@ -1351,8 +1386,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       );
 
       final Map<String, dynamic> values = {
-        if (selectedVehicle?.model.id != null)
-          'model_id': selectedVehicle!.model.id,
+        if (selectedVehicle?.id != null) 'model_id': selectedVehicle!.id,
         if (vehicleCategoryItem != null) 'category_id': vehicleCategoryItem!.id,
 
         'license_plate': licensePlateController.text.trim().isEmpty
@@ -1419,6 +1453,14 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'plan_to_change_bike': selectedVehicleType == 'bike'
             ? _planToChangeBike
             : false,
+
+        /// Odoo 20's single flag (the two above are dropped there, and this one
+        /// elsewhere, by `pruneValues`).
+        'plan_to_change_vehicle': selectedVehicleType == 'car'
+            ? _planToChangeCar
+            : selectedVehicleType == 'bike'
+            ? _planToChangeBike
+            : false,
         'trailer_hook': _isChecked,
         'power': enginePowerController.text.trim().isEmpty
             ? false
@@ -1443,6 +1485,13 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'driver_id': _idOrFalse(driverId),
         'future_driver_id': _idOrFalse(futureDriverId),
         'manager_id': _idOrFalse(fleetManagerId),
+        if (selectedVehicleType == 'bike') ...{
+          'frame_type': selectedBikeFrameTypeKey ?? false,
+          'frame_size': bikeFrameSizeController.text.trim().isEmpty
+              ? false
+              : int.tryParse(bikeFrameSizeController.text.trim()),
+          'electric_assistance': _hasElectricAssistance,
+        },
       };
 
       /// Same reason as the `write` in [updateVehicleDetails]: one key the
@@ -1458,6 +1507,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
         'kwargs': {},
       });
       if (newVehicleId <= 0) return false;
+      createdVehicleId = newVehicleId;
 
       final String contractDate = firstContractDateController.text.trim();
       if (contractDate.isNotEmpty) {
@@ -1552,8 +1602,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
       );
 
       final Map<String, dynamic> values = {
-        if (selectedVehicle?.model.id != null)
-          'model_id': selectedVehicle!.model.id,
+        if (selectedVehicle?.id != null) 'model_id': selectedVehicle!.id,
 
         if (vehicleCategoryItem != null) 'category_id': vehicleCategoryItem!.id,
 
@@ -1632,11 +1681,23 @@ class VehiclesDetailsProvider extends ChangeNotifier {
             ? false
             : modelColorController.text.trim(),
 
+        'model_year': modelYearController.text.trim().isEmpty
+            ? false
+            : modelYearController.text.trim(),
+
         'plan_to_change_car': selectedVehicleType == 'car'
             ? _planToChangeCar
             : false,
 
         'plan_to_change_bike': selectedVehicleType == 'bike'
+            ? _planToChangeBike
+            : false,
+
+        /// Odoo 20's single flag (the two above are dropped there, and this one
+        /// elsewhere, by `pruneValues`).
+        'plan_to_change_vehicle': selectedVehicleType == 'car'
+            ? _planToChangeCar
+            : selectedVehicleType == 'bike'
             ? _planToChangeBike
             : false,
 
@@ -1914,7 +1975,7 @@ class VehiclesDetailsProvider extends ChangeNotifier {
     ///  Cached API data
     modelFleetVehicleDetails = null;
     modelFleetVehicleTags = null;
-    _vehicleList = null;
+    _vehicleList = const [];
     _search = '';
     modelVehicleCategory = null;
     modelSeparateDriverList = null;

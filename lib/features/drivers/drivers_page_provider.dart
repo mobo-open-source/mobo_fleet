@@ -58,6 +58,43 @@ class DriversPageProvider extends ChangeNotifier {
     ],
   };
 
+  /// Filter name for drivers that are assigned to a vehicle — the dashboard's
+  /// "Active Drivers" figure. `res.partner` has no inverse of
+  /// `fleet.vehicle.driver_id`, so the ids are read from the vehicles.
+  static const String assignedFilter = 'Assigned to Vehicle';
+  List<int> _assignedDriverIds = const [];
+
+  Future<void> _loadAssignedDriverIds() async {
+    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final List vehicles = await odooClient({
+      'model': 'fleet.vehicle',
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {
+        'domain': [
+          ['driver_id', '!=', false],
+        ],
+        'fields': ['driver_id'],
+      },
+    });
+    _assignedDriverIds = vehicles
+        .map((v) => v['driver_id'])
+        .whereType<List>()
+        .map((d) => d.first as int)
+        .toSet()
+        .toList();
+  }
+
+  /// Shows exactly the drivers a dashboard figure counted: search text and
+  /// every other filter are dropped, then [filter] (if any) is applied.
+  Future<void> showOnlyFilter(String? filter) async {
+    selectedFilters.clear();
+    if (filter != null) selectedFilters.add(filter);
+    _searchQuery = '';
+    driverSearchFilterController.clear();
+    await fetchDrivers(resetPage: true);
+  }
+
   bool isFilterSelected(String filterName) =>
       selectedFilters.contains(filterName);
 
@@ -235,6 +272,9 @@ class DriversPageProvider extends ChangeNotifier {
       final leaves = _filterDomains[filter];
       if (leaves != null) domain.addAll(leaves);
     }
+    if (selectedFilters.contains(assignedFilter)) {
+      domain.add(['id', 'in', _assignedDriverIds]);
+    }
     if (_searchQuery.isNotEmpty) {
       domain.addAll([
         '|',
@@ -386,6 +426,9 @@ class DriversPageProvider extends ChangeNotifier {
       isLoading = true;
       notifyListeners();
       final odooClient = await OdooSessionManager.callKwWithCompany;
+      if (selectedFilters.contains(assignedFilter)) {
+        await _loadAssignedDriverIds();
+      }
       final domain = _buildSearchDomain();
       final count = await odooClient({
         'model': 'res.partner',

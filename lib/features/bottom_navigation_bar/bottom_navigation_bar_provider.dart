@@ -20,14 +20,31 @@ class BottomNavigationBarProvider extends ChangeNotifier {
   int? activityTabIndex;
   int? vehicleId;
 
+  /// Filter to preselect on the Activity sub-tab, and a counter bumped on
+  /// every targeted open so the page is rebuilt (and re-filtered) even when
+  /// the same sub-tab is opened twice in a row.
+  String? activityFilter;
+  int activityNonce = 0;
+
   screenIndex(int clickedIndex) {
     openTab(clickedIndex);
   }
 
   /// Show [tabIndex]. Pass [activityTabIndex]/[vehicleId] to land on a
   /// particular Activity sub-tab, e.g. the contract log for one vehicle.
-  void openTab(int tabIndex, {int? activityTabIndex, int? vehicleId}) {
+  void openTab(
+    int tabIndex, {
+    int? activityTabIndex,
+    int? vehicleId,
+    String? activityFilter,
+  }) {
     _assign(tabIndex, activityTabIndex, vehicleId);
+    this.activityFilter = tabIndex == FleetTabs.activity
+        ? activityFilter
+        : null;
+    if (tabIndex == FleetTabs.activity && activityTabIndex != null) {
+      activityNonce++;
+    }
     notifyListeners();
   }
 

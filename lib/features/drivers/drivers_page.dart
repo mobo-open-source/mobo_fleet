@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -77,6 +78,7 @@ class _DriversPageState extends State<DriversPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   MoboSearchField(
+                    key: const Key('driver_search_field'),
                     controller: provider.driverSearchFilterController,
                     hintText: "Search drivers...",
                     onChanged: provider.updateDriverSearch,
@@ -262,10 +264,11 @@ class _DriversPageState extends State<DriversPage> {
           ),
         const Spacer(),
 
-        /// Pagination only earns its place once there's more than one page
-        /// to move through — a 20-or-fewer list never needs prev/next.
-        if (provider.totalCount > 20)
+        /// The count always shows; the arrows only once there's more than one
+        /// page to move through (a list that fits one page never needs prev/next).
+        if (provider.totalCount > 0)
           PaginationControls(
+            showArrows: provider.totalCount > provider.pageSize,
             isDark: isDarkTheme,
             paginationText:
                 '${provider.startIndex}-${provider.endIndex}/${provider.totalCount}',
@@ -283,12 +286,13 @@ class _DriversPageState extends State<DriversPage> {
     required BuildContext context,
     required bool isDarkTheme,
   }) {
-    showModalBottomSheet<void>(
+    showAdaptiveSheet<void>(
       context: context,
-      isDismissible: false,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DriversFilterBottomSheet(isDarkTheme: isDarkTheme),
+      dismissible: false,
+      builder: (isDialog) => DriversFilterBottomSheet(
+        isDarkTheme: isDarkTheme,
+        isDialog: isDialog,
+      ),
     );
   }
 

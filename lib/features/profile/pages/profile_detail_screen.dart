@@ -359,7 +359,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
       message:
           'You have unsaved changes that will be lost if you leave this page. Are you sure you want to discard these changes?',
       discardLabel: 'Discard',
-      cancelLabel: 'Keep Editing',
+      cancelLabel: 'Stay',
     );
     return result ?? false;
   }

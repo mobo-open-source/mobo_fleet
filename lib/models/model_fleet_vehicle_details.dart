@@ -214,8 +214,14 @@ class VehicleItem {
       modelYear: safeString(json['model_year']),
       seats: json['seats'] ?? 0,
       doors: json['doors'] ?? 0,
-      planToChangeCar: json['plan_to_change_car'] ?? false,
-      planToChangeBike: json['plan_to_change_bike'] ?? false,
+
+      /// Odoo 20 merged the car/bike flags into `plan_to_change_vehicle`.
+      planToChangeCar:
+          json['plan_to_change_car'] ?? json['plan_to_change_vehicle'] ?? false,
+      planToChangeBike:
+          json['plan_to_change_bike'] ??
+          json['plan_to_change_vehicle'] ??
+          false,
       trailerHook: json['trailer_hook'] ?? false,
       frameType: safeString(json['frame_type']),
       frameSize: (json['frame_size'] as num?)?.toDouble() ?? 0.0,
