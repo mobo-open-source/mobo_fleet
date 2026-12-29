@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 
 import 'vehicles_page_unit_test_provider.dart';
 
@@ -68,7 +67,7 @@ void main() {
       provider.toggleFilter('Bike');
       provider.searchFilterController.text = "Abd";
       expect(provider.selectedFilters.isNotEmpty, true);
-      provider.clearAllFilter();
+      await provider.clearAllFilter();
       expect(provider.selectedFilters.isNotEmpty, false);
       expect(provider.searchFilterController.text, '');
     });

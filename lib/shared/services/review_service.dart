@@ -36,6 +36,10 @@ class ReviewService {
   static const int _thresholdEvents = 5;
   static const int _thresholdDays = 5;
 
+  /// Apple ID from App Store Connect → App Information. `in_app_review`
+  /// requires it on iOS/macOS to build the store URL; Android ignores it.
+  static const String _appStoreId = '6757746252';
+
   bool _wasRequestedThisRun = false;
 
   /// Memoises this run's open tracking so the count is incremented exactly
@@ -152,6 +156,7 @@ class ReviewService {
     await trackAppOpen();
 
     final prefs = await SharedPreferences.getInstance();
+    if (!context.mounted) return;
     await _checkAndRequestReview(prefs, context);
   }
 
@@ -188,8 +193,10 @@ class ReviewService {
   /// Opens the store listing directly. Use this as a fallback or for a "Rate Us" button.
   Future<void> openStoreListing() async {
     try {
-      await _inAppReview.openStoreListing();
-    } catch (e) {}
+      await _inAppReview.openStoreListing(appStoreId: _appStoreId);
+    } catch (_) {
+      // No store app on this device: there is nothing to open.
+    }
   }
 
   /// Send email feedback for low ratings (1-3 stars)
@@ -209,8 +216,10 @@ class ReviewService {
 
       if (await canLaunchUrl(emailLaunchUri)) {
         await launchUrl(emailLaunchUri);
-      } else {}
-    } catch (e) {}
+      }
+    } catch (_) {
+      // Feedback is optional: without a mail app there is nowhere to send it.
+    }
   }
 
   String? encodeQueryParameters(Map<String, String> params) {
@@ -226,45 +235,6 @@ class ReviewService {
   Future<void> neverAskAgain() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyNeverAskAgain, true);
-  }
-
-  /// Current review tracking statistics, for debugging the prompt schedule.
-  Future<void> printReviewStats() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final int openCount = prefs.getInt(_keyOpenCount) ?? 0;
-    final int eventCount = prefs.getInt(_keyEventCount) ?? 0;
-    final int? firstOpenEpoch = prefs.getInt(_keyFirstOpenDate);
-    final int? nextAllowedEpoch = prefs.getInt(_keyNextAllowedDate);
-    final bool neverAskAgainSet = prefs.getBool(_keyNeverAskAgain) ?? false;
-
-    final buffer = StringBuffer()
-      ..writeln('[ReviewService] opens: $openCount / $_thresholdOpens')
-      ..writeln('[ReviewService] events: $eventCount / $_thresholdEvents');
-
-    if (firstOpenEpoch != null) {
-      final firstOpenDate = DateTime.fromMillisecondsSinceEpoch(firstOpenEpoch);
-      final daysSinceFirst = DateTime.now().difference(firstOpenDate).inDays;
-      buffer.writeln(
-        '[ReviewService] days since first open: '
-        '$daysSinceFirst / $_thresholdDays',
-      );
-    } else {
-      buffer.writeln('[ReviewService] first open not recorded yet');
-    }
-
-    if (nextAllowedEpoch != null) {
-      final nextAllowedDate = DateTime.fromMillisecondsSinceEpoch(
-        nextAllowedEpoch,
-      );
-      buffer.writeln('[ReviewService] next allowed: $nextAllowedDate');
-    } else {
-      buffer.writeln('[ReviewService] no cooldown set');
-    }
-
-    buffer.write('[ReviewService] never ask again: $neverAskAgainSet');
-
-    debugPrint(buffer.toString());
   }
 
   /// Reset all review tracking data (useful for testing)

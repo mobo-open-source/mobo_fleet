@@ -135,9 +135,7 @@ class _AppNavigationRailState extends State<AppNavigationRail> {
             child: Center(
               child: HugeIcon(
                 icon: item.icon,
-                color: isActive
-                    ? (isDark ? AllDesigns.whiteColor : AllDesigns.appColor)
-                    : unselectedColor,
+                color: isActive ? AllDesigns.appColor : unselectedColor,
                 size: 24,
               ),
             ),

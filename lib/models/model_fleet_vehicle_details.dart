@@ -1,3 +1,4 @@
+/// The answer to reading one vehicle in full.
 class ModelFleetVehicleDetails {
   final int length;
   final List<VehicleItem> records;
@@ -24,6 +25,7 @@ DateTime? safeDate(dynamic value) {
   return DateTime.tryParse(value.toString());
 }
 
+/// Every detail of a vehicle (`fleet.vehicle`).
 class VehicleItem {
   final int id;
   final String licensePlate;
@@ -231,6 +233,7 @@ class VehicleItem {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;
@@ -264,6 +267,7 @@ class ListConvert {
   }
 }
 
+/// A tag on a vehicle.
 class TagItem {
   final int id;
   final String name;

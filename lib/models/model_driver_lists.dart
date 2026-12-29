@@ -1,3 +1,6 @@
+import 'package:mobo_projects/models/partner_name.dart';
+
+/// The drivers shown on the drivers page.
 class ModelDriverLists {
   final int length;
   final List<Record> records;
@@ -19,6 +22,7 @@ class ModelDriverLists {
   };
 }
 
+/// One driver (`res.partner`).
 class Record {
   final int id;
   final String? avatar128;
@@ -94,7 +98,7 @@ class Record {
       writeDate: json['write_date'] != null && json['write_date'] is String
           ? DateTime.tryParse(json['write_date'])
           : null,
-      completeName: json['complete_name']?.toString(),
+      completeName: partnerName(json),
 
       vat: json['vat'] is bool ? json['vat'] : null,
       invoiceSendingMethod: json['invoice_sending_method'] is bool
@@ -136,9 +140,7 @@ class Record {
           ? json['state_id']
           : null,
 
-      country: json['country_id'] is Map<String, dynamic>
-          ? Country.fromJson(json['country_id'])
-          : null,
+      country: Country.tryParse(json['country_id']),
 
       applicationStatistics: (json['application_statistics'] is List
           ? (json['application_statistics'] as List)
@@ -191,11 +193,24 @@ class Record {
   };
 }
 
+/// The country of a driver.
 class Country {
   final int id;
   final String? displayName;
 
   Country({required this.id, this.displayName});
+
+  /// Odoo's `search_read` returns a many2one as `[id, "Name"]` (or `false`
+  /// when unset); only the web client's `web_search_read` shapes it as a map.
+  /// Accepting just the map meant every driver's country parsed as null and
+  /// the Country grouping put everyone under "None".
+  static Country? tryParse(dynamic raw) {
+    if (raw is Map<String, dynamic>) return Country.fromJson(raw);
+    if (raw is List && raw.length >= 2 && raw[0] is int) {
+      return Country(id: raw[0] as int, displayName: raw[1]?.toString());
+    }
+    return null;
+  }
 
   factory Country.fromJson(Map<String, dynamic> json) {
     return Country(
@@ -207,6 +222,7 @@ class Country {
   Map<String, dynamic> toJson() => {"id": id, "display_name": displayName};
 }
 
+/// A counter Odoo shows on a contact, such as its number of invoices.
 class ApplicationStatistic {
   final String? iconClass;
   final int? value;
@@ -232,6 +248,7 @@ class ApplicationStatistic {
   };
 }
 
+/// Odoo's definition of a contact's custom properties.
 class PropertiesBaseDefinition {
   final int id;
   final String? displayName;

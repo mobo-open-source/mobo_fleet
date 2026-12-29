@@ -1,3 +1,4 @@
+import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'odoo_session_manager.dart';
@@ -38,12 +39,18 @@ class FleetFuelTypes {
   static List<int>? _resolved;
   static Future<List<int>>? _probe;
 
+  /// Goes up whenever the resolved set is dropped, so a lookup that started
+  /// before can't store its answer for another account or an older choice.
+  static int _generation = 0;
+
   /// Every service-type id that counts as fuel, ascending and de-duplicated.
   ///
-  /// An empty list means "no fuel types are configured here" — a real answer,
-  /// not a failure. Callers must treat it as *match nothing* themselves rather
-  /// than handing Odoo `('service_type_id', 'in', [])`, whose empty-list
-  /// semantics this code deliberately does not rely on.
+  /// An empty list means "no fuel types are configured here" — a real answer.
+  /// Callers must treat it as *match nothing* themselves rather than handing
+  /// Odoo `('service_type_id', 'in', [])`, whose empty-list semantics this code
+  /// deliberately does not rely on.
+  ///
+  /// Throws when Odoo can't be asked; the next call then asks again.
   static Future<List<int>> ids() {
     final known = _resolved;
     if (known != null) return Future.value(known);
@@ -65,8 +72,10 @@ class FleetFuelTypes {
       await _prefsKey(),
       ids.where((e) => e > 0).toSet().map((e) => e.toString()).toList(),
     );
-    _resolved = null;
-    _probe = null;
+    reset();
+
+    /// Fuel vs Service & Repair split changes — refresh the dashboard.
+    OdooSessionManager.notifyDashboardDataChanged();
   }
 
   static Future<String> _prefsKey() async {
@@ -85,6 +94,7 @@ class FleetFuelTypes {
   }
 
   static Future<List<int>> _resolve() async {
+    final generation = _generation;
     try {
       final prefs = await SharedPreferences.getInstance();
       final ids = <int>{..._readCustom(prefs, await _prefsKey())};
@@ -93,13 +103,10 @@ class FleetFuelTypes {
       if (refuelling != null) ids.add(refuelling);
 
       final sorted = ids.toList()..sort();
-      _resolved = sorted;
+      if (generation == _generation) _resolved = sorted;
       return sorted;
-    } catch (_) {
-      /// Leave [_resolved] unset so the next caller retries.
-      return const <int>[];
     } finally {
-      _probe = null;
+      if (generation == _generation) _probe = null;
     }
   }
 
@@ -113,7 +120,8 @@ class FleetFuelTypes {
   /// `[model, false]` when they can't.
   ///
   /// A `ValueError` from the server just means this database never loaded the
-  /// fleet demo data — the normal case in production, and not an error.
+  /// fleet demo data — the normal case in production, and not an error. Every
+  /// other failure goes through: it says nothing about the fuel types.
   static Future<int?> _lookupRefuellingId() async {
     try {
       final result = await OdooSessionManager.safeCallKwWithoutCompany({
@@ -127,7 +135,9 @@ class FleetFuelTypes {
         final resId = result[1];
         if (resId is int && resId > 0) return resId;
       }
-    } catch (_) {
+    } on OdooSessionExpiredException {
+      rethrow;
+    } on OdooException {
       /// Not found or not readable — fall back to whatever the admin set.
     }
     return null;
@@ -137,6 +147,7 @@ class FleetFuelTypes {
   /// per-database preference is intentionally kept so returning to the same
   /// database restores the admin's configuration.
   static void reset() {
+    _generation++;
     _resolved = null;
     _probe = null;
   }

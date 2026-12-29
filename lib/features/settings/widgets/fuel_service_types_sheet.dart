@@ -24,6 +24,7 @@ Future<bool> showFuelServiceTypesSheet(BuildContext context) async {
   return result ?? false;
 }
 
+/// Lets a fleet manager choose which service types count as fuel.
 class _FuelServiceTypesSheet extends StatefulWidget {
   const _FuelServiceTypesSheet();
 
@@ -51,6 +52,12 @@ class _FuelServiceTypesSheetState extends State<_FuelServiceTypesSheet> {
   }
 
   Future<void> _load() async {
+    if (!_loading || _error != null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.service.type',
@@ -80,7 +87,7 @@ class _FuelServiceTypesSheetState extends State<_FuelServiceTypesSheet> {
         _defaultId = defaults.isEmpty ? null : defaults.first;
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _error = 'Could not load service types.';
@@ -207,7 +214,12 @@ class _FuelServiceTypesSheetState extends State<_FuelServiceTypesSheet> {
                           borderRadius: BorderRadius.circular(AppRadius.md),
                         ),
                       ),
-                      onPressed: (_saving || _loading) ? null : _save,
+
+                      /// Saving after a failed load would persist an empty
+                      /// selection over the admin's real one.
+                      onPressed: (_saving || _loading || _error != null)
+                          ? null
+                          : _save,
                       child: _saving
                           ? const SizedBox(
                               width: 24,
@@ -251,13 +263,29 @@ class _FuelServiceTypesSheetState extends State<_FuelServiceTypesSheet> {
     if (_error != null) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-        child: Text(
-          _error!,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            color: isDark ? Colors.white60 : Colors.black54,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: isDark ? Colors.white60 : Colors.black54,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _load,
+              child: const Text(
+                'Retry',
+                style: TextStyle(
+                  color: AppTheme.primaryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -308,9 +336,7 @@ class _FuelServiceTypesSheetState extends State<_FuelServiceTypesSheet> {
                     color: checked ? AppTheme.primaryColor : Colors.transparent,
                     borderRadius: BorderRadius.circular(AppRadius.xs),
                     border: Border.all(
-                      color: checked
-                          ? AppTheme.primaryColor
-                          : (isDark ? Colors.grey[600]! : Colors.grey[400]!),
+                      color: AppTheme.primaryColor,
                       width: 1.5,
                     ),
                   ),

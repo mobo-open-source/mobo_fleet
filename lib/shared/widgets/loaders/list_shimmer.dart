@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+/// Which list the placeholder stands for.
 enum ShimmerType { standard, simple, product, search, settings, profile, form }
 
 /// A shimmer text-line placeholder sized as a fraction of the space its
@@ -17,13 +18,11 @@ class _ShimmerLine extends StatelessWidget {
   final double height;
   final double widthFactor;
   final Color color;
-  final double borderRadius;
 
   const _ShimmerLine({
     required this.height,
     required this.color,
     this.widthFactor = 1.0,
-    this.borderRadius = 4,
   });
 
   @override
@@ -36,7 +35,7 @@ class _ShimmerLine extends StatelessWidget {
           height: height,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(borderRadius),
+            borderRadius: BorderRadius.circular(4),
           ),
         ),
       ),
@@ -44,6 +43,7 @@ class _ShimmerLine extends StatelessWidget {
   }
 }
 
+/// Grey placeholders shown while a list loads.
 class ListShimmer {
   /// Build standard list item shimmer (for customers, contacts, etc.)
   static Widget buildListItemShimmer(BuildContext context) {
@@ -64,8 +64,8 @@ class ListShimmer {
           boxShadow: [
             BoxShadow(
               color: isDark
-                  ? Colors.black.withOpacity(0.3)
-                  : Colors.black.withOpacity(0.05),
+                  ? Colors.black.withValues(alpha: 0.3)
+                  : Colors.black.withValues(alpha: 0.05),
               blurRadius: 4,
               spreadRadius: 1,
               offset: const Offset(0, 2),

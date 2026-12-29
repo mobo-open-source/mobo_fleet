@@ -3,6 +3,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:mobo_projects/features/vehicles_details/vehicles_details_provider.dart';
+import 'package:mobo_projects/models/model_fleet_vehicle_state.dart';
 import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:mobo_projects/shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:provider/provider.dart';
@@ -51,20 +52,30 @@ class _ChangeStageSheetState extends State<ChangeStageSheet> {
   /// The stage being written right now — gets the row spinner.
   int? _updatingId;
 
-  Future<void> _select(VehiclesDetailsProvider provider, dynamic stage) async {
-    final messenger = Navigator.of(context);
+  Future<void> _select(
+    VehiclesDetailsProvider provider,
+    VehicleStateItem stage,
+  ) async {
+    final navigator = Navigator.of(context);
     final rootContext = Navigator.of(context, rootNavigator: true).context;
-    setState(() => _updatingId = stage.id as int);
+    setState(() => _updatingId = stage.id);
     final ok = await provider.updateVehicleState(
       vehicleId: widget.vehicleId,
       newState: stage,
     );
-    messenger.pop();
+
+    /// Closed by the user meanwhile: a pop would close the page behind it.
+    if (mounted) navigator.pop();
     if (!rootContext.mounted) return;
     if (ok) {
       CustomSnackbar.showSuccess(rootContext, 'Moved to ${stage.name}');
     } else {
-      CustomSnackbar.showError(rootContext, "Couldn't update the stage");
+      CustomSnackbar.showFailure(
+        rootContext,
+        title: "Couldn't update the stage",
+        message:
+            provider.stageError ?? 'Something went wrong. Please try again.',
+      );
     }
   }
 

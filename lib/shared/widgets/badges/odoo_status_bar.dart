@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../forms/mobo_dropdown_option_tile.dart';
+import '../icons/dropdown_arrow.dart';
 
-/// Horizontal, chevron-connected status/stage bar — the mobile equivalent of
-/// Odoo's own statusbar widget on a form (e.g. New > Running > Expired >
-/// Cancelled). [options] should be the `[value, label]` pairs straight from
-/// the model's own selection field (see `fields_get`), so segment labels
-/// always match whatever this Odoo instance actually defines. Tapping a
-/// non-current segment calls [onSelect] with its raw value.
+/// Status/stage selector for a form — the mobile equivalent of Odoo's
+/// statusbar widget (e.g. New > Running > Expired > Cancelled), shown as a
+/// labelled dropdown field like the other form fields. [options] should be
+/// the `[value, label]` pairs straight from the model's own selection field
+/// (see `fields_get`), so labels always match whatever this Odoo instance
+/// defines. Picking a different entry calls [onSelect] with its raw value.
 class OdooStatusBar extends StatelessWidget {
   final List<List<dynamic>> options;
   final String? currentValue;
   final bool isDarkTheme;
   final bool isUpdating;
   final ValueChanged<String> onSelect;
+
+  /// Heading above the field, like the other form fields' labels.
+  final String label;
 
   const OdooStatusBar({
     super.key,
@@ -22,96 +27,105 @@ class OdooStatusBar extends StatelessWidget {
     required this.isDarkTheme,
     required this.onSelect,
     this.isUpdating = false,
+    this.label = 'Status',
   });
 
   @override
   Widget build(BuildContext context) {
     if (options.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppTheme.surface(isDarkTheme),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppTheme.cardBorder(isDarkTheme), width: 0.5),
-        boxShadow: AppShadows.card,
-      ),
-      child: Row(
-        children: [
-          for (int i = 0; i < options.length; i++) ...[
-            if (i > 0)
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: isDarkTheme ? Colors.grey[700] : Colors.grey[300],
-              ),
-            Expanded(
-              child: _StatusBarSegment(
-                value: options[i][0].toString(),
-                label: options[i][1].toString(),
-                isCurrent: options[i][0].toString() == currentValue,
-                isDarkTheme: isDarkTheme,
-                onTap: isUpdating
-                    ? null
-                    : () {
-                        final value = options[i][0].toString();
-                        if (value == currentValue) return;
-                        onSelect(value);
-                      },
-              ),
-            ),
-          ],
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: isDarkTheme ? Colors.white : Colors.grey.shade500,
+          ),
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(builder: _buildField),
+      ],
     );
   }
-}
 
-class _StatusBarSegment extends StatelessWidget {
-  final String value;
-  final String label;
-  final bool isCurrent;
-  final bool isDarkTheme;
-  final VoidCallback? onTap;
+  Widget _buildField(BuildContext context, BoxConstraints constraints) {
+    final current = options.cast<List<dynamic>?>().firstWhere(
+      (o) => o![0].toString() == currentValue,
+      orElse: () => null,
+    );
+    final textColor = isDarkTheme ? Colors.white : Colors.black87;
 
-  const _StatusBarSegment({
-    required this.value,
-    required this.label,
-    required this.isCurrent,
-    required this.isDarkTheme,
-    required this.onTap,
-  });
+    return PopupMenuButton<String>(
+      enabled: !isUpdating,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 4),
+      constraints: BoxConstraints(
+        minWidth: constraints.maxWidth,
+        maxWidth: constraints.maxWidth,
+      ),
 
-  @override
-  Widget build(BuildContext context) {
-    final Color color = StatusColors.colorFor(value);
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: isCurrent
-              ? color.withValues(alpha: isDarkTheme ? 0.2 : 0.12)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: isCurrent ? Border.all(color: color, width: 1.2) : null,
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-            color: isCurrent
-                ? color
-                : (isDarkTheme ? Colors.grey[400] : Colors.grey[600]),
+      /// Same panel as the other dropdown lists: surface fill, hairline
+      /// border, radius 12, rows from [MoboDropdownOptionTile].
+      color: AppTheme.surface(isDarkTheme),
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
+      menuPadding: const EdgeInsets.symmetric(vertical: 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(color: AppTheme.cardBorder(isDarkTheme)),
+      ),
+      onSelected: (value) {
+        if (value != currentValue) onSelect(value);
+      },
+      itemBuilder: (context) => [
+        for (final o in options)
+          PopupMenuItem<String>(
+            value: o[0].toString(),
+            padding: EdgeInsets.zero,
+            height: 40,
+            child: MoboDropdownOptionTile(
+              title: o[1].toString(),
+              isSelected: o[0].toString() == currentValue,
+              onTap: () => Navigator.pop(context, o[0].toString()),
+            ),
           ),
+      ],
+      child: Container(
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: AppTheme.inputFill(isDarkTheme),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                current == null ? 'Select status' : current[1].toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                ),
+              ),
+            ),
+            if (isUpdating)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppTheme.primaryColor,
+                ),
+              )
+            else
+              DropdownArrow(isDark: isDarkTheme),
+          ],
         ),
       ),
     );

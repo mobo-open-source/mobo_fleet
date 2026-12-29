@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Quantity / numeric field (CLAUDE.md §6).
+/// Quantity / numeric field.
 ///
 /// A plain numeric field with a label above it — deliberately not a +/− stepper.
 /// Use it for any quantity-entry field (odometer value, fuel litres, service
@@ -60,25 +60,20 @@ class MoboQuantityField extends StatelessWidget {
           keyboardType: TextInputType.numberWithOptions(decimal: allowDecimal),
           cursorColor: AppTheme.primaryColor,
           onTapOutside: (_) {
-            /// §6 — default to the fallback instead of leaving it blank.
+            /// Default to the fallback instead of leaving it blank.
             if (controller.text.trim().isEmpty) {
               controller.text = emptyFallback;
               onChanged?.call(controller.text);
             }
             FocusManager.instance.primaryFocus?.unfocus();
           },
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white : Colors.black,
-          ),
+          style: AppTheme.fieldValueStyle(isDark),
           decoration: InputDecoration(
-            hintText: hintText ?? label,
+            hintText:
+                hintText ??
+                'Enter ${label[0].toLowerCase()}${label.substring(1)}',
             suffixIcon: suffixIcon,
-            hintStyle: TextStyle(
-              fontWeight: FontWeight.w400,
-              fontStyle: FontStyle.italic,
-              color: AppTheme.hintColor(isDark),
-            ),
+            hintStyle: AppTheme.fieldHintStyle(isDark),
             filled: true,
             fillColor: AppTheme.inputFill(isDark),
             contentPadding: const EdgeInsets.symmetric(

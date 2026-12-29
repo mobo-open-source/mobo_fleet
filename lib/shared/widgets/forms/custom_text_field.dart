@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Standard Mobo form field (CLAUDE.md §6).
+/// Standard Mobo form field.
 ///
 /// A filled container with a transparent resting border that turns red on
 /// error, a label above it, and the error message rendered as a custom `Text`
@@ -17,10 +17,10 @@ class CustomTextField extends StatefulWidget {
   /// Draws a visible resting border (grey) instead of a transparent one.
   final bool showBorder;
 
-  /// §2 — renders the label bold. Plain weight otherwise.
+  /// Renders the label bold. Plain weight otherwise.
   final bool emphasizeLabel;
 
-  /// Appends the red bold `" *"` required marker to the label (§6).
+  /// Appends the red bold `" *"` required marker to the label.
   final bool isRequired;
 
   /// Externally supplied error message. Takes precedence over [validator].
@@ -117,7 +117,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
     super.dispose();
   }
 
-  /// §6 — the visible error message, whichever source it came from.
+  /// The visible error message, whichever source it came from.
   String? get _error => widget.errorText ?? _validatorError;
 
   bool get _hasError => _error != null && _error!.isNotEmpty;
@@ -130,7 +130,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
     if (widget.showBorder) {
       return widget.isDark ? Colors.grey[700]! : Colors.grey[300]!;
     }
-    return Colors.transparent;
+    return widget.isDark ? Colors.grey[700]! : Colors.transparent;
   }
 
   double get _borderWidth => _focusNode.hasFocus && !_hasError ? 2 : 1;
@@ -142,16 +142,14 @@ class _CustomTextFieldState extends State<CustomTextField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        /// §6 — label above the field, required marker in red bold.
+        /// Label above the field, required marker in red bold.
         Text.rich(
           TextSpan(
             text: widget.labelText,
-            style: TextStyle(
-              fontSize: 16,
+            style: AppTheme.fieldLabelStyle(isDark).copyWith(
               fontWeight: widget.emphasizeLabel
                   ? FontWeight.bold
-                  : FontWeight.normal,
-              color: AppTheme.labelColor(isDark),
+                  : FontWeight.w500,
             ),
             children: widget.isRequired
                 ? const <InlineSpan>[
@@ -190,11 +188,9 @@ class _CustomTextFieldState extends State<CustomTextField> {
             maxLength: widget.maxLength,
             autovalidateMode: widget.autovalidateMode,
             cursorColor: AppTheme.primaryColor,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
+            style: AppTheme.fieldValueStyle(isDark),
             decoration: InputDecoration(
+              isDense: true,
               hintText: widget.hintText,
               prefixIcon: widget.prefixIcon,
               suffixIcon: widget.suffixIcon,
@@ -208,17 +204,13 @@ class _CustomTextFieldState extends State<CustomTextField> {
               disabledBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 8,
+                vertical: 14,
               ),
 
-              /// The message is rendered below by hand (§6), so collapse the
+              /// The message is rendered below by hand, so collapse the
               /// built-in slot instead of showing it twice.
               errorStyle: const TextStyle(height: 0, fontSize: 0),
-              hintStyle: TextStyle(
-                fontWeight: FontWeight.w400,
-                fontStyle: FontStyle.italic,
-                color: AppTheme.hintColor(isDark),
-              ),
+              hintStyle: AppTheme.fieldHintStyle(isDark),
             ),
             validator: widget.validator == null
                 ? null
@@ -236,7 +228,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
           ),
         ),
 
-        /// §6 — custom error text, never the built-in one.
+        /// Custom error text, never the built-in one.
         if (_hasError)
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 4),

@@ -1,4 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter/cupertino.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
+import 'package:mobo_projects/features/dashboard/data_scope.dart';
 import 'package:mobo_projects/models/model_activity_contract_log.dart';
 import 'package:mobo_projects/models/model_activity_service_log.dart';
 import 'package:mobo_projects/models/model_activity_fuel_log.dart';
@@ -6,10 +11,8 @@ import 'package:mobo_projects/models/model_activity_odometer_log.dart';
 import 'package:mobo_projects/core/services/fleet_capabilities.dart';
 import 'package:mobo_projects/core/services/fleet_fuel_types.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
-import 'dart:typed_data';
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 
+/// How the fuel logs are grouped.
 enum FuelGroupBy {
   none('None', 'No grouping — a plain list'),
   vehicle('Vehicle', 'Group by vehicle'),
@@ -21,6 +24,7 @@ enum FuelGroupBy {
   const FuelGroupBy(this.label, this.subtitle);
 }
 
+/// How the odometer logs are grouped.
 enum OdometerGroupBy {
   none('None', 'No grouping — a plain list'),
   vehicle('Vehicle', 'Group by vehicle'),
@@ -31,6 +35,7 @@ enum OdometerGroupBy {
   const OdometerGroupBy(this.label, this.subtitle);
 }
 
+/// How the service logs are grouped.
 enum ServiceGroupBy {
   none('None', 'No grouping — a plain list'),
   vehicle('Vehicle', 'Group by vehicle'),
@@ -42,6 +47,7 @@ enum ServiceGroupBy {
   const ServiceGroupBy(this.label, this.subtitle);
 }
 
+/// How the contracts are grouped.
 enum ContractGroupBy {
   none('None', 'No grouping — a plain list'),
   vehicle('Vehicle', 'Group by vehicle'),
@@ -53,6 +59,55 @@ enum ContractGroupBy {
   const ContractGroupBy(this.label, this.subtitle);
 }
 
+/// Where one tab of the activity page stands: the page it is on, and how its
+/// last load went.
+class _LogTab {
+  static const int pageSize = 40;
+
+  int page = 0;
+  int total = 0;
+  bool loading = false;
+
+  /// Whether a load has ended, well or not. Until then the skeleton shows.
+  bool settled = false;
+
+  /// Why the last load failed, null when it didn't.
+  String? error;
+
+  /// Latest-request-wins token: a slow response for an older search, filter
+  /// or page must not overwrite (or switch off the loading state of) a newer
+  /// one — and a request made while another is in flight must run, not be
+  /// silently dropped.
+  int token = 0;
+
+  /// What the rows on screen are: the account, vehicle, search and filters
+  /// they were loaded for, their page and the total they are part of.
+  String? shownKey;
+  int shownPage = 0;
+  int shownTotal = 0;
+
+  int get start => page * pageSize + 1;
+  int get end => min((page + 1) * pageSize, total);
+  bool get hasNext => (page + 1) * pageSize < total;
+  bool get hasPrevious => page > 0;
+
+  void backToFirstPage() {
+    page = 0;
+    total = 0;
+  }
+
+  /// Forgets the rows, and any load still running for them.
+  void clear() {
+    token++;
+    backToFirstPage();
+    loading = false;
+    settled = false;
+    error = null;
+    shownKey = null;
+  }
+}
+
+/// Loads, searches and groups the logs of the [ActivityPage].
 class ActivityPageProvider extends ChangeNotifier {
   TextEditingController searchActivityText = TextEditingController();
 
@@ -62,51 +117,45 @@ class ActivityPageProvider extends ChangeNotifier {
   final Set<String> selectedContractFilters = {};
 
   String _searchQuery = "";
-  String userName = "";
 
   int selectedActivityIndex = 0;
 
-  Uint8List? uint8list;
   ModelActivityFuelLog? modelActivityFuelLog;
   ModelActivityOdometerLog? modelActivityOdometerLog;
   ModelActivityServiceLog? modelActivityServiceLog;
   ModelActivityContractLog? modelActivityContractLog;
 
-  bool isServiceInitialLoad = true;
-  bool isContractInitialLoad = true;
-  bool isFuelDataLoading = true;
-  bool isOdometerDataLoading = false;
-  bool isServiceDataLoading = false;
-  bool isContractDataLoading = false;
-  bool isOdometerInitialLoad = true;
+  final _LogTab _fuelTab = _LogTab();
+  final _LogTab _odometerTab = _LogTab();
+  final _LogTab _serviceTab = _LogTab();
+  final _LogTab _contractTab = _LogTab();
 
-  /// Latest-request-wins tokens, one per tab: a slow response for an older
-  /// search/filter/page must not overwrite (or switch off the loading state
-  /// of) a newer one — and a request made while another is in flight must
-  /// run, not be silently dropped.
-  int _fuelToken = 0;
-  int _odometerToken = 0;
-  int _serviceToken = 0;
-  int _contractToken = 0;
+  List<_LogTab> get _tabs => [
+    _fuelTab,
+    _odometerTab,
+    _serviceTab,
+    _contractTab,
+  ];
+
+  /// Why the last load of a tab failed, ready to show, or null. Rows that are
+  /// still listed next to it are from the load before.
+  String? get fuelError => _fuelTab.error;
+  String? get odometerError => _odometerTab.error;
+  String? get serviceError => _serviceTab.error;
+  String? get contractError => _contractTab.error;
 
   /// True only while a pull-to-refresh is running. Then the list stays on
   /// screen under the refresh indicator; every other load (first open,
   /// search, filter, page change, tab switch) shows the shimmer skeleton.
   bool _isPullRefreshing = false;
 
-  bool get showFuelShimmer => isFuelDataLoading && !_isPullRefreshing;
-  bool get showOdometerShimmer =>
-      (isOdometerDataLoading ||
-          (isOdometerInitialLoad && modelActivityOdometerLog == null)) &&
-      !_isPullRefreshing;
-  bool get showServiceShimmer =>
-      (isServiceDataLoading ||
-          (isServiceInitialLoad && modelActivityServiceLog == null)) &&
-      !_isPullRefreshing;
-  bool get showContractShimmer =>
-      (isContractDataLoading ||
-          (isContractInitialLoad && modelActivityContractLog == null)) &&
-      !_isPullRefreshing;
+  bool _showShimmer(_LogTab tab) =>
+      (tab.loading || !tab.settled) && !_isPullRefreshing;
+
+  bool get showFuelShimmer => _showShimmer(_fuelTab);
+  bool get showOdometerShimmer => _showShimmer(_odometerTab);
+  bool get showServiceShimmer => _showShimmer(_serviceTab);
+  bool get showContractShimmer => _showShimmer(_contractTab);
 
   /// Wired to the page's RefreshIndicator.
   Future<void> pullRefresh() async {
@@ -119,87 +168,39 @@ class ActivityPageProvider extends ChangeNotifier {
     }
   }
 
-  ///Pagination length
-  static const int _fuelPageSize = 40;
-  static const int _odometerPageSize = 40;
-  static const int _servicePageSize = 40;
-  static const int _contractPageSize = 40;
-
-  int get fuelPageSize => _fuelPageSize;
-  int get odometerPageSize => _odometerPageSize;
-  int get servicePageSize => _servicePageSize;
-  int get contractPageSize => _contractPageSize;
-
-  bool _hasInitialized = false;
-  bool get hasInitialized => _hasInitialized;
+  int get fuelPageSize => _LogTab.pageSize;
+  int get odometerPageSize => _LogTab.pageSize;
+  int get servicePageSize => _LogTab.pageSize;
+  int get contractPageSize => _LogTab.pageSize;
 
   int? _vehicleId;
+
+  /// The vehicle whose logs are listed, null for all of them.
   int? get vehicleId => _vehicleId;
 
-  ///Total Count Initialize
-  int _fuelTotalCount = 0;
-  int get fuelTotalCount => _fuelTotalCount;
+  int get fuelTotalCount => _fuelTab.total;
+  int get fuelStartIndex => _fuelTab.start;
+  int get fuelEndIndex => _fuelTab.end;
+  bool get canFuelNext => _fuelTab.hasNext;
+  bool get canFuelPrevious => _fuelTab.hasPrevious;
 
-  int _odometerTotalCount = 0;
-  int get odometerTotalCount => _odometerTotalCount;
+  int get odometerTotalCount => _odometerTab.total;
+  int get odometerStartIndex => _odometerTab.start;
+  int get odometerEndIndex => _odometerTab.end;
+  bool get canOdometerNext => _odometerTab.hasNext;
+  bool get canOdometerPrevious => _odometerTab.hasPrevious;
 
-  int _serviceTotalCount = 0;
-  int get serviceTotalCount => _serviceTotalCount;
+  int get serviceTotalCount => _serviceTab.total;
+  int get serviceStartIndex => _serviceTab.start;
+  int get serviceEndIndex => _serviceTab.end;
+  bool get canServiceNext => _serviceTab.hasNext;
+  bool get canServicePrevious => _serviceTab.hasPrevious;
 
-  int _contractTotalCount = 0;
-  int get contractTotalCount => _contractTotalCount;
-
-  ///Pagination current indexing -  Fuel Page
-
-  int _fuelCurrentPage = 0;
-  int get fuelStartIndex => (_fuelCurrentPage * _fuelPageSize) + 1;
-  int get fuelEndIndex {
-    final end = (_fuelCurrentPage + 1) * _fuelPageSize;
-    return end > _fuelTotalCount ? _fuelTotalCount : end;
-  }
-
-  bool get canFuelNext =>
-      (_fuelCurrentPage + 1) * _fuelPageSize < _fuelTotalCount;
-  bool get canFuelPrevious => _fuelCurrentPage > 0;
-
-  ///Pagination current indexing -  Odometer Page
-
-  int _odometerCurrentPage = 0;
-  int get odometerStartIndex => (_odometerCurrentPage * _odometerPageSize) + 1;
-  int get odometerEndIndex {
-    final end = (_odometerCurrentPage + 1) * _odometerPageSize;
-    return end > _odometerTotalCount ? _odometerTotalCount : end;
-  }
-
-  bool get canOdometerNext =>
-      (_odometerCurrentPage + 1) * _odometerPageSize < _odometerTotalCount;
-  bool get canOdometerPrevious => _odometerCurrentPage > 0;
-
-  ///Pagination current indexing -  Service Page
-
-  int _serviceCurrentPage = 0;
-  int get serviceStartIndex => (_serviceCurrentPage * _servicePageSize) + 1;
-  int get serviceEndIndex {
-    final end = (_serviceCurrentPage + 1) * _servicePageSize;
-    return end > _serviceTotalCount ? _serviceTotalCount : end;
-  }
-
-  bool get canServiceNext =>
-      (_serviceCurrentPage + 1) * _servicePageSize < _serviceTotalCount;
-  bool get canServicePrevious => _serviceCurrentPage > 0;
-
-  ///Pagination current indexing -  Contract Page
-
-  int _contractCurrentPage = 0;
-  int get contractStartIndex => (_contractCurrentPage * _contractPageSize) + 1;
-  int get contractEndIndex {
-    final end = (_contractCurrentPage + 1) * _contractPageSize;
-    return end > _contractTotalCount ? _contractTotalCount : end;
-  }
-
-  bool get canContractNext =>
-      (_contractCurrentPage + 1) * _contractPageSize < _contractTotalCount;
-  bool get canContractPrevious => _contractCurrentPage > 0;
+  int get contractTotalCount => _contractTab.total;
+  int get contractStartIndex => _contractTab.start;
+  int get contractEndIndex => _contractTab.end;
+  bool get canContractNext => _contractTab.hasNext;
+  bool get canContractPrevious => _contractTab.hasPrevious;
 
   /// Which field each tab's list is currently grouped by — "None" keeps the
   /// plain flat list; the others split that tab's records into collapsible
@@ -337,7 +338,6 @@ class ActivityPageProvider extends ChangeNotifier {
     return grouped;
   }
 
-  /// Filter Length
   int get activeFuelFilterCount => selectedFuelFilters.length;
   bool isFuelFilterSelected(String filter) =>
       selectedFuelFilters.contains(filter);
@@ -354,7 +354,7 @@ class ActivityPageProvider extends ChangeNotifier {
   bool isContractFilterSelected(String filter) =>
       selectedContractFilters.contains(filter);
 
-  /// Update Search
+  /// Searches the open tab for [value], as the user types.
   void updateSearch(String value) {
     final query = value.trim();
     _searchQuery = query;
@@ -364,20 +364,29 @@ class ActivityPageProvider extends ChangeNotifier {
     onRefresh();
   }
 
-  ///Reset Pages
   void _resetPages() {
-    _fuelCurrentPage = 0;
-    _odometerCurrentPage = 0;
-    _serviceCurrentPage = 0;
-    _contractCurrentPage = 0;
+    for (final tab in _tabs) {
+      tab.page = 0;
+    }
   }
 
-  void markInitialized() {
-    _hasInitialized = true;
-  }
-
+  /// Limits every tab to one vehicle, or to none with null. The rows of the
+  /// vehicle shown before are dropped, so they can't be taken for this one's.
   void setVehicleId(int? id) {
+    if (_vehicleId == id) return;
     _vehicleId = id;
+    _dropRows();
+    notifyListeners();
+  }
+
+  void _dropRows() {
+    for (final tab in _tabs) {
+      tab.clear();
+    }
+    modelActivityFuelLog = null;
+    modelActivityOdometerLog = null;
+    modelActivityServiceLog = null;
+    modelActivityContractLog = null;
   }
 
   /// Service-type ids that count as fuel on this database, resolved by id
@@ -422,11 +431,71 @@ class ActivityPageProvider extends ChangeNotifier {
   /// Fuel logs are `fleet.vehicle.log.services` rows too (split from Service
   /// purely by `service_type_id`), so the same `active` field — and the same
   /// "Archived" filter — applies here unchanged.
-  final Map<String, List<dynamic>> fuelFilterDomains = {
+  Map<String, List<dynamic>> get fuelFilterDomains => {
+    ..._periodFilterDomains,
     "Archived": [
       ["active", "=", false],
     ],
   };
+
+  /// `date` on Odoo 17-19, `date_from` on 20 — the same field the dashboard's
+  /// Cost Overview windows on. Set by the fetches, which resolve it anyway;
+  /// the default only covers a filter read before the first fetch.
+  String _logDateField = 'date';
+
+  /// Names of the period filters. Unlike the other filters of a tab, which
+  /// widen the list (OR), a period narrows it (AND) — and "This Month" is a
+  /// two-leaf range that an OR would turn into "every record".
+  static const String todayFilter = 'Today';
+  static const String thisMonthFilter = 'This Month';
+  static const String overdueFilter = 'Overdue';
+
+  /// Filters AND-ed with everything else rather than OR-ed with the other
+  /// ordinary filters. Overdue is two conditions (not finished + date passed)
+  /// that only mean something together.
+  static const Set<String> _periodFilterNames = {
+    todayFilter,
+    thisMonthFilter,
+    overdueFilter,
+  };
+
+  /// The Cost Overview tiles' two windows, so tapping one lands on exactly
+  /// the records that produced its figure.
+  Map<String, List<dynamic>> get _periodFilterDomains {
+    final now = DateTime.now();
+    String day(DateTime d) => d.toIso8601String().substring(0, 10);
+    return {
+      todayFilter: [
+        [_logDateField, '>=', day(now)],
+        [_logDateField, '<=', day(now)],
+      ],
+      thisMonthFilter: [
+        [_logDateField, '>=', day(DateTime(now.year, now.month, 1))],
+        [_logDateField, '<=', day(DateTime(now.year, now.month + 1, 0))],
+      ],
+    };
+  }
+
+  /// Splits [selected] into the OR-ed ordinary filters and the AND-ed period
+  /// filters, in that order.
+  List<dynamic> _combineFilters(
+    Set<String> selected,
+    Map<String, List<dynamic>> domains,
+  ) {
+    final List<List<dynamic>> either = [];
+    final List<dynamic> all = [];
+    for (final filter in selected) {
+      final filterDomain = domains[filter];
+      if (filterDomain == null) continue;
+      final leaves = filterDomain.map((e) => List<dynamic>.from(e));
+      if (_periodFilterNames.contains(filter)) {
+        all.addAll(leaves);
+      } else {
+        either.addAll(leaves);
+      }
+    }
+    return [..._buildDomains(either), ...all];
+  }
 
   /// `fleet.vehicle.odometer` has no `active`/`state` field to filter on —
   /// unlike the other three logs, it was never meant to be archived or move
@@ -438,14 +507,18 @@ class ActivityPageProvider extends ChangeNotifier {
     ],
   };
 
-  Map<String, List<dynamic>> serviceFilterDomains = {
-    /// The dashboard's "Services due" figure: logs still waiting on work.
-    "Due": [
+  Map<String, List<dynamic>> get serviceFilterDomains => {
+    ..._periodFilterDomains,
+
+    /// The dashboard's "Services overdue" figure: logs still waiting on work
+    /// whose date has already passed.
+    overdueFilter: [
       [
         "state",
         "in",
         ["new", "running"],
       ],
+      [_logDateField, '<', DateTime.now().toIso8601String().substring(0, 10)],
     ],
     "Archived": [
       ["active", "=", false],
@@ -461,11 +534,15 @@ class ActivityPageProvider extends ChangeNotifier {
     ],
   };
 
+  /// Contract types with this in their name count as insurance. Odoo ships no
+  /// such type, so its name is whatever the fleet called it.
+  static const String insuranceTypeName = 'insurance';
+
   /// A getter, not a field: "Insurance Expired" compares against today's
   /// date, which a map built once at construction would pin to launch day.
   Map<String, List<dynamic>> get contractFilterDomains1 => {
     "Insurance Expired": [
-      ["cost_subtype_id.name", "=", "Insurance"],
+      ["cost_subtype_id.name", "ilike", insuranceTypeName],
       [
         "expiration_date",
         "<",
@@ -521,7 +598,6 @@ class ActivityPageProvider extends ChangeNotifier {
     return domain;
   }
 
-  /// Contracts Filter Domain
   List<dynamic> _contractFilterDomain() {
     final List<List<dynamic>> orConditions = [];
     final List<List<dynamic>> andConditions = [];
@@ -539,20 +615,9 @@ class ActivityPageProvider extends ChangeNotifier {
     return [...andConditions, ..._buildDomains(orConditions)];
   }
 
-  /// Fuel Filter Domain
-  List<dynamic> _fuelFilterDomain() {
-    final List<List<dynamic>> conditions = [];
+  List<dynamic> _fuelFilterDomain() =>
+      _combineFilters(selectedFuelFilters, fuelFilterDomains);
 
-    for (final filter in selectedFuelFilters) {
-      final filterDomain = fuelFilterDomains[filter];
-      if (filterDomain != null) {
-        conditions.addAll(filterDomain.map((e) => List<dynamic>.from(e)));
-      }
-    }
-    return _buildDomains(conditions);
-  }
-
-  /// Odometer Filter Domain
   List<dynamic> _odometerFilterDomain() {
     final List<List<dynamic>> conditions = [];
 
@@ -565,20 +630,9 @@ class ActivityPageProvider extends ChangeNotifier {
     return _buildDomains(conditions);
   }
 
-  /// Service Filter Domain
-  List<dynamic> _serviceFilterDomain() {
-    final List<List<dynamic>> conditions = [];
+  List<dynamic> _serviceFilterDomain() =>
+      _combineFilters(selectedServiceFilters, serviceFilterDomains);
 
-    for (final filter in selectedServiceFilters) {
-      final filterDomain = serviceFilterDomains[filter];
-      if (filterDomain != null) {
-        conditions.addAll(filterDomain.map((e) => List<dynamic>.from(e)));
-      }
-    }
-    return _buildDomains(conditions);
-  }
-
-  /// Toggle filter Fuel
   void toggleFuelFilter(String filter) {
     selectedFuelFilters.contains(filter)
         ? selectedFuelFilters.remove(filter)
@@ -586,7 +640,6 @@ class ActivityPageProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggle filter Odometer
   void toggleOdometerFilter(String filter) {
     selectedOdometerFilters.contains(filter)
         ? selectedOdometerFilters.remove(filter)
@@ -594,7 +647,6 @@ class ActivityPageProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggle filter Service
   void toggleServiceFilter(String filter) {
     selectedServiceFilters.contains(filter)
         ? selectedServiceFilters.remove(filter)
@@ -602,7 +654,6 @@ class ActivityPageProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggle filter Contract
   void toggleContractFilter(String filter) {
     selectedContractFilters.contains(filter)
         ? selectedContractFilters.remove(filter)
@@ -610,60 +661,18 @@ class ActivityPageProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchUserDetails() async {
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? dbName = prefs.getString('database');
-      final String? serverUrl = prefs.getString('serverUrl');
-      final String? email = prefs.getString('email');
-      final String? password = prefs.getString('password');
-      final int? id = prefs.getInt('sessionUserId');
-      if ([dbName, serverUrl, email, password, id].contains(null)) return;
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-
-      final List<dynamic> users = await odooClient({
-        'model': 'res.users',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'domain': [
-            ['id', '=', id],
-          ],
-          'fields': ['name', 'image_1920'],
-        },
-      });
-
-      if (users.isNotEmpty) {
-        final user = users.first;
-        userName = user['name'] ?? "-";
-
-        final String? imageBase64 = user['image_1920'];
-        if (imageBase64 != null && imageBase64.isNotEmpty) {
-          try {
-            uint8list = base64Decode(imageBase64);
-          } catch (_) {
-            uint8list = null;
-          }
-        } else {
-          uint8list = null;
-        }
-
-        notifyListeners();
-      }
-    } catch (e) {}
-  }
-
+  /// Shows the tab at [index]. Each tab starts without the search typed for
+  /// the one before, and on its first page.
   void setSelectedActivityLog(int index) {
     if (selectedActivityIndex == index) return;
     selectedActivityIndex = index;
+    _searchQuery = '';
     searchActivityText.clear();
-    _odometerCurrentPage = 0;
+    _resetPages();
     notifyListeners();
     onRefresh();
   }
 
-  /// Clear Filters
   void clearFuelFilters() {
     selectedFuelFilters.clear();
     notifyListeners();
@@ -751,408 +760,355 @@ class ActivityPageProvider extends ChangeNotifier {
     ];
   }
 
-  /// Pagination reset (Fuel)
-  void resetFuelPagination() {
-    _fuelCurrentPage = 0;
-    _fuelTotalCount = 0;
-  }
-
-  /// Pagination reset (Odometer)
-  void resetOdometerPagination() {
-    _odometerCurrentPage = 0;
-    _odometerTotalCount = 0;
-  }
-
-  /// Pagination reset (Service)
-  void resetServicePagination() {
-    _serviceCurrentPage = 0;
-    _serviceTotalCount = 0;
-  }
-
-  /// Pagination reset (Contract)
-  void resetContractPagination() {
-    _contractCurrentPage = 0;
-    _contractTotalCount = 0;
-  }
+  void resetFuelPagination() => _fuelTab.backToFirstPage();
+  void resetOdometerPagination() => _odometerTab.backToFirstPage();
+  void resetServicePagination() => _serviceTab.backToFirstPage();
+  void resetContractPagination() => _contractTab.backToFirstPage();
 
   /// Clear and Reload (Fuel)
   Future<void> clearFuelFiltersAndReload() async {
+    _searchQuery = '';
+    searchActivityText.clear();
     selectedFuelFilters.clear();
-    _fuelCurrentPage = 0;
-    _fuelTotalCount = 0;
+    _fuelGroupBy = FuelGroupBy.none;
+    _fuelTab.backToFirstPage();
     await fetchFuelLogActivity(resetPage: true);
     notifyListeners();
   }
 
   /// Clear and Reload (Odometer)
   Future<void> clearOdometerFiltersAndReload() async {
+    _searchQuery = '';
+    searchActivityText.clear();
     selectedOdometerFilters.clear();
-    _odometerCurrentPage = 0;
-    _odometerTotalCount = 0;
+    _odometerGroupBy = OdometerGroupBy.none;
+    _odometerTab.backToFirstPage();
     await fetchOdometerActivityDetails(resetPage: true);
     notifyListeners();
   }
 
   /// Clear and Reload (Service)
   Future<void> clearServiceFiltersAndReload() async {
+    _searchQuery = '';
+    searchActivityText.clear();
     selectedServiceFilters.clear();
-    _serviceCurrentPage = 0;
-    _serviceTotalCount = 0;
+    _serviceGroupBy = ServiceGroupBy.none;
+    _serviceTab.backToFirstPage();
     await fetchServiceActivityDetails(resetPage: true);
     notifyListeners();
   }
 
   /// Clear and Reload (Contract)
   Future<void> clearContractFiltersAndReload() async {
+    _searchQuery = '';
+    searchActivityText.clear();
     selectedContractFilters.clear();
-    _contractCurrentPage = 0;
-    _contractTotalCount = 0;
+    _contractGroupBy = ContractGroupBy.none;
+    _contractTab.backToFirstPage();
     await fetchContractActivityDetails(resetPage: true);
     notifyListeners();
   }
 
-  /// Fetch Fuel Activity Details
-  Future<void> fetchFuelLogActivity({bool resetPage = false}) async {
-    if (resetPage) _fuelCurrentPage = 0;
-    final token = ++_fuelToken;
-    try {
-      isFuelDataLoading = true;
-      notifyListeners();
+  /// Loads the page [tab] is on: the number of records matching the domain,
+  /// then the rows themselves, handed to [show] together with that number.
+  ///
+  /// When the load fails, the rows already on screen stay as long as they are
+  /// for the same vehicle, search and filters, on the page they belong to.
+  /// Otherwise [show] is called with null. Either way [_LogTab.error] says
+  /// what went wrong.
+  Future<void> _load(
+    _LogTab tab, {
+    required bool resetPage,
+    required Set<String> filters,
+    required String model,
+    required Future<_LogQuery?> Function() prepare,
+    required void Function(List<Map<String, dynamic>>? rows) show,
+  }) async {
+    if (resetPage) tab.page = 0;
+    final token = ++tab.token;
+    bool isStale() => token != tab.token;
 
-      final odooClient = await OdooSessionManager.callKwWithCompany;
+    final request = [_vehicleId, _searchQuery, ...filters].join('|');
+    String? key;
+    tab.loading = true;
+    notifyListeners();
+    try {
+      key = '${await currentDataScope()}|$request';
+      final query = await prepare();
+      if (isStale()) return;
+
+      var total = 0;
+      var rows = const <Map<String, dynamic>>[];
+      if (query != null) {
+        total =
+            await OdooSessionManager.callKwWithCompany({
+                  'model': model,
+                  'method': 'search_count',
+                  'args': [query.domain],
+                  'kwargs': {},
+                })
+                as int;
+        if (isStale()) return;
+
+        /// Records deleted meanwhile can leave the page behind the last one.
+        tab.page = min(tab.page, max(0, (total - 1) ~/ _LogTab.pageSize));
+
+        final response = await OdooSessionManager.callKwWithCompany({
+          'model': model,
+          'method': 'search_read',
+          'args': [],
+          'kwargs': {
+            'domain': query.domain,
+            'limit': _LogTab.pageSize,
+            'offset': tab.page * _LogTab.pageSize,
+            'order': query.order,
+            'fields': query.fields,
+          },
+        });
+        if (isStale()) return;
+        rows = List<Map<String, dynamic>>.from(response as List);
+      }
+
+      show(rows);
+      tab
+        ..total = total
+        ..shownTotal = total
+        ..shownPage = tab.page
+        ..shownKey = key
+        ..error = null;
+    } on AccountChangedException {
+      /// The next account starts from the skeleton with a load of its own.
+      if (!isStale()) tab.token++;
+    } catch (e) {
+      if (isStale()) return;
+      tab.error = OdooErrorText.message(e);
+      if (key != null && tab.shownKey == key) {
+        tab
+          ..page = tab.shownPage
+          ..total = tab.shownTotal;
+      } else {
+        show(null);
+        tab
+          ..backToFirstPage()
+          ..shownKey = null;
+      }
+    } finally {
+      if (!isStale()) {
+        tab
+          ..loading = false
+          ..settled = true;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Loads the page of fuel logs the Fuel tab is on.
+  Future<void> fetchFuelLogActivity({bool resetPage = false}) => _load(
+    _fuelTab,
+    resetPage: resetPage,
+    filters: selectedFuelFilters,
+    model: 'fleet.vehicle.log.services',
+    prepare: () async {
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
       final List<int> fuelTypeIds = await _loadFuelTypeIds();
       final dateField = await OdooSessionManager.fleetServiceDateField();
+      _logDateField = dateField;
 
       /// Nothing is configured as fuel on this database, so nothing can match.
       /// Short-circuit rather than sending `('service_type_id', 'in', [])`.
-      if (fuelTypeIds.isEmpty) {
-        if (token != _fuelToken) return;
-        _fuelTotalCount = 0;
-        modelActivityFuelLog = ModelActivityFuelLog.fromList(const []);
-        return;
-      }
+      if (fuelTypeIds.isEmpty) return null;
 
-      final count = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'search_count',
-        'args': [
-          [
-            ..._vehicleDomain(),
-            ..._fuelSearchDomain(),
-            ..._fuelTypeDomain(fuelTypeIds),
-            ..._fuelFilterDomain(),
-          ],
+      return _LogQuery(
+        domain: [
+          ..._vehicleDomain(),
+          ..._fuelSearchDomain(),
+          ..._fuelTypeDomain(fuelTypeIds),
+          ..._fuelFilterDomain(),
         ],
-      });
-
-      if (token != _fuelToken) return;
-      _fuelTotalCount = count as int;
-
-      final offset = _fuelCurrentPage * _fuelPageSize;
-
-      final response = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'domain': [
-            ..._vehicleDomain(),
-            ..._fuelSearchDomain(),
-            ..._fuelTypeDomain(fuelTypeIds),
-            ..._fuelFilterDomain(),
-          ],
-
-          'limit': _fuelPageSize,
-          'offset': offset,
-          'fields': [
-            'id',
-            dateField,
-            'description',
-            'service_type_id',
-            'vehicle_id',
-            'purchaser_id',
-            if (hasHrFleet) 'purchaser_employee_id',
-            'vendor_id',
-            'inv_ref',
-            'notes',
-            'amount',
-            'currency_id',
-            'state',
-          ],
-        },
-      });
-
-      if (token != _fuelToken) return;
-      modelActivityFuelLog = ModelActivityFuelLog.fromList(
-        _withNormalizedDate(response, dateField),
+        order: '$dateField desc, id desc',
+        fields: [
+          'id',
+          dateField,
+          'description',
+          'service_type_id',
+          'vehicle_id',
+          'purchaser_id',
+          if (hasHrFleet) 'purchaser_employee_id',
+          'vendor_id',
+          'inv_ref',
+          'notes',
+          'amount',
+          'currency_id',
+          'state',
+        ],
       );
-    } catch (e) {
-    } finally {
-      if (token == _fuelToken) {
-        isFuelDataLoading = false;
-        notifyListeners();
-      }
-    }
-  }
+    },
+    show: (rows) => modelActivityFuelLog = rows == null
+        ? null
+        : ModelActivityFuelLog.fromList(
+            _withNormalizedDate(rows, _logDateField),
+          ),
+  );
 
-  /// Fetch Odometer Activity Details
-  Future<void> fetchOdometerActivityDetails({bool resetPage = false}) async {
-    if (resetPage) _odometerCurrentPage = 0;
-    final token = ++_odometerToken;
-
-    try {
-      isOdometerDataLoading = true;
-      notifyListeners();
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
+  /// Loads the page of readings the Odometer tab is on.
+  Future<void> fetchOdometerActivityDetails({bool resetPage = false}) => _load(
+    _odometerTab,
+    resetPage: resetPage,
+    filters: selectedOdometerFilters,
+    model: 'fleet.vehicle.odometer',
+    prepare: () async {
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-
-      final count = await odooClient({
-        'model': 'fleet.vehicle.odometer',
-        'method': 'search_count',
-        'args': [
-          [
-            ..._vehicleDomain(),
-            ..._odometerSearchDomain(),
-            ..._odometerFilterDomain(),
-          ],
+      return _LogQuery(
+        domain: [
+          ..._vehicleDomain(),
+          ..._odometerSearchDomain(),
+          ..._odometerFilterDomain(),
         ],
-        'kwargs': {},
-      });
+        order: 'date desc, id desc',
+        fields: [
+          'id',
+          'name',
+          'date',
+          'vehicle_id',
+          'driver_id',
+          if (hasHrFleet) 'driver_employee_id',
+          'value',
+          'unit',
+        ],
+      );
+    },
+    show: (rows) => modelActivityOdometerLog = rows == null
+        ? null
+        : ModelActivityOdometerLog.fromJson(rows),
+  );
 
-      if (token != _odometerToken) return;
-      _odometerTotalCount = count as int;
-
-      final offset = _odometerCurrentPage * _odometerPageSize;
-
-      final response = await odooClient({
-        'model': 'fleet.vehicle.odometer',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'domain': [
-            ..._vehicleDomain(),
-            ..._odometerSearchDomain(),
-            ..._odometerFilterDomain(),
-          ],
-          'limit': _odometerPageSize,
-          'offset': offset,
-          'fields': [
-            'id',
-            'name',
-            'date',
-            'vehicle_id',
-            'driver_id',
-            if (hasHrFleet) 'driver_employee_id',
-            'value',
-            'unit',
-          ],
-        },
-      });
-
-      if (token != _odometerToken) return;
-      modelActivityOdometerLog = ModelActivityOdometerLog.fromJson(response);
-    } catch (e) {
-      /// Keep whatever is on screen; the loading state still clears below.
-    } finally {
-      if (token == _odometerToken) {
-        isOdometerInitialLoad = false;
-        isOdometerDataLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  /// Fetch Service Activity Details
-  Future<void> fetchServiceActivityDetails({bool resetPage = false}) async {
-    if (resetPage) _serviceCurrentPage = 0;
-    final token = ++_serviceToken;
-    try {
-      isServiceDataLoading = true;
-      notifyListeners();
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-
+  /// Loads the page of service logs the Service tab is on.
+  Future<void> fetchServiceActivityDetails({bool resetPage = false}) => _load(
+    _serviceTab,
+    resetPage: resetPage,
+    filters: selectedServiceFilters,
+    model: 'fleet.vehicle.log.services',
+    prepare: () async {
       /// Fuel logs live in this same model, so the Service tab has to exclude
       /// whatever the Fuel tab claims — otherwise every refuelling record is
       /// counted and listed twice, once per tab.
       final List<int> fuelTypeIds = await _loadFuelTypeIds();
       final dateField = await OdooSessionManager.fleetServiceDateField();
+      _logDateField = dateField;
 
-      final count = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'search_count',
-        'args': [
-          [
-            ..._vehicleDomain(),
-            ..._serviceSearchDomain(),
-            ..._serviceFilterDomain(),
-            ..._nonFuelTypeDomain(fuelTypeIds),
-          ],
+      return _LogQuery(
+        domain: [
+          ..._vehicleDomain(),
+          ..._serviceSearchDomain(),
+          ..._serviceFilterDomain(),
+          ..._nonFuelTypeDomain(fuelTypeIds),
         ],
-        'kwargs': {},
-      });
-      if (token != _serviceToken) return;
-      _serviceTotalCount = count as int;
-      final offset = _serviceCurrentPage * _servicePageSize;
-      final response = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'domain': [
-            ..._vehicleDomain(),
-            ..._serviceSearchDomain(),
-            ..._serviceFilterDomain(),
-            ..._nonFuelTypeDomain(fuelTypeIds),
-          ],
-          'limit': _servicePageSize,
-          'offset': offset,
-          'fields': [
-            'id',
-            dateField,
-            'description',
-            'service_type_id',
-            'vehicle_id',
-            'purchaser_id',
-            'vendor_id',
-            'amount',
-            'currency_id',
-            'state',
-          ],
-        },
-      });
-
-      if (token != _serviceToken) return;
-      modelActivityServiceLog = ModelActivityServiceLog.fromJson(
-        _withNormalizedDate(response, dateField),
+        order: '$dateField desc, id desc',
+        fields: [
+          'id',
+          dateField,
+          'description',
+          'service_type_id',
+          'vehicle_id',
+          'purchaser_id',
+          'vendor_id',
+          'amount',
+          'currency_id',
+          'state',
+        ],
       );
-    } catch (e) {
-      /// Keep whatever is on screen; the loading state still clears below.
-    } finally {
-      if (token == _serviceToken) {
-        isServiceInitialLoad = false;
-        isServiceDataLoading = false;
-        notifyListeners();
-      }
-    }
-  }
+    },
+    show: (rows) => modelActivityServiceLog = rows == null
+        ? null
+        : ModelActivityServiceLog.fromJson(
+            _withNormalizedDate(rows, _logDateField),
+          ),
+  );
 
-  /// Fetch Contracts Activity Details
-  Future<void> fetchContractActivityDetails({bool resetPage = false}) async {
-    if (resetPage) _contractCurrentPage = 0;
-    final token = ++_contractToken;
-    try {
-      isContractDataLoading = true;
-      notifyListeners();
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final count = await odooClient({
-        'model': 'fleet.vehicle.log.contract',
-        'method': 'search_count',
-        'args': [
-          [
-            ..._vehicleDomain(),
-            ..._contractSearchDomain(),
-            ..._contractFilterDomain(),
-          ],
-        ],
-        'kwargs': {},
-      });
-      if (token != _contractToken) return;
-      _contractTotalCount = count as int;
-      final offset = _contractCurrentPage * _contractPageSize;
-      final response = await odooClient({
-        'model': 'fleet.vehicle.log.contract',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'domain': [
-            ..._vehicleDomain(),
-            ..._contractSearchDomain(),
-            ..._contractFilterDomain(),
-          ],
-          'limit': _contractPageSize,
-          'offset': offset,
-          'fields': [
-            'id',
-            'name',
-            'start_date',
-            'expiration_date',
-            'vehicle_id',
-            'insurer_id',
-            'purchaser_id',
-            'cost_generated',
-            'currency_id',
-            'state',
-          ],
-        },
-      });
-      if (token != _contractToken) return;
-      modelActivityContractLog = ModelActivityContractLog.fromJson(response);
-    } catch (e) {
-      /// Keep whatever is on screen; the loading state still clears below.
-    } finally {
-      if (token == _contractToken) {
-        isContractInitialLoad = false;
-        isContractDataLoading = false;
-        notifyListeners();
-      }
-    }
-  }
+  /// Loads the page of contracts the Contracts tab is on.
+  Future<void> fetchContractActivityDetails({bool resetPage = false}) => _load(
+    _contractTab,
+    resetPage: resetPage,
+    filters: selectedContractFilters,
+    model: 'fleet.vehicle.log.contract',
+    prepare: () async => _LogQuery(
+      domain: [
+        ..._vehicleDomain(),
+        ..._contractSearchDomain(),
+        ..._contractFilterDomain(),
+      ],
 
-  /// Next & previous of pagination (Fuel)
+      /// Odoo's own order, with the id added so that contracts with the same
+      /// date keep their place from one page to the next.
+      order: 'state desc, expiration_date, id',
+      fields: const [
+        'id',
+        'name',
+        'start_date',
+        'expiration_date',
+        'vehicle_id',
+        'insurer_id',
+        'purchaser_id',
+        'cost_generated',
+        'cost_frequency',
+        'currency_id',
+        'state',
+      ],
+    ),
+    show: (rows) => modelActivityContractLog = rows == null
+        ? null
+        : ModelActivityContractLog.fromJson(rows),
+  );
+
   Future<void> nextFuelPage() async {
     if (!canFuelNext) return;
-    _fuelCurrentPage++;
+    _fuelTab.page++;
     await fetchFuelLogActivity();
   }
 
   Future<void> previousFuelPage() async {
     if (!canFuelPrevious) return;
-    _fuelCurrentPage--;
+    _fuelTab.page--;
     await fetchFuelLogActivity();
   }
 
-  /// Next & previous of pagination (Odometer)
   Future<void> nextOdometerPage() async {
     if (!canOdometerNext) return;
-    _odometerCurrentPage++;
+    _odometerTab.page++;
     await fetchOdometerActivityDetails();
   }
 
   Future<void> previousOdometerPage() async {
     if (!canOdometerPrevious) return;
-    _odometerCurrentPage--;
+    _odometerTab.page--;
     await fetchOdometerActivityDetails();
   }
 
-  /// Next & previous of pagination (Services)
   Future<void> nextServicePage() async {
     if (!canServiceNext) return;
-    _serviceCurrentPage++;
+    _serviceTab.page++;
     await fetchServiceActivityDetails();
   }
 
   Future<void> previousServicePage() async {
     if (!canServicePrevious) return;
-    _serviceCurrentPage--;
+    _serviceTab.page--;
     await fetchServiceActivityDetails();
   }
 
-  /// Next & previous of pagination (Contracts)
   Future<void> nextContractPage() async {
     if (!canContractNext) return;
-    _contractCurrentPage++;
+    _contractTab.page++;
     await fetchContractActivityDetails();
   }
 
   Future<void> previousContractPage() async {
     if (!canContractPrevious) return;
-    _contractCurrentPage--;
+    _contractTab.page--;
     await fetchContractActivityDetails();
   }
 
-  /// Refresh setting according to index
+  /// Loads the selected tab again.
   Future<void> onRefresh() async {
     switch (selectedActivityIndex) {
       case 0:
@@ -1195,11 +1151,10 @@ class ActivityPageProvider extends ChangeNotifier {
     onRefresh();
   }
 
-  /// Clear while Logout
+  /// Forgets everything of the account being left.
   void clearOnLogout() {
-    userName = "-";
-    uint8list = null;
     _vehicleId = null;
+    _dropRows();
 
     _searchQuery = "";
     searchActivityText.clear();
@@ -1215,27 +1170,6 @@ class ActivityPageProvider extends ChangeNotifier {
     _contractGroupBy = ContractGroupBy.none;
 
     selectedActivityIndex = 0;
-    _hasInitialized = false;
-    isOdometerInitialLoad = true;
-
-    _fuelCurrentPage = 0;
-    _fuelTotalCount = 0;
-
-    _odometerCurrentPage = 0;
-    _odometerTotalCount = 0;
-
-    resetServicePagination();
-    resetContractPagination();
-
-    modelActivityFuelLog = null;
-    modelActivityOdometerLog = null;
-    modelActivityServiceLog = null;
-    modelActivityContractLog = null;
-
-    isFuelDataLoading = false;
-    isOdometerDataLoading = false;
-    isServiceDataLoading = false;
-    isContractDataLoading = false;
 
     notifyListeners();
   }
@@ -1246,24 +1180,36 @@ class ActivityPageProvider extends ChangeNotifier {
     super.dispose();
   }
 
-  /// For Test Case
-  @protected
+  @visibleForTesting
   void setFuelTotalCountForTest(int value) {
-    _fuelTotalCount = value;
+    _fuelTab.total = value;
   }
 
-  @protected
+  @visibleForTesting
   void setOdometerTotalCountForTest(int value) {
-    _odometerTotalCount = value;
+    _odometerTab.total = value;
   }
 
-  @protected
+  @visibleForTesting
   void setServiceTotalCountForTest(int value) {
-    _serviceTotalCount = value;
+    _serviceTab.total = value;
   }
 
-  @protected
+  @visibleForTesting
   void setContractTotalCountForTest(int value) {
-    _contractTotalCount = value;
+    _contractTab.total = value;
   }
+}
+
+/// What a tab asks Odoo for.
+class _LogQuery {
+  const _LogQuery({
+    required this.domain,
+    required this.order,
+    required this.fields,
+  });
+
+  final List<dynamic> domain;
+  final String order;
+  final List<String> fields;
 }

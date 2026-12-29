@@ -1,8 +1,7 @@
-import 'dart:developer';
-
 import 'package:flutter/foundation.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
+/// Whether the user belongs to Odoo's fleet user or fleet manager group.
 class FleetPermissionProvider extends ChangeNotifier {
   bool isCheckingg = false;
   bool checkedOnces = false;
@@ -20,11 +19,16 @@ class FleetPermissionProvider extends ChangeNotifier {
   bool get isAccessDenied =>
       checkedOnces && !isLoading && !permissionCheckFailed && !canAccessFleet;
 
+  /// Raised by every new check and by a sign-out, so that an answer for the
+  /// previous account is dropped.
+  int _run = 0;
+
   bool get hasChecked => checkedOnces;
   bool get isChecking => isCheckingg;
 
   Future<void> _checkPermission() async {
     if (isCheckingg) return;
+    final run = ++_run;
 
     isCheckingg = true;
     isLoading = true;
@@ -33,6 +37,10 @@ class FleetPermissionProvider extends ChangeNotifier {
 
     bool hasFleetAdmin = false;
     bool hasFleetUser = false;
+
+    /// The session was revoked and the app is already heading to Server
+    /// Setup: keep the loading state so no Access Denied card flashes first.
+    bool sessionExpired = false;
 
     try {
       final client = await OdooSessionManager.getClient();
@@ -43,6 +51,7 @@ class FleetPermissionProvider extends ChangeNotifier {
         canAccessFleet = false;
         isFleetAdmin = false;
         permissionCheckFailed = true;
+        sessionExpired = await OdooSessionManager.expireIfRevoked();
         return;
       }
 
@@ -81,17 +90,26 @@ class FleetPermissionProvider extends ChangeNotifier {
           'args': ['fleet.fleet_group_user'],
         });
       }
+      if (run != _run) return;
       isFleetAdmin = hasFleetAdmin;
       canAccessFleet = hasFleetAdmin || hasFleetUser;
-    } catch (e) {
+    } catch (_) {
+      if (run != _run) return;
       canAccessFleet = false;
       isFleetAdmin = false;
       permissionCheckFailed = true;
+
+      /// An unexplained failure may be a session the server has revoked
+      /// (e.g. "Log out from all devices"); if so, sign out instead of
+      /// leaving the user on an Access Denied card.
+      sessionExpired = await OdooSessionManager.expireIfRevoked();
     } finally {
-      checkedOnces = true;
-      isCheckingg = false;
-      isLoading = false;
-      notifyListeners();
+      if (run == _run) {
+        isCheckingg = false;
+        checkedOnces = !sessionExpired;
+        isLoading = sessionExpired;
+        notifyListeners();
+      }
     }
   }
 
@@ -132,7 +150,10 @@ class FleetPermissionProvider extends ChangeNotifier {
     canAccessFleet = true;
   }
 
+  /// Forgets the answer for the account that is signing out.
   void clearOnLogout() {
+    _run++;
+    isFleetAdmin = false;
     checkedOnces = false;
     isCheckingg = false;
     canAccessFleet = false;

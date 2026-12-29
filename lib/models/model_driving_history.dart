@@ -1,5 +1,6 @@
 import 'package:mobo_projects/core/utils/app_date.dart';
 
+/// Who drove which vehicle, and when.
 class ModelDrivingHistory {
   ModelDrivingHistory({required this.length, required this.records});
 
@@ -21,6 +22,7 @@ class ModelDrivingHistory {
   };
 }
 
+/// One period a driver had a vehicle.
 class Record {
   Record({
     required this.id,
@@ -89,6 +91,7 @@ class Record {
   String get safeDateEnd => dateEnd == null ? "-" : AppDate.format(dateEnd);
 }
 
+/// The id and name of a linked record.
 class Id {
   Id({required this.id, required this.displayName});
 

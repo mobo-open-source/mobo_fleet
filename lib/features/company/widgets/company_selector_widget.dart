@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../../shared/widgets/toggles/mobo_checkbox.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../../core/services/session_service.dart';
@@ -83,7 +84,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
         }
 
         if (provider.companies.isEmpty) {
-          return _buildEmptyState(context);
+          return _buildEmptyState(context, provider);
         }
 
         return _buildCompactDropdown(context, provider);
@@ -99,8 +100,8 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
         color: isDark ? Colors.grey[900] : Colors.white,
         border: Border.all(
           color: isDark
-              ? Colors.white.withOpacity(0.08)
-              : Colors.black.withOpacity(0.06),
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
         ),
         borderRadius: BorderRadius.circular(20),
       ),
@@ -130,16 +131,19 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
-  Widget _buildEmptyState(BuildContext context) {
+  /// No company to show: none in Odoo, or a load that failed, which a tap
+  /// tries again.
+  Widget _buildEmptyState(BuildContext context, CompanyProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
+    final failed = provider.error != null;
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: isDark ? Colors.grey[900] : Colors.white,
         border: Border.all(
           color: isDark
-              ? Colors.white.withOpacity(0.08)
-              : Colors.black.withOpacity(0.06),
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
         ),
         borderRadius: BorderRadius.circular(20),
       ),
@@ -147,19 +151,28 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.apartment_rounded,
+            failed ? Icons.refresh : Icons.apartment_rounded,
             size: 14,
             color: isDark ? Colors.white70 : Colors.black54,
           ),
           const SizedBox(width: 8),
           Text(
-            'No companies',
+            failed ? 'Retry' : 'No companies',
             style: TextStyle(
               fontSize: 12,
               color: isDark ? Colors.white70 : Colors.black87,
             ),
           ),
         ],
+      ),
+    );
+    if (!failed) return pill;
+    return Tooltip(
+      message: provider.error,
+      child: InkWell(
+        onTap: provider.initialize,
+        borderRadius: BorderRadius.circular(20),
+        child: pill,
       ),
     );
   }
@@ -181,8 +194,8 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
           color: isDark ? Colors.grey[900] : Colors.white,
           border: Border.all(
             color: isDark
-                ? Colors.white.withOpacity(0.08)
-                : Colors.black.withOpacity(0.06),
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.06),
           ),
           borderRadius: BorderRadius.circular(20),
         ),
@@ -205,21 +218,11 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
             ),
             const SizedBox(width: 4),
 
-            /// Show subtle loading spinner while provider is fetching from server
-            if (provider.isLoading || provider.isSwitching) ...[
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isDark ? Colors.white60 : Colors.black45,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Icon(Icons.keyboard_arrow_down_rounded, color: textColor, size: 18),
+            HugeIcon(
+              icon: HugeIcons.strokeRoundedArrowDown01,
+              color: textColor,
+              size: 18,
+            ),
           ],
         ),
       ),
@@ -227,14 +230,9 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
   }
 
   void _showDropdownMenu(BuildContext context, CompanyProvider provider) async {
-    /// Always refetch on open to ensure we display up-to-date companies
-    /// Fire-and-forget so the UI opens immediately but shows a spinner while loading
-    /// This will set provider.isLoading = true and the compact button shows spinner
-    /// The dropdown content will rebuild via Provider/Consumer if used inside
-    /// broader widgets; here we keep it simple and rely on provider state
-    /// management to refresh the entries.
-    /// ignore: unawaited_futures
-    provider.initialize();
+    /// Always read again on open, for companies added in Odoo since. The list
+    /// opens at once and follows the provider.
+    unawaited(provider.initialize());
     final screenSize = MediaQuery.of(context).size;
 
     /// Use bottom sheet on very narrow screens
@@ -329,6 +327,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
   }
 }
 
+/// The list of companies shown when the selector is opened.
 class _CompanyDropdownContent extends StatefulWidget {
   final CompanyProvider provider;
   final VoidCallback? onCompanyChanged;
@@ -354,17 +353,17 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
   @override
   void initState() {
     super.initState();
-    _tempSelectedCompanyId = widget.provider.selectedCompanyId ?? -1;
-    _tempAllowedCompanyIds = widget.provider.selectedAllowedCompanyIds.toSet();
+    _showCurrentSelection();
   }
 
   void _onConfirm() async {
+    final provider = widget.provider;
+
     /// If nothing changed, just close
-    final noActiveChange =
-        _tempSelectedCompanyId == widget.provider.selectedCompanyId;
+    final noActiveChange = _tempSelectedCompanyId == provider.selectedCompanyId;
     final noAllowedChange = _setEquals(
       _tempAllowedCompanyIds,
-      widget.provider.selectedAllowedCompanyIds.toSet(),
+      provider.selectedAllowedCompanyIds.toSet(),
     );
     if (noActiveChange && noAllowedChange) {
       if (mounted) Navigator.pop(context);
@@ -372,30 +371,60 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
     }
 
     setState(() => _applying = true);
-    bool changed = false;
-
+    final allowed = _tempAllowedCompanyIds.toList();
+    var switched = true;
     try {
-      /// 1. Switch active company if changed
-      if (!noActiveChange) {
-        await widget.provider.switchCompany(_tempSelectedCompanyId);
-        changed = true;
-      }
-
-      if (!noAllowedChange) {
-        await widget.provider.setAllowedCompanies(
-          _tempAllowedCompanyIds.toList(),
+      if (noActiveChange) {
+        await provider.setAllowedCompanies(allowed);
+      } else {
+        switched = await provider.switchCompany(
+          _tempSelectedCompanyId,
+          allowed: allowed,
         );
-        changed = true;
-      }
-
-      if (changed) {
-        widget.onCompanyChanged?.call();
       }
     } finally {
-      if (mounted) {
-        setState(() => _applying = false);
-        Navigator.pop(context);
-      }
+      if (mounted) setState(() => _applying = false);
+    }
+
+    if (switched) widget.onCompanyChanged?.call();
+    if (!mounted) return;
+    if (switched) {
+      Navigator.pop(context);
+    } else {
+      /// Still in the old company: the banner above the list says why.
+      setState(_showCurrentSelection);
+    }
+  }
+
+  void _showCurrentSelection() {
+    _tempSelectedCompanyId = widget.provider.selectedCompanyId ?? -1;
+    _tempAllowedCompanyIds = widget.provider.selectedAllowedCompanyIds.toSet();
+  }
+
+  /// Goes back to the company and the visible companies Odoo has for the user.
+  Future<void> _onReset() async {
+    final provider = widget.provider;
+    final before = provider.selectedCompanyId;
+    final allowedBefore = provider.selectedAllowedCompanyIds.toSet();
+
+    setState(() => _resetting = true);
+    await provider.initialize(fromServer: true);
+
+    final failed = provider.error != null;
+    final changed =
+        before != provider.selectedCompanyId ||
+        !_setEquals(allowedBefore, provider.selectedAllowedCompanyIds.toSet());
+    if (changed) widget.onCompanyChanged?.call();
+    if (!mounted) return;
+    setState(() {
+      _resetting = false;
+      _showCurrentSelection();
+    });
+
+    /// A failure is shown in the banner above the list.
+    final appContext = navigatorKey.currentContext;
+    if (!failed && !changed && appContext != null && appContext.mounted) {
+      CustomSnackbar.showSuccess(appContext, 'Synced with server');
     }
   }
 
@@ -405,7 +434,12 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.provider,
+    builder: (context, _) => _buildContent(context),
+  );
+
+  Widget _buildContent(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).primaryColor;
 
@@ -441,7 +475,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                         fontSize: 12,
                         color: isDark ? Colors.white70 : Colors.black87,
                       ),
-                      maxLines: 2,
+                      maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -469,14 +503,13 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                     vertical: 6,
                   ),
                   child: Material(
+                    /// The selected row is a brand tint in both themes.
                     color: isActive
-                        ? (isDark
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : primaryColor.withValues(alpha: 0.1))
+                        ? primaryColor.withValues(alpha: 0.1)
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(14),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(14),
                       onTap: _applying
                           ? null
                           : () {
@@ -500,9 +533,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                   fontWeight: isActive
                                       ? FontWeight.w600
                                       : FontWeight.normal,
-                                  color: isDark
-                                      ? Colors.white70
-                                      : Colors.black87,
+                                  color: isDark ? Colors.white : Colors.black87,
                                 ),
                               ),
                             ),
@@ -554,47 +585,14 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
 
           /// Action Buttons
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Row(
               children: [
                 Expanded(
                   child: SizedBox(
                     height: 48,
                     child: OutlinedButton(
-                      onPressed: (_applying || _resetting)
-                          ? null
-                          : () async {
-                              setState(() => _resetting = true);
-                              try {
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                await prefs.remove(
-                                  'selected_allowed_company_ids',
-                                );
-                                await prefs.remove('selected_company_id');
-
-                                await widget.provider.initialize();
-                                if (mounted) {
-                                  setState(() {
-                                    _tempSelectedCompanyId =
-                                        widget.provider.selectedCompanyId ?? -1;
-                                    _tempAllowedCompanyIds = widget
-                                        .provider
-                                        .selectedAllowedCompanyIds
-                                        .toSet();
-                                  });
-                                  final ctx = navigatorKey.currentContext;
-                                  if (ctx != null && ctx.mounted) {
-                                    CustomSnackbar.showSuccess(
-                                      ctx,
-                                      'Synced with server',
-                                    );
-                                  }
-                                }
-                              } finally {
-                                if (mounted) setState(() => _resetting = false);
-                              }
-                            },
+                      onPressed: (_applying || _resetting) ? null : _onReset,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: primaryColor,
 
@@ -623,7 +621,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                           : Text(
                               'Reset',
                               style: TextStyle(
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                                 fontSize: 16,
                                 color: primaryColor,
                               ),
@@ -654,25 +652,15 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                           style: ElevatedButton.styleFrom(
                             minimumSize: const Size(double.infinity, 48),
 
-                            /// White in dark mode (not the maroon primary) so
-                            /// the black label/spinner below stays readable —
-                            /// dark-on-dark maroon was low-contrast otherwise.
-                            backgroundColor: isDark
-                                ? Colors.white
-                                : primaryColor,
-                            foregroundColor: isDark
-                                ? Colors.black
-                                : Colors.white,
+                            /// Brand primary with a white label in both themes.
+                            backgroundColor: primaryColor,
+                            foregroundColor: Colors.white,
 
                             /// Keep the same look while disabled (no pending
                             /// change yet) instead of the shared greyed-out
                             /// disabled style — matches the reference design.
-                            disabledBackgroundColor: isDark
-                                ? Colors.white
-                                : primaryColor,
-                            disabledForegroundColor: isDark
-                                ? Colors.black
-                                : Colors.white,
+                            disabledBackgroundColor: primaryColor,
+                            disabledForegroundColor: Colors.white,
                             padding: EdgeInsets.zero,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
@@ -689,9 +677,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                         strokeWidth: 2,
                                         valueColor:
                                             AlwaysStoppedAnimation<Color>(
-                                              isDark
-                                                  ? Colors.black
-                                                  : Colors.white,
+                                              Colors.white,
                                             ),
                                       ),
                                     ),
@@ -699,9 +685,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                     Text(
                                       'Applying...',
                                       style: TextStyle(
-                                        color: isDark
-                                            ? Colors.black
-                                            : Colors.white,
+                                        color: Colors.white,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -711,7 +695,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                               : Text(
                                   'Confirm',
                                   style: TextStyle(
-                                    color: isDark ? Colors.black : Colors.white,
+                                    color: Colors.white,
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,
                                   ),

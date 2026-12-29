@@ -61,6 +61,13 @@ class FleetCapabilities {
     }
   }
 
+  /// Records that `hr_fleet` is not installed, after a read named one of its
+  /// fields as invalid — the server's own answer outranks a probe result that
+  /// was wrong or carried over from another database.
+  static void markHrFleetAbsent() {
+    _hasHrFleet = false;
+  }
+
   /// Forgets the probed value. Call on logout/account switch — the next
   /// session may be a different database with different modules installed.
   static void reset() {

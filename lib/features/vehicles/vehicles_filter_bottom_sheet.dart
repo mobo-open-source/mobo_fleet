@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_projects/shared/widgets/filters/filter_sheet_parts.dart';
 import 'package:provider/provider.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'vehicles_provider.dart';
@@ -130,7 +132,7 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
 
   Widget _buildHeader(bool isDark) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 4, 4),
       child: Row(
         children: [
           Expanded(
@@ -145,11 +147,13 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
           ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(
-              Icons.close,
-              color: isDark ? Colors.white70 : Colors.black54,
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedCancel01,
+              color: isDark ? Colors.white : Colors.black87,
             ),
             splashRadius: 20,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
           ),
         ],
       ),
@@ -194,7 +198,7 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
     final active = provider.selectedFilters.toList();
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -229,35 +233,8 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
     );
   }
 
-  Widget _buildActiveChip(String label, bool isDark, VoidCallback onRemove) {
-    const primary = AppTheme.primaryColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: primary.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: primary.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: primary,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(width: 6),
-          GestureDetector(
-            onTap: onRemove,
-            child: const Icon(Icons.close, size: 14, color: primary),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildActiveChip(String label, bool isDark, VoidCallback onRemove) =>
+      ActiveFilterCapsule(label: label, onRemove: onRemove);
 
   Widget _buildSection(
     String title,
@@ -284,30 +261,10 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
           runSpacing: 8,
           children: items.map((label) {
             final selected = provider.isFilterSelected(label);
-            return ChoiceChip(
-              label: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected
-                      ? Colors.white
-                      : (isDark ? Colors.grey[300] : Colors.black87),
-                ),
-              ),
+            return FilterOptionChip(
+              label: label,
               selected: selected,
-              selectedColor: AppTheme.primaryColor,
-              backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.08),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(
-                  color: selected
-                      ? AppTheme.primaryColor
-                      : (isDark ? Colors.grey[800]! : Colors.grey[300]!),
-                ),
-              ),
-              onSelected: (_) => provider.toggleFilter(label),
-              showCheckmark: false,
+              onTap: () => provider.toggleFilter(label),
             );
           }).toList(),
         ),
@@ -318,7 +275,7 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
   Widget _buildGroupByTab(bool isDark) {
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -330,12 +287,17 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
               color: isDark ? Colors.white : Colors.grey[800],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           for (var i = 0; i < VehicleGroupBy.values.length; i++) ...[
             _buildGroupByTile(VehicleGroupBy.values[i], isDark),
             if (i == 0) ...[
-              const SizedBox(height: 8),
-              Divider(color: isDark ? Colors.grey[800] : Colors.grey[200]),
+              const SizedBox(height: 10),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: isDark ? Colors.grey[700] : Colors.grey[300],
+              ),
+              const SizedBox(height: 10),
             ],
           ],
         ],
@@ -344,34 +306,19 @@ class _VehiclesFilterBottomSheetState extends State<VehiclesFilterBottomSheet>
   }
 
   Widget _buildGroupByTile(VehicleGroupBy option, bool isDark) {
-    return RadioListTile<VehicleGroupBy>(
-      title: Text(
-        option.label,
-        style: TextStyle(
-          color: isDark ? Colors.white : Colors.black87,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      subtitle: Text(
-        option.subtitle,
-        style: TextStyle(
-          color: isDark ? Colors.grey[500] : Colors.grey[600],
-          fontSize: 12,
-        ),
-      ),
-      value: option,
-      groupValue: _groupBy,
-      onChanged: (v) => setState(() => _groupBy = v as VehicleGroupBy),
-      activeColor: AppTheme.primaryColor,
-      contentPadding: EdgeInsets.zero,
+    return GroupOptionTile(
+      title: option.label,
+      description: option.subtitle,
+      selected: _groupBy == option,
+      onTap: () => setState(() => _groupBy = option),
     );
   }
 
   Widget _buildBottomActions(bool isDark, VehiclesProvider provider) {
     return Container(
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
+        left: 16,
+        right: 16,
         top: 20,
         bottom: 20 + MediaQuery.of(context).padding.bottom,
       ),

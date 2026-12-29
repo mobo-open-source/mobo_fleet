@@ -62,7 +62,7 @@ class LoadingWidget extends StatelessWidget {
           label: 'Loading overlay',
           child: ModalBarrier(
             dismissible: barrierDismissible,
-            color: Colors.black.withOpacity(0.2),
+            color: Colors.black.withValues(alpha: 0.2),
           ),
         ),
 

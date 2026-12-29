@@ -1,3 +1,4 @@
+/// A file attached to a record (`ir.attachment`).
 class AttachmentItem {
   final int id;
   final String name;

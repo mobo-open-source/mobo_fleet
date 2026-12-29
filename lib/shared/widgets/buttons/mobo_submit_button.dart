@@ -5,8 +5,7 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
-/// The full-width submit button that closes every "add/edit" form
-/// (CLAUDE.md §5 — primary button).
+/// The full-width submit button that closes every "add/edit" form.
 ///
 /// Every form used to inline its own copy of this, and each copy painted the
 /// label and icon white no matter what the container behind them was — so on
@@ -53,15 +52,10 @@ class MoboSubmitButton extends StatelessWidget {
 
     final Color background = isFilled
         ? AllDesigns.appColor
-        : (isDark
-              ? AllDesigns.greyShade700Color
-              : AllDesigns.greyShade300Color);
+        : (isDark ? AllDesigns.greyShade700Color : const Color(0xFFBDBDBD));
 
-    final Color foreground = isFilled
-        ? AllDesigns.whiteColor
-        : (isDark
-              ? AllDesigns.greyShade400Color
-              : AllDesigns.greyShade500Color);
+    /// White on both the brand and the disabled-grey fill.
+    final Color foreground = AllDesigns.whiteColor;
 
     return GestureDetector(
       onTap: isLoading ? null : onPressed,

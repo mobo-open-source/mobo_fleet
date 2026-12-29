@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Single-select dropdown styled like the standard form field (CLAUDE.md §7).
+/// Single-select dropdown styled like the standard form field.
 ///
 /// Same filled container as [CustomTextField]: radius 12, `#F2F4F6`/`grey[850]`
 /// fill, transparent resting border, primary focus ring.
@@ -18,10 +19,10 @@ class CustomDropdownField extends StatelessWidget {
   /// Draws a visible grey resting border instead of a transparent one.
   final bool showBorder;
 
-  /// §2 — renders the label bold.
+  /// Renders the label bold.
   final bool emphasizeLabel;
 
-  /// Appends the red bold `" *"` required marker to the label (§6).
+  /// Appends the red bold `" *"` required marker to the label.
   final bool isRequired;
 
   const CustomDropdownField({
@@ -73,8 +74,9 @@ class CustomDropdownField extends StatelessWidget {
           initialValue: value,
           isExpanded: true,
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
+          icon: const HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowDown01,
+            size: 18,
             color: AppTheme.primaryColor,
           ),
           hint: hintText != null
@@ -82,7 +84,6 @@ class CustomDropdownField extends StatelessWidget {
                   hintText!,
                   style: TextStyle(
                     fontWeight: FontWeight.w400,
-                    fontStyle: FontStyle.italic,
                     color: AppTheme.hintColor(isDark),
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -121,7 +122,7 @@ class CustomDropdownField extends StatelessWidget {
             errorStyle: const TextStyle(color: StatusColors.red, fontSize: 12),
           ),
 
-          /// §7 — selected item text is w600/16.
+          /// Selected item text is w600/16.
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,

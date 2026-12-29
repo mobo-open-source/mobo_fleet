@@ -82,6 +82,11 @@ class MoboDatePicker {
                 return Colors.transparent;
               }),
               dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+                /// Dates outside firstDate/lastDate (e.g. before the contract
+                /// start) can't be picked, so grey them out.
+                if (states.contains(WidgetState.disabled)) {
+                  return isDark ? Colors.grey[700] : Colors.grey[400];
+                }
                 if (states.contains(WidgetState.selected)) {
                   return Colors.white;
                 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/shared/widgets/icons/dropdown_arrow.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../core/utils/app_date.dart';
 
@@ -9,7 +10,7 @@ import 'field_label.dart';
 /// Labeled date-picker field that taps to open [MoboDatePicker].
 ///
 /// Features:
-/// - Label with optional red [isRequired] star (§6)
+/// - Label with optional red [isRequired] star
 /// - Grey-filled container matching other mobo form fields
 /// - Calendar icon prefix, formatted display ('dd/MM/yyyy')
 /// - Optional clear (×) button via [clearable]
@@ -38,9 +39,15 @@ class MoboDateField extends StatelessWidget {
   });
 
   Future<void> _pick(BuildContext context) async {
+    /// Keep the opening date inside [firstDate]/[lastDate] — a bound that
+    /// excludes today (e.g. a future start date) would otherwise trip the
+    /// picker's initialDate assertion.
+    var initial = value ?? DateTime.now();
+    if (firstDate != null && initial.isBefore(firstDate!)) initial = firstDate!;
+    if (lastDate != null && initial.isAfter(lastDate!)) initial = lastDate!;
     final picked = await MoboDatePicker.show(
       context: context,
-      initialDate: value ?? DateTime.now(),
+      initialDate: initial,
       firstDate: firstDate,
       lastDate: lastDate,
     );
@@ -99,8 +106,8 @@ class MoboDateField extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                   color: hasValue
                       ? (isDark ? Colors.white : Colors.black)
-                      : (isDark ? Colors.grey[600]! : Colors.grey[400]!),
-                  fontStyle: hasValue ? FontStyle.normal : FontStyle.italic,
+                      : (isDark ? Colors.grey[400]! : Colors.grey[600]!),
+                  fontStyle: FontStyle.normal,
                 ),
               ),
             ),
@@ -114,11 +121,7 @@ class MoboDateField extends StatelessWidget {
                 ),
               )
             else
-              HugeIcon(
-                icon: HugeIcons.strokeRoundedArrowDown01,
-                size: 18,
-                color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
-              ),
+              DropdownArrow(isDark: isDark),
           ],
         ),
       ),

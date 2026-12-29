@@ -1,4 +1,3 @@
-import 'dart:developer';
 import 'dart:io';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:dots_indicator/dots_indicator.dart';
@@ -8,9 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/designs/theme_data.dart';
 import '../../app_entry.dart';
 
-// import '../../base_app/app/app_entry.dart';
-// import '../../base_app/core/const/app_colors.dart' as AppTheme;
-
+/// Welcome slides shown once, before the first sign-in.
 class GetStartedScreen extends StatefulWidget {
   const GetStartedScreen({super.key});
 
@@ -60,7 +57,6 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
     final height = size.height;
 
     final isSmallMobile = width < 400;
-    final isMobile = width < 600;
     final isTablet = width >= 600 && width < 1024;
     final isDesktop = width >= 1024;
 
@@ -217,8 +213,8 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Colors.black.withOpacity(0.3),
-                        Colors.black.withOpacity(0.6),
+                        Colors.black.withValues(alpha: 0.3),
+                        Colors.black.withValues(alpha: 0.6),
                       ],
                     ),
                   ),
@@ -269,7 +265,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
           textAlign: TextAlign.center,
           style: GoogleFonts.manrope(
             fontSize: descSize,
-            color: Colors.white.withOpacity(0.8),
+            color: Colors.white.withValues(alpha: 0.8),
             height: 1.6,
             letterSpacing: 0.1,
             shadows: const [
@@ -290,7 +286,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
           child: ElevatedButton(
             onPressed: () async {
               await _markGetStartedSeen();
-              if (context.mounted) {
+              if (mounted) {
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (_) => const AppEntry()),
@@ -305,7 +301,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
                 borderRadius: BorderRadius.circular(4),
               ),
               elevation: 0,
-              shadowColor: AppTheme.primaryColor.withOpacity(0.3),
+              shadowColor: AppTheme.primaryColor.withValues(alpha: 0.3),
             ),
             child: Text(
               'Get Started',
@@ -325,7 +321,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
           position: currentIndex,
           decorator: DotsDecorator(
             activeColor: Colors.white,
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             size: Size.square(isDesktop ? 6.0 : 8.0),
             activeSize: Size(isDesktop ? 12.0 : 16.0, isDesktop ? 6.0 : 8.0),
             activeShape: RoundedRectangleBorder(

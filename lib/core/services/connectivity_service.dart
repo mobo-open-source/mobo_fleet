@@ -426,6 +426,7 @@ class ConnectivityService {
   }
 }
 
+/// The device has no internet connection.
 class NoInternetException implements Exception {
   final String message;
   NoInternetException(this.message);
@@ -433,6 +434,7 @@ class NoInternetException implements Exception {
   String toString() => 'NoInternetException: $message';
 }
 
+/// The device is online, but the Odoo server does not answer.
 class ServerUnreachableException implements Exception {
   final String message;
   ServerUnreachableException(this.message);

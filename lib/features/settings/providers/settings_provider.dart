@@ -1,483 +1,239 @@
+import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/services/session_service.dart';
+import '../../../shared/services/account_identity.dart';
 
-class SettingsProvider extends ChangeNotifier {
-  bool _isLoading = false;
-  String? _error;
+/// A currency as Odoo defines it, and how its amounts are written.
+class OdooCurrency {
+  const OdooCurrency({
+    required this.id,
+    required this.name,
+    required this.fullName,
+    required this.symbol,
+    required this.symbolAfter,
+    required this.decimals,
+  });
 
-  /// Loading states for Language & Region
-  bool _isLoadingLanguages = false;
-  bool _isLoadingCurrencies = false;
-  bool _isLoadingTimezones = false;
-
-  /// Current settings
-  bool _isDarkMode = false;
-  bool _enableNotifications = true;
-  bool _reduceMotion = false;
-  double _cacheSize = 0.0;
-
-  /// Language & Region data
-  List<Map<String, dynamic>> _availableLanguages = [];
-  List<Map<String, dynamic>> _availableCurrencies = [];
-  List<Map<String, dynamic>> _availableTimezones = [];
-
-  DateTime? _languagesUpdatedAt;
-  DateTime? _currenciesUpdatedAt;
-  DateTime? _timezonesUpdatedAt;
-
-  String _selectedLanguage = 'en_US';
-  String _selectedCurrency = 'USD';
-  String _selectedTimezone = 'UTC';
-
-  /// Getters
-  bool get isLoading => _isLoading;
-  String? get error => _error;
-  bool get isDarkMode => _isDarkMode;
-  bool get enableNotifications => _enableNotifications;
-  bool get reduceMotion => _reduceMotion;
-  double get cacheSize => _cacheSize;
-
-  /// Language & Region getters
-  bool get isLoadingLanguages => _isLoadingLanguages;
-  bool get isLoadingCurrencies => _isLoadingCurrencies;
-  bool get isLoadingTimezones => _isLoadingTimezones;
-
-  List<Map<String, dynamic>> get availableLanguages => _availableLanguages;
-  List<Map<String, dynamic>> get availableCurrencies => _availableCurrencies;
-  List<Map<String, dynamic>> get availableTimezones => _availableTimezones;
-
-  DateTime? get languagesUpdatedAt => _languagesUpdatedAt;
-  DateTime? get currenciesUpdatedAt => _currenciesUpdatedAt;
-  DateTime? get timezonesUpdatedAt => _timezonesUpdatedAt;
-
-  String get selectedLanguage => _selectedLanguage;
-  String get selectedCurrency => _selectedCurrency;
-  String get selectedTimezone => _selectedTimezone;
-
-  Future<void> initialize() async {
-    await loadLocalSettings();
-
-    /// Fetch Language & Region data in background
-    fetchAllLanguageRegionData();
-  }
-
-  Future<void> loadLocalSettings() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      _enableNotifications = prefs.getBool('enable_notifications') ?? true;
-      _reduceMotion = prefs.getBool('reduce_motion') ?? false;
-      _isDarkMode = prefs.getBool('dark_mode') ?? false;
-
-      /// Load Language & Region settings
-      _selectedLanguage = prefs.getString('selected_language') ?? 'en_US';
-      _selectedCurrency = prefs.getString('selected_currency') ?? 'USD';
-      _selectedTimezone = prefs.getString('selected_timezone') ?? 'UTC';
-
-      /// Load cached data
-      final cachedLangs = prefs.getString('available_languages');
-      final cachedCurrencies = prefs.getString('available_currencies');
-      final cachedTimezones = prefs.getString('available_timezones');
-
-      if (cachedLangs != null && cachedLangs.isNotEmpty) {
-        try {
-          _availableLanguages = List<Map<String, dynamic>>.from(
-            jsonDecode(cachedLangs),
-          );
-        } catch (_) {}
-      }
-      if (cachedCurrencies != null && cachedCurrencies.isNotEmpty) {
-        try {
-          _availableCurrencies = List<Map<String, dynamic>>.from(
-            jsonDecode(cachedCurrencies),
-          );
-        } catch (_) {}
-      }
-      if (cachedTimezones != null && cachedTimezones.isNotEmpty) {
-        try {
-          _availableTimezones = List<Map<String, dynamic>>.from(
-            jsonDecode(cachedTimezones),
-          );
-        } catch (_) {}
-      }
-
-      /// Load timestamps
-      final langsTs = prefs.getInt('langs_updated_at');
-      final currsTs = prefs.getInt('currs_updated_at');
-      final tzTs = prefs.getInt('tz_updated_at');
-
-      if (langsTs != null && langsTs > 0) {
-        _languagesUpdatedAt = DateTime.fromMillisecondsSinceEpoch(langsTs);
-      }
-      if (currsTs != null && currsTs > 0) {
-        _currenciesUpdatedAt = DateTime.fromMillisecondsSinceEpoch(currsTs);
-      }
-      if (tzTs != null && tzTs > 0) {
-        _timezonesUpdatedAt = DateTime.fromMillisecondsSinceEpoch(tzTs);
-      }
-
-      notifyListeners();
-    } catch (e) {
-      _error = 'Failed to load settings: $e';
-      notifyListeners();
-    }
-  }
-
-  Future<void> saveLocalSettings() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('enable_notifications', _enableNotifications);
-      await prefs.setBool('reduce_motion', _reduceMotion);
-      await prefs.setBool('dark_mode', _isDarkMode);
-
-      /// Save Language & Region settings
-      await prefs.setString('selected_language', _selectedLanguage);
-      await prefs.setString('selected_currency', _selectedCurrency);
-      await prefs.setString('selected_timezone', _selectedTimezone);
-
-      /// Save cached data
-      await prefs.setString(
-        'available_languages',
-        jsonEncode(_availableLanguages),
-      );
-      await prefs.setString(
-        'available_currencies',
-        jsonEncode(_availableCurrencies),
-      );
-      await prefs.setString(
-        'available_timezones',
-        jsonEncode(_availableTimezones),
-      );
-
-      /// Save timestamps
-      if (_languagesUpdatedAt != null) {
-        await prefs.setInt(
-          'langs_updated_at',
-          _languagesUpdatedAt!.millisecondsSinceEpoch,
-        );
-      }
-      if (_currenciesUpdatedAt != null) {
-        await prefs.setInt(
-          'currs_updated_at',
-          _currenciesUpdatedAt!.millisecondsSinceEpoch,
-        );
-      }
-      if (_timezonesUpdatedAt != null) {
-        await prefs.setInt(
-          'tz_updated_at',
-          _timezonesUpdatedAt!.millisecondsSinceEpoch,
-        );
-      }
-    } catch (e) {
-      _error = 'Failed to save settings: $e';
-    }
-  }
-
-  Future<void> updateDarkMode(bool value) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('dark_mode', value);
-      _isDarkMode = value;
-      notifyListeners();
-    } catch (e) {
-      _error = 'Failed to update dark mode: $e';
-      notifyListeners();
-    }
-  }
-
-  Future<void> updateNotifications(bool value) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('enable_notifications', value);
-      _enableNotifications = value;
-      notifyListeners();
-    } catch (e) {
-      _error = 'Failed to update notifications: $e';
-      notifyListeners();
-    }
-  }
-
-  Future<void> updateReduceMotion(bool value) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('reduce_motion', value);
-      _reduceMotion = value;
-      notifyListeners();
-    } catch (e) {
-      _error = 'Failed to update reduce motion: $e';
-      notifyListeners();
-    }
-  }
-
-  /// Fetch all Language & Region data
-  Future<void> fetchAllLanguageRegionData() async {
-    await Future.wait([
-      fetchAvailableLanguages(),
-      fetchAvailableCurrencies(),
-      fetchAvailableTimezones(),
-    ]);
-  }
-
-  /// Fetch available languages from Odoo
-  Future<void> fetchAvailableLanguages({bool markManual = false}) async {
-    _isLoadingLanguages = true;
-    notifyListeners();
-
-    try {
-      final result = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.lang',
-        'method': 'search_read',
-        'args': [
-          [
-            ['active', '=', true],
-          ],
-          ['code', 'name', 'iso_code', 'direction'],
-        ],
-        'kwargs': {'order': 'name'},
-      });
-
-      if (result != null) {
-        _availableLanguages = List<Map<String, dynamic>>.from(result);
-        _languagesUpdatedAt = DateTime.now();
-        await saveLocalSettings();
-      }
-    } catch (e) {
-      /// Fallback to defaults
-      if (_availableLanguages.isEmpty) {
-        _availableLanguages = [
-          {'code': 'en_US', 'name': 'English (US)'},
-          {'code': 'es_ES', 'name': 'Spanish'},
-          {'code': 'fr_FR', 'name': 'French'},
-          {'code': 'de_DE', 'name': 'German'},
-          {'code': 'ar_001', 'name': 'Arabic'},
-        ];
-      }
-    } finally {
-      _isLoadingLanguages = false;
-      notifyListeners();
-    }
-  }
-
-  /// Fetch currency icon from odoo
-  String get selectedCurrencySymbol {
-    final currency = _availableCurrencies.firstWhere(
-      (c) => c['name'] == _selectedCurrency,
-      orElse: () => {'symbol': _selectedCurrency},
+  /// Reads a `res.currency` row, or one stored by [toJson].
+  factory OdooCurrency.fromJson(Map<String, dynamic> json) {
+    String text(String key) => json[key] is String ? json[key] as String : '';
+    final name = text('name');
+    return OdooCurrency(
+      id: json['id'] is int ? json['id'] as int : 0,
+      name: name,
+      fullName: text('full_name').isEmpty ? name : text('full_name'),
+      symbol: text('symbol').isEmpty ? name : text('symbol'),
+      symbolAfter: json['position'] != 'before',
+      decimals: json['decimal_places'] is int
+          ? json['decimal_places'] as int
+          : 2,
     );
-    return currency['symbol'] ?? _selectedCurrency;
   }
 
-  /// Fetch available currencies from Odoo
-  Future<void> fetchAvailableCurrencies({bool markManual = false}) async {
-    _isLoadingCurrencies = true;
-    notifyListeners();
+  final int id;
 
-    try {
-      final result = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.currency',
-        'method': 'search_read',
-        'args': [
-          [
-            ['active', '=', true],
-          ],
-          ['name', 'full_name', 'symbol', 'position'],
-        ],
-        'kwargs': {'order': 'name'},
-      });
+  /// The three-letter code, such as `EUR`.
+  final String name;
+  final String fullName;
+  final String symbol;
 
-      if (result != null) {
-        _availableCurrencies = List<Map<String, dynamic>>.from(result);
-        _currenciesUpdatedAt = DateTime.now();
-        await saveLocalSettings();
-      }
-    } catch (e) {
-      /// Fallback to defaults
-      if (_availableCurrencies.isEmpty) {
-        _availableCurrencies = [
-          {'name': 'USD', 'full_name': 'US Dollar', 'symbol': '\$'},
-          {'name': 'EUR', 'full_name': 'Euro', 'symbol': '€'},
-          {'name': 'GBP', 'full_name': 'British Pound', 'symbol': '£'},
-          {'name': 'INR', 'full_name': 'Indian Rupee', 'symbol': '₹'},
-        ];
-      }
-    } finally {
-      _isLoadingCurrencies = false;
+  /// Whether Odoo writes the symbol behind the amount.
+  final bool symbolAfter;
+  final int decimals;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'full_name': fullName,
+    'symbol': symbol,
+    'position': symbolAfter ? 'after' : 'before',
+    'decimal_places': decimals,
+  };
+
+  /// [amount] with the symbol on the side Odoo puts it: "$ 12.50", "12.50 €".
+  String format(num amount) {
+    final digits = amount.toStringAsFixed(decimals);
+    return symbolAfter ? '$digits $symbol' : '$symbol $digits';
+  }
+}
+
+/// The currency costs are shown in: the one of the company the user works in.
+///
+/// Follows the session by itself, so it is read again at sign-in, after an
+/// account switch and after a company switch.
+class SettingsProvider extends ChangeNotifier {
+  SettingsProvider() {
+    SessionService.instance.addListener(_follow);
+    _serverSub = ConnectivityService.instance.onServerChanged.listen((up) {
+      if (up) _follow();
+    });
+    _follow();
+  }
+
+  static const String _cacheKey = 'company_currency';
+
+  StreamSubscription<bool>? _serverSub;
+
+  /// The account and company the currency belongs to.
+  String? _owner;
+  bool _loaded = false;
+  bool _isLoading = false;
+  OdooCurrency? _companyCurrency;
+  Map<int, OdooCurrency> _currencies = {};
+
+  /// The active company's currency, null until it is known.
+  OdooCurrency? get companyCurrency => _companyCurrency;
+  bool get isLoadingCurrency => _isLoading;
+
+  /// The active company's currency symbol, empty until it is known: no symbol
+  /// is better than a wrong one.
+  String get selectedCurrencySymbol => _companyCurrency?.symbol ?? '';
+
+  /// [amount] in the currency of the record it comes from.
+  ///
+  /// [currency] is the record's `currency_id` the way Odoo returns it
+  /// (`[id, name]`), its id or its code. Without one, the active company's
+  /// currency is used.
+  String formatAmount(num amount, {Object? currency}) {
+    final id = currency is List && currency.isNotEmpty
+        ? currency.first
+        : currency;
+    final code = currency is List && currency.length > 1
+        ? currency[1]
+        : currency;
+
+    final known =
+        _currencies[id] ??
+        _currencies.values.where((c) => c.name == code).firstOrNull;
+    if (known != null) return known.format(amount);
+
+    final own = _companyCurrency;
+    final isOwn = own != null && (own.id == id || own.name == code);
+    final hasCode = code is String && RegExp(r'^[A-Z]{3}$').hasMatch(code);
+    if (hasCode && !isOwn) return '${amount.toStringAsFixed(2)} $code';
+    return own?.format(amount) ?? amount.toStringAsFixed(2);
+  }
+
+  /// Reads the currency again, e.g. after it was changed in Odoo. False when
+  /// Odoo could not be asked; what was known before then stays.
+  Future<bool> refreshCurrency() async {
+    _loaded = false;
+    await _follow();
+    return _loaded;
+  }
+
+  /// Loads the currency when it isn't the active company's one yet.
+  Future<void> _follow() async {
+    final session = SessionService.instance.currentSession;
+    final companyId = session?.companyId ?? 0;
+    final owner = session == null || companyId <= 0
+        ? null
+        : '${accountIdentity(session)}::$companyId';
+
+    if (owner != _owner) {
+      _owner = owner;
+      _loaded = false;
+      _isLoading = false;
+      _companyCurrency = null;
+      _currencies = {};
       notifyListeners();
     }
-  }
+    if (owner == null || _loaded || _isLoading) return;
 
-  /// Fetch available timezones from Odoo
-  Future<void> fetchAvailableTimezones({bool markManual = false}) async {
-    _isLoadingTimezones = true;
-    notifyListeners();
-
+    _isLoading = true;
     try {
-      final result = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.users',
-        'method': 'fields_get',
-        'args': [
-          ['tz'],
-        ],
-        'kwargs': {
-          'attributes': ['selection', 'string'],
-        },
-      });
-
-      final tzField = (result != null)
-          ? result['tz'] as Map<String, dynamic>?
-          : null;
-      final selection = tzField != null
-          ? tzField['selection'] as List<dynamic>?
-          : null;
-
-      if (selection != null && selection.isNotEmpty) {
-        _availableTimezones = selection.map<Map<String, dynamic>>((item) {
-          if (item is List && item.length >= 2) {
-            return {'code': item[0].toString(), 'name': item[1].toString()};
-          }
-          return {'code': item.toString(), 'name': item.toString()};
-        }).toList();
-        _timezonesUpdatedAt = DateTime.now();
-        await saveLocalSettings();
-      }
-    } catch (e) {
-      /// Fallback to defaults
-      if (_availableTimezones.isEmpty) {
-        _availableTimezones = [
-          {'code': 'UTC', 'name': 'UTC'},
-          {'code': 'America/New_York', 'name': 'Eastern Time (US & Canada)'},
-          {'code': 'Europe/London', 'name': 'London'},
-          {'code': 'Asia/Kolkata', 'name': 'Mumbai, Kolkata, New Delhi'},
-        ];
-      }
+      if (_companyCurrency == null) await _showStored(owner);
+      final currencies = await _fetchCurrencies();
+      final id = await _fetchCompanyCurrencyId(companyId);
+      if (_owner != owner) return;
+      _currencies = currencies;
+      _companyCurrency = currencies[id] ?? _companyCurrency;
+      _loaded = true;
+      await _store(owner);
+    } catch (_) {
+      // Kept as it was; asked again when the server is back.
     } finally {
-      _isLoadingTimezones = false;
-      notifyListeners();
-    }
-  }
-
-  /// Update language in Odoo
-  Future<void> updateLanguage(String value) async {
-    await updateUserPreferences(language: value);
-  }
-
-  /// Update currency (local only)
-  Future<void> updateCurrency(String value) async {
-    _selectedCurrency = value;
-    await saveLocalSettings();
-    notifyListeners();
-  }
-
-  /// Update timezone in Odoo
-  Future<void> updateTimezone(String value) async {
-    await updateUserPreferences(timezone: value);
-  }
-
-  /// Update user preferences in Odoo
-  Future<void> updateUserPreferences({
-    String? language,
-    String? timezone,
-  }) async {
-    _error = null;
-    try {
-      final session = await OdooSessionManager.getCurrentSession();
-
-      if (session == null) {
-        throw Exception('No active session');
-      }
-
-      final updateData = <String, dynamic>{};
-      if (language != null) updateData['lang'] = language;
-      if (timezone != null) updateData['tz'] = timezone;
-
-      if (updateData.isNotEmpty) {
-        await OdooSessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'write',
-          'args': [
-            [session.userId],
-            updateData,
-          ],
-          'kwargs': {},
-        });
-
-        if (language != null) _selectedLanguage = language;
-        if (timezone != null) _selectedTimezone = timezone;
-
-        await saveLocalSettings();
+      if (_owner == owner) {
+        _isLoading = false;
         notifyListeners();
       }
-    } catch (e) {
-      _error = 'Failed to update user preferences: $e';
-      rethrow;
     }
   }
 
-  /// Display name helpers
-  String getLanguageDisplayName(String code) {
-    final language = _availableLanguages.firstWhere(
-      (lang) => lang['code'] == code,
-      orElse: () => {'name': code},
-    );
-    return language['name'] ?? code;
+  Future<int?> _fetchCompanyCurrencyId(int companyId) async {
+    final rows = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.company',
+      'method': 'read',
+      'args': [
+        [companyId],
+      ],
+      'kwargs': {
+        'fields': ['currency_id'],
+      },
+    });
+    if (rows is! List || rows.isEmpty) return null;
+    final value = (rows.first as Map)['currency_id'];
+    return value is List && value.isNotEmpty ? value.first as int? : null;
   }
 
-  String getCurrencyDisplayName(String code) {
-    final currency = _availableCurrencies.firstWhere(
-      (curr) => curr['name'] == code,
-      orElse: () => {'full_name': code},
-    );
-    return currency['full_name'] ?? code;
+  /// Every currency, archived ones too: an old record may still be in one.
+  Future<Map<int, OdooCurrency>> _fetchCurrencies() async {
+    final rows = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.currency',
+      'method': 'search_read',
+      'args': [[]],
+      'kwargs': {
+        'fields': ['name', 'full_name', 'symbol', 'position', 'decimal_places'],
+        'context': {'active_test': false},
+      },
+    });
+    return {
+      if (rows is List)
+        for (final row in rows)
+          (row as Map)['id'] as int: OdooCurrency.fromJson(
+            Map<String, dynamic>.from(row),
+          ),
+    };
   }
 
-  String getTimezoneDisplayName(String code) {
-    final timezone = _availableTimezones.firstWhere(
-      (tz) => tz['code'] == code,
-      orElse: () => {'name': code},
-    );
-    return timezone['name'] ?? code;
-  }
-
-  Future<void> calculateCacheSize() async {
-    /// Placeholder for cache size calculation
-    _cacheSize = 0.0;
-    notifyListeners();
-  }
-
-  Future<void> clearCache({Function? onClearProviderCaches}) async {
+  /// Shows the currency last read for [owner], for a start without a network.
+  Future<void> _showStored(String owner) async {
     try {
-      _isLoading = true;
-      notifyListeners();
-
-      if (onClearProviderCaches != null) {
-        await onClearProviderCaches();
-      }
-
       final prefs = await SharedPreferences.getInstance();
-      final keysToKeep = [
-        'dark_mode',
-        'enable_notifications',
-        'reduce_motion',
-        'selected_language',
-        'selected_currency',
-        'selected_timezone',
-      ];
-      final allKeys = prefs.getKeys();
-
-      for (final key in allKeys) {
-        if (!keysToKeep.contains(key)) {
-          await prefs.remove(key);
-        }
-      }
-
-      _cacheSize = 0.0;
-      _isLoading = false;
+      final stored = prefs.getString(_cacheKey);
+      if (stored == null) return;
+      final map = jsonDecode(stored) as Map<String, dynamic>;
+      if (map['owner'] != owner || _owner != owner) return;
+      _companyCurrency = OdooCurrency.fromJson(
+        map['currency'] as Map<String, dynamic>,
+      );
       notifyListeners();
-    } catch (e) {
-      _error = 'Failed to clear cache: $e';
-      _isLoading = false;
-      notifyListeners();
+    } catch (_) {
+      // Unreadable: Odoo is asked next.
     }
+  }
+
+  Future<void> _store(String owner) async {
+    final currency = _companyCurrency;
+    if (currency == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _cacheKey,
+      jsonEncode({'owner': owner, 'currency': currency.toJson()}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _owner = null;
+    SessionService.instance.removeListener(_follow);
+    _serverSub?.cancel();
+    super.dispose();
   }
 }

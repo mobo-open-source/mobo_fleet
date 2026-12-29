@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mobo_projects/core/services/database_expiry_service.dart';
+import 'package:mobo_projects/core/services/database_expiry_guard.dart';
 import 'package:flutter_snake_navigationbar/flutter_snake_navigationbar.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -20,9 +20,11 @@ import '../../shared/services/review_service.dart';
 import '../../shared/widgets/navigation/app_navigation_rail.dart';
 import '../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../shared/widgets/dialogs/common_dialog.dart';
+import '../../shared/widgets/dialogs/app_update_alert.dart';
 import '../../core/providers/logout_view_model.dart';
 import '../admin_permissioncheck/fleet_permission_provider.dart';
 
+/// The app's home: the main pages behind a bottom navigation bar.
 class BottomNavigationBarPage extends StatefulWidget {
   final int initialIndex;
   final int? activityTabIndex;
@@ -73,7 +75,6 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
     /// event app's HomeScaffold.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await ReviewService().checkAndShowRating(context);
-      await ReviewService().printReviewStats();
     });
 
     /// This shell only ever mounts fresh once per login/app launch — a
@@ -115,23 +116,9 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      _enforceDatabaseExpiry();
+      DatabaseExpiryGuard.onAppResumed();
       _refreshAppBarData();
     }
-  }
-
-  /// Database-expiry backstop on every foreground resume: Odoo only refuses
-  /// NEW logins once a database is truly expired, so a user already inside
-  /// the app would otherwise keep working until their next login. Shown
-  /// inline on Server Setup (like every other error there), not a snackbar.
-  Future<void> _enforceDatabaseExpiry() async {
-    if (!await DatabaseExpiryService.enforceOnActiveSession()) return;
-    if (!mounted) return;
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      '/server_setup',
-      (route) => false,
-      arguments: {'initialErrorMessage': DatabaseExpiredException.message},
-    );
   }
 
   /// Refetches the AppBar's company list and user profile — the two pieces
@@ -166,8 +153,8 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
     ),
   ];
 
-  /// §13 — one tab: icon in a 5px vertical pad, active icon recoloured to
-  /// primary (light) / white (dark).
+  /// One tab: icon in a 5px vertical pad, active icon recoloured to
+  /// primary in both themes.
   BottomNavigationBarItem _navItem(
     List<List<dynamic>> icon,
     String label,
@@ -180,11 +167,7 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
       ),
       activeIcon: Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
-        child: HugeIcon(
-          icon: icon,
-          size: 25,
-          color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.appColor,
-        ),
+        child: HugeIcon(icon: icon, size: 25, color: AllDesigns.appColor),
       ),
       label: label,
     );
@@ -217,118 +200,116 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) nav.openTab(FleetTabs.dashboard);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          surfaceTintColor: Colors.transparent,
-          backgroundColor: scaffold,
-          automaticallyImplyLeading: false,
-          elevation: 0,
-          title: Text(
-            appBarTitles[currentIndex],
-            style: TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.w600,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.blackColor,
-              letterSpacing: 0,
-            ),
-          ),
-          actions: _buildProfileActions(context),
-        ),
-
-        /// Landscape moves the tab bar to a left-hand rail — rotating gives up
-        /// height but gains width a bottom strip can't use. Portrait is
-        /// untouched.
-        body: isLandscape
-            ? Row(
-                children: [
-                  AppNavigationRail(
-                    items: _railItems,
-                    currentIndex: currentIndex,
-                    onTabSelected: nav.openTab,
-                  ),
-                  VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: isDarkTheme
-                        ? AllDesigns.greyShade800Color
-                        : AllDesigns.greyShade300Color,
-                  ),
-                  Expanded(child: screensFor(nav)[currentIndex]),
-                ],
-              )
-            : screensFor(nav)[currentIndex],
-
-        /// §13 — fixed height 70 and elevation 8: the one navigation element the
-        /// style guide allows a real shadow.
-        bottomNavigationBar: isLandscape
-            ? null
-            : SnakeNavigationBar.color(
-                behaviour: SnakeBarBehaviour.pinned,
-                snakeShape: SnakeShape.indicator,
-                padding: EdgeInsets.zero,
-                height: 70,
-                elevation: 8,
-                backgroundColor: isDarkTheme
-                    ? AllDesigns.greyShade900Color
-                    : AllDesigns.whiteColor,
-                shadowColor: isDarkTheme
-                    ? AllDesigns.black26
-                    : AllDesigns.greyShade300Color,
-                unselectedItemColor: isDarkTheme
-                    ? AllDesigns.greyShade400Color
-                    : AllDesigns.blackColor,
-                selectedItemColor: isDarkTheme
+      child: AppUpdateAlert(
+        child: Scaffold(
+          appBar: AppBar(
+            surfaceTintColor: Colors.transparent,
+            backgroundColor: scaffold,
+            automaticallyImplyLeading: false,
+            elevation: 0,
+            title: Text(
+              appBarTitles[currentIndex],
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w600,
+                color: isDarkTheme
                     ? AllDesigns.whiteColor
-                    : AllDesigns.appColor,
-                snakeViewColor: AllDesigns.appColor,
-                showSelectedLabels: true,
-                showUnselectedLabels: true,
-                currentIndex: currentIndex,
-                onTap: nav.openTab,
-
-                /// §13 — the selected label is one step larger and bolder.
-                selectedLabelStyle: GoogleFonts.manrope(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.appColor,
-                ),
-                unselectedLabelStyle: GoogleFonts.manrope(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: isDarkTheme
-                      ? AllDesigns.greyShade400Color
-                      : AllDesigns.greyShade600Color,
-                ),
-
-                /// §13 — each icon sits in a 5px vertical pad, with the active icon
-                /// recoloured to primary (light) / white (dark).
-                items: [
-                  _navItem(
-                    HugeIcons.strokeRoundedDashboardSquare02,
-                    'Dashboard',
-                    isDarkTheme,
-                  ),
-                  _navItem(
-                    HugeIcons.strokeRoundedShippingTruck02,
-                    'Vehicles',
-                    isDarkTheme,
-                  ),
-                  _navItem(
-                    HugeIcons.strokeRoundedUserMultiple03,
-                    'Drivers',
-                    isDarkTheme,
-                  ),
-                  _navItem(
-                    HugeIcons.strokeRoundedCalendar03,
-                    'Activity',
-                    isDarkTheme,
-                  ),
-                ],
+                    : AllDesigns.blackColor,
+                letterSpacing: 0,
               ),
+            ),
+            actions: _buildProfileActions(context),
+          ),
+
+          /// Landscape moves the tab bar to a left-hand rail — rotating gives up
+          /// height but gains width a bottom strip can't use. Portrait is
+          /// untouched.
+          body: isLandscape
+              ? Row(
+                  children: [
+                    AppNavigationRail(
+                      items: _railItems,
+                      currentIndex: currentIndex,
+                      onTabSelected: nav.openTab,
+                    ),
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      color: isDarkTheme
+                          ? AllDesigns.greyShade800Color
+                          : AllDesigns.greyShade300Color,
+                    ),
+                    Expanded(child: screensFor(nav)[currentIndex]),
+                  ],
+                )
+              : screensFor(nav)[currentIndex],
+
+          /// Fixed height 70 and elevation 8: the one navigation element the
+          /// style guide allows a real shadow.
+          bottomNavigationBar: isLandscape
+              ? null
+              : SnakeNavigationBar.color(
+                  behaviour: SnakeBarBehaviour.pinned,
+                  snakeShape: SnakeShape.indicator,
+                  padding: EdgeInsets.zero,
+                  height: 70,
+                  elevation: 8,
+                  backgroundColor: isDarkTheme
+                      ? AllDesigns.greyShade900Color
+                      : AllDesigns.whiteColor,
+                  shadowColor: isDarkTheme
+                      ? AllDesigns.black26
+                      : AllDesigns.greyShade300Color,
+                  unselectedItemColor: isDarkTheme
+                      ? AllDesigns.greyShade400Color
+                      : AllDesigns.blackColor,
+                  selectedItemColor: AllDesigns.appColor,
+                  snakeViewColor: AllDesigns.appColor,
+                  showSelectedLabels: true,
+                  showUnselectedLabels: true,
+                  currentIndex: currentIndex,
+                  onTap: nav.openTab,
+
+                  /// The selected label is one step larger and bolder.
+                  selectedLabelStyle: GoogleFonts.manrope(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AllDesigns.appColor,
+                  ),
+                  unselectedLabelStyle: GoogleFonts.manrope(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isDarkTheme
+                        ? AllDesigns.greyShade400Color
+                        : AllDesigns.greyShade600Color,
+                  ),
+
+                  /// Each icon sits in a 5px vertical pad, with the active icon
+                  /// recoloured to primary in both themes.
+                  items: [
+                    _navItem(
+                      HugeIcons.strokeRoundedDashboardSquare02,
+                      'Dashboard',
+                      isDarkTheme,
+                    ),
+                    _navItem(
+                      HugeIcons.strokeRoundedShippingTruck02,
+                      'Vehicles',
+                      isDarkTheme,
+                    ),
+                    _navItem(
+                      HugeIcons.strokeRoundedUserMultiple03,
+                      'Drivers',
+                      isDarkTheme,
+                    ),
+                    _navItem(
+                      HugeIcons.strokeRoundedCalendar03,
+                      'Activity',
+                      isDarkTheme,
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -341,13 +322,16 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
         onCompanyChanged: () async {
           if (!mounted) return;
           final provider = context.read<CompanyProvider>();
+          final tabs = context.read<BottomNavigationBarProvider>();
           final companyName =
-              provider.selectedCompany?['name']?.toString() ?? 'company';
+              provider.selectedCompany?['name']?.toString() ?? 'your company';
           await context.read<ProfileProvider>().fetchUserProfile(
             forceRefresh: true,
           );
-          await context.read<BottomNavigationBarProvider>().refreshAll(context);
-          CustomSnackbar.showSuccess(context, 'Switched to $companyName');
+          if (!mounted) return;
+          await tabs.refreshAll(this.context);
+          if (!mounted) return;
+          CustomSnackbar.showSuccess(this.context, 'Now showing $companyName');
         },
       ),
       Container(
@@ -431,7 +415,7 @@ class _BottomNavigationBarPageState extends State<BottomNavigationBarPage>
                   context,
                   dynamicRoute(context, const ProfileScreen()),
                 ).then((_) {
-                  if (mounted) {
+                  if (context.mounted) {
                     context.read<ProfileProvider>().fetchUserProfile(
                       forceRefresh: true,
                     );

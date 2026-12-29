@@ -1,3 +1,4 @@
+/// All the figures of the dashboard.
 class ModelFleetDashboardData {
   ModelFleetDashboardData({
     required this.quickStats,
@@ -10,8 +11,8 @@ class ModelFleetDashboardData {
   final CostOverview? costOverview;
   final Upcoming? upcoming;
 
-  /// Total fleet cost (`fleet.vehicle.log.services`) for each of the last 6
-  /// months, oldest first — backs the Cost Analysis trend chart.
+  /// Total fleet cost, services and contracts, for each of the last 6 months,
+  /// oldest first — backs the Cost Analysis trend chart.
   final List<MonthlyCostPoint> monthlyCostTrend;
 
   factory ModelFleetDashboardData.fromJson(Map<String, dynamic> json) {
@@ -35,6 +36,7 @@ class ModelFleetDashboardData {
   };
 }
 
+/// What the fleet costs, in total and by kind.
 class CostOverview {
   CostOverview({
     required this.monthlyFleetCost,
@@ -43,7 +45,12 @@ class CostOverview {
     this.contractCost = 0,
     this.today = PeriodCost.zero,
     this.month = PeriodCost.zero,
+    this.skipsCompanies = false,
   });
+
+  /// Whether selected companies were left out of the costs because they use
+  /// another currency than the active one.
+  final bool skipsCompanies;
 
   /// Cost Overview figures for the Today / This month toggle. [fuelCost] and
   /// [serviceAndRepairCost] below stay all-time — they back Cost Analysis.
@@ -54,9 +61,9 @@ class CostOverview {
   final num fuelCost;
   final num serviceAndRepairCost;
 
-  /// All-time sum of `fleet.vehicle.log.contract.amount` (activation cost) —
-  /// the third slice of the Cost Analysis category breakdown, alongside
-  /// [fuelCost] and [serviceAndRepairCost].
+  /// All-time contract cost, one-off and recurring — the third slice of the
+  /// Cost Analysis category breakdown, alongside [fuelCost] and
+  /// [serviceAndRepairCost].
   final num contractCost;
 
   factory CostOverview.fromJson(Map<String, dynamic> json) {
@@ -103,6 +110,7 @@ class MonthlyCostPoint {
   final double amount;
 }
 
+/// The vehicle and driver counts at the top of the dashboard.
 class QuickStats {
   QuickStats({
     required this.totalVehicles,
@@ -133,6 +141,7 @@ class QuickStats {
   };
 }
 
+/// How many contracts, services and insurances are due soon.
 class Upcoming {
   Upcoming({
     required this.contractRenewal,

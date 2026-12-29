@@ -1,13 +1,21 @@
-import 'dart:developer';
-
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/exceptions/app_exceptions.dart';
+import '../../../core/models/appsession.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/utils/odoo_error_text.dart';
+import '../../../shared/services/account_identity.dart';
+import '../../../shared/services/connection_error.dart';
 
-/// Using raw maps for companies to avoid model dependency and ensure UI compatibility
-
+/// The companies the user may work in, and the selected one.
+///
+/// Companies are kept as raw maps, the way Odoo returns them.
 class CompanyProvider extends ChangeNotifier {
+  /// A switch Odoo has not been told about yet, and whose it is.
+  static const String _pendingKey = 'pending_company_id';
+  static const String _pendingOwnerKey = 'pending_company_owner';
+
   List<Map<String, dynamic>> _companies = [];
   int? _selectedCompanyId;
 
@@ -17,71 +25,67 @@ class CompanyProvider extends ChangeNotifier {
   bool _switching = false;
   String? _error;
 
+  /// Goes up in [reset]: what was asked for the previous account is dropped.
+  int _generation = 0;
+
+  /// Goes up with every new selection, so that a load which started before it
+  /// does not put the old one back.
+  int _selections = 0;
+
   List<Map<String, dynamic>> get companies => _companies;
   int? get selectedCompanyId => _selectedCompanyId;
   List<int> get selectedAllowedCompanyIds => _selectedAllowedCompanyIds;
   bool get isLoading => _loading;
   bool get isSwitching => _switching;
+
+  /// Why the last load or switch failed, ready to show.
   String? get error => _error;
 
-  Map<String, dynamic>? get selectedCompany {
-    if (_selectedCompanyId == null) return null;
-    try {
-      return _companies.firstWhere((c) => c['id'] == _selectedCompanyId);
-    } catch (e) {
-      return null;
-    }
-  }
+  Map<String, dynamic>? get selectedCompany =>
+      _companies.where((c) => c['id'] == _selectedCompanyId).firstOrNull;
 
-  /// Update the selected allowed companies for RPC context injection.
-  /// This does not change the active company; it controls allowed_company_ids.
-  /// Update the selected allowed companies for RPC context injection.
-  /// This does not change the active company; it controls allowed_company_ids.
-  Future<void> setAllowedCompanies(List<int> allowedIds) async {
-    /// Filter to companies available to the user
-    final availableIds = _companies.map((c) => c['id'] as int).toSet();
-    final filtered = allowedIds
-        .where((id) => availableIds.contains(id))
-        .toList();
-
-    /// Active company first — Odoo derives `env.company` (and the `company_id`
-    /// of every record created over RPC) from `allowed_company_ids[0]`.
-    _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
-      _selectedCompanyId,
-      filtered,
-    );
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'selected_allowed_company_ids',
-      _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
-    );
-
-    /// Update session context
-    if (_selectedCompanyId != null) {
-      await OdooSessionManager.updateCompanySelection(
-        companyId: _selectedCompanyId!,
-        allowedCompanyIds: _selectedAllowedCompanyIds,
-      );
-    }
+  /// Forgets the companies of the account that was signed in.
+  void reset() {
+    _generation++;
+    _selections++;
+    _companies = [];
+    _selectedCompanyId = null;
+    _selectedAllowedCompanyIds = [];
+    _loading = false;
+    _switching = false;
+    _error = null;
     notifyListeners();
   }
 
-  Future<void> initialize() async {
+  /// Changes which companies' records are shown besides the active one's.
+  Future<void> setAllowedCompanies(List<int> allowedIds) async {
+    final active = _selectedCompanyId;
+    if (active == null) return;
+    await _select(active, allowedIds);
+    notifyListeners();
+  }
+
+  /// Loads the companies and picks the active one: a switch that still has to
+  /// reach Odoo, else the last one used here, else the user's own in Odoo.
+  ///
+  /// With [fromServer] what was used here is ignored, and the user is back in
+  /// their Odoo company with all of their companies visible.
+  Future<void> initialize({bool fromServer = false}) async {
+    final generation = _generation;
+    final selections = _selections;
     _loading = true;
     _error = null;
     notifyListeners();
     try {
       final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) {
-        /// No session -> show local cache if available
-        _companies = [];
-        _selectedCompanyId = null;
-        _loading = false;
-        notifyListeners();
+      if (session == null) {
+        if (generation == _generation) {
+          _companies = [];
+          _selectedCompanyId = null;
+        }
         return;
       }
 
-      /// 1) Load companies from backend (network-first)
       final userRes = await OdooSessionManager.safeCallKwWithoutCompany({
         'model': 'res.users',
         'method': 'read',
@@ -96,354 +100,184 @@ class CompanyProvider extends ChangeNotifier {
       int? currentCompanyId;
       if (userRes is List && userRes.isNotEmpty) {
         final row = userRes.first as Map<String, dynamic>;
-        if (row['company_ids'] is List) {
-          final raw = row['company_ids'] as List;
-          companyIds = raw.whereType<int>().toList();
-        }
-        if (row['company_id'] is List &&
-            (row['company_id'] as List).isNotEmpty) {
-          currentCompanyId = (row['company_id'] as List).first as int?;
+        final ids = row['company_ids'];
+        if (ids is List) companyIds = ids.whereType<int>().toList();
+        final current = row['company_id'];
+        if (current is List && current.isNotEmpty) {
+          currentCompanyId = current.first as int?;
         }
       }
 
-      if (companyIds.isEmpty) {
-        _companies = [];
-        _selectedCompanyId = currentCompanyId;
+      final companiesRes = companyIds.isEmpty
+          ? const []
+          : await OdooSessionManager.safeCallKwWithoutCompany({
+              'model': 'res.company',
+              'method': 'search_read',
+              'args': [
+                [
+                  ['id', 'in', companyIds],
+                ],
+              ],
+              'kwargs': {
+                'fields': ['id', 'name'],
+                'order': 'name asc',
+              },
+            });
+      final prefs = await SharedPreferences.getInstance();
+      if (generation != _generation) return;
 
-        /// Clear local cache because server says none
+      _companies = (companiesRes as List).cast<Map<String, dynamic>>();
+      if (selections != _selections) return;
+      if (companyIds.isEmpty) {
+        _selectedCompanyId = currentCompanyId;
+        return;
+      }
+
+      if (fromServer) await _clearPending(prefs);
+      final pendingId = _pendingOf(session, prefs);
+      final savedId = fromServer ? null : prefs.getInt('selected_company_id');
+      final savedAllowed = fromServer
+          ? const <int>[]
+          : (prefs.getStringList('selected_allowed_company_ids') ?? const [])
+                .map(int.tryParse)
+                .nonNulls
+                .where(companyIds.contains)
+                .toList();
+
+      final activeId = [pendingId, savedId, currentCompanyId].nonNulls
+          .firstWhere(companyIds.contains, orElse: () => companyIds.first);
+      await _select(
+        activeId,
+        savedAllowed.isNotEmpty ? savedAllowed : companyIds,
+      );
+
+      if (pendingId != null) {
+        await _sendPending(
+          session,
+          pendingId,
+          fallbackId: currentCompanyId ?? companyIds.first,
+        );
+      }
+    } on AccountChangedException {
+      // The companies of the new account are loaded for it.
+    } catch (e) {
+      if (generation == _generation) _error = OdooErrorText.message(e);
+    } finally {
+      if (generation == _generation) {
         _loading = false;
         notifyListeners();
-        return;
       }
-
-      final companiesRes = await OdooSessionManager.safeCallKwWithoutCompany({
-        'model': 'res.company',
-        'method': 'search_read',
-        'args': [
-          [
-            ['id', 'in', companyIds],
-          ],
-        ],
-        'kwargs': {
-          'fields': ['id', 'name'],
-          'order': 'name asc',
-        },
-      });
-
-      final serverCompanies = (companiesRes is List)
-          ? companiesRes.cast<Map<String, dynamic>>()
-          : <Map<String, dynamic>>[];
-
-      if (serverCompanies.isNotEmpty) {
-        _companies = serverCompanies;
-
-        /// Save to local DB on success
-      } else {
-        /// If server returned empty (unexpected), fallback to local cache
-        _companies = [];
-      }
-
-      /// Restore selection from SharedPreferences and ensure invariants
-      final prefs = await SharedPreferences.getInstance();
-      final restoredId = prefs.getInt('selected_company_id');
-      final pendingId = prefs.getInt('pending_company_id');
-      final restoredAllowed =
-          prefs
-              .getStringList('selected_allowed_company_ids')
-              ?.map((e) => int.tryParse(e) ?? -1)
-              .where((e) => e > 0)
-              .toList() ??
-          [];
-
-      /// Selected company precedence: pending -> restored -> server current -> first
-      int? desiredId =
-          pendingId ??
-          restoredId ??
-          currentCompanyId ??
-          (companyIds.isNotEmpty ? companyIds.first : null);
-      _selectedCompanyId = desiredId;
-
-      /// Allowed companies: restored subset or all
-      List<int> defaultAllowed = companyIds;
-      final restoredValid = restoredAllowed
-          .where((id) => companyIds.contains(id))
-          .toList();
-      _selectedAllowedCompanyIds = restoredValid.isNotEmpty
-          ? restoredValid
-          : defaultAllowed;
-
-      /// Enforce invariants: ensure we always have a valid selected company.
-      if (_selectedCompanyId == null ||
-          !companyIds.contains(_selectedCompanyId)) {
-        if (companyIds.isNotEmpty) {
-          _selectedCompanyId = companyIds.first;
-        }
-      }
-
-      /// Allowed list always includes the active company, and leads with it —
-      /// `allowed_company_ids[0]` is the company Odoo files new records under.
-      _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
-        _selectedCompanyId,
-        _selectedAllowedCompanyIds,
-      );
-
-      /// Persist selection and allowed ids for stability across app launches
-      final prefs2 = await SharedPreferences.getInstance();
-      if (_selectedCompanyId != null) {
-        await prefs2.setInt('selected_company_id', _selectedCompanyId!);
-      }
-      await prefs2.setStringList(
-        'selected_allowed_company_ids',
-        _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
-      );
-
-      /// Update session company context immediately (best-effort)
-      if (_selectedCompanyId != null) {
-        await OdooSessionManager.updateCompanySelection(
-          companyId: _selectedCompanyId!,
-          allowedCompanyIds: _selectedAllowedCompanyIds,
-        );
-      }
-
-      /// Try to apply pending switch online (best effort)
-      if (pendingId != null && companyIds.contains(pendingId)) {
-        try {
-          await _applyCompanyOnServer(session.userId!, pendingId);
-          await OdooSessionManager.refreshSession();
-          await OdooSessionManager.restoreSession(companyId: pendingId);
-          await prefs.remove('pending_company_id');
-        } catch (_) {}
-      } else if (desiredId != null &&
-          currentCompanyId != desiredId &&
-          companyIds.contains(desiredId)) {
-        try {
-          await _applyCompanyOnServer(session.userId!, desiredId);
-          await OdooSessionManager.refreshSession();
-          await OdooSessionManager.restoreSession(companyId: desiredId);
-        } catch (_) {}
-      }
-    } catch (e) {
-      /// Network/API failed -> fallback to local DB
-      try {
-        if (_companies.isEmpty) {
-          _error = e.toString();
-        }
-      } catch (_) {
-        _error = e.toString();
-      }
-    } finally {
-      _loading = false;
-      notifyListeners();
     }
   }
 
-  /// Refresh only the companies list from the server/cache without altering
-  /// current selection or allowed companies. Use after switching company to
-  /// avoid race conditions that reset selection.
-  Future<void> refreshCompaniesList() async {
-    _loading = true;
-    notifyListeners();
-
-    try {
-      /// Try server first
-      final list = await OdooSessionManager.getAllowedCompaniesList();
-      if (list.isNotEmpty) {
-        _companies = list;
-      } else {
-        /// Fallback to local cache
-      }
-    } catch (_) {
-      /// Fallback to local cache on any error
-      try {} catch (_) {}
-    } finally {
-      _loading = false;
-      notifyListeners();
-    }
-  }
-
-  /// Apply a whole company selection at once, the way Odoo's switcher does.
+  /// Makes [companyId] the active company, with [allowed] visible besides it.
   ///
-  /// [orderedIds] carries the same meaning as Odoo's `allowed_company_ids`:
-  /// entry 0 is the **active** company — what `env.company` resolves to, and so
-  /// the company every record created from the app is filed under — and the
-  /// rest are the extra companies whose records stay visible.
-  ///
-  /// Mirrors `setCompanies()` in
-  /// `web/static/src/webclient/company_service.js`, down to its fallback to the
-  /// company that is active right now when the selection arrives empty.
-  Future<bool> applyCompanySelection(List<int> orderedIds) async {
-    final availableIds = _companies.map((c) => c['id'] as int).toSet();
-    var ordered = <int>{...orderedIds.where(availableIds.contains)}.toList();
-
-    /// Odoo never leaves a user with no company enabled.
-    if (ordered.isEmpty) {
-      if (_selectedCompanyId == null) return false;
-      ordered = [_selectedCompanyId!];
-    }
-
-    final int activeId = ordered.first;
-
-    /// Seed the allowed list before switching so neither step reorders the
-    /// other's work — both funnel through [orderedAllowedCompanyIds], which
-    /// keeps `activeId` at index 0 either way.
-    _selectedAllowedCompanyIds = ordered;
-
-    bool appliedOnServer = true;
-    if (activeId != _selectedCompanyId) {
-      appliedOnServer = await switchCompany(activeId);
-    }
-    await setAllowedCompanies(ordered);
-
-    return appliedOnServer;
-  }
-
-  Future<bool> switchCompany(int companyId) async {
+  /// False when Odoo did not accept it: everything stays as it was, and
+  /// [error] says why. Without a connection the switch counts on this phone,
+  /// and Odoo is told at the next [initialize].
+  Future<bool> switchCompany(int companyId, {List<int>? allowed}) async {
     if (_selectedCompanyId == companyId) return true;
-    bool appliedImmediately = false;
+    final generation = _generation;
+    _switching = true;
+    _error = null;
+    notifyListeners();
     try {
-      _switching = true;
-      _error = null;
-      notifyListeners();
       final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) {
-        /// Persist as pending and as selected for local context injection
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setInt('selected_company_id', companyId);
-        await prefs.setInt('pending_company_id', companyId);
-        _selectedCompanyId = companyId;
-
-        /// New active company leads the allowed selection.
-        _selectedAllowedCompanyIds =
-            OdooSessionManager.orderedAllowedCompanyIds(
-              companyId,
-              _selectedAllowedCompanyIds,
-            );
-        await prefs.setStringList(
-          'selected_allowed_company_ids',
-          _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
-        );
-        notifyListeners();
+      if (session == null) {
+        _error = 'You are signed out. Please sign in again.';
         return false;
       }
-
-      try {
-        await _applyCompanyOnServer(session.userId!, companyId);
-
-        /// After server write, refresh and restore the session to bind company context
-        await OdooSessionManager.refreshSession();
-        await OdooSessionManager.restoreSession(companyId: companyId);
-        appliedImmediately = true;
-
-        /// Clear any previous pending
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove('pending_company_id');
-      } catch (_) {
-        /// Queue as pending if failed (likely offline)
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setInt('pending_company_id', companyId);
-        appliedImmediately = false;
-
-        /// Update local session selection for offline context injection
-        /// Ensure active company is part of allowed selection
-        await OdooSessionManager.updateCompanySelection(
-          companyId: companyId,
-          allowedCompanyIds: _selectedAllowedCompanyIds,
-        );
-      }
-
-      /// Persist selection for context injection regardless of server status
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('selected_company_id', companyId);
+      try {
+        await _applyCompanyOnServer(session.userId, companyId);
+        await _clearPending(prefs);
+      } catch (e) {
+        if (!isConnectionError(e)) rethrow;
+        await prefs.setInt(_pendingKey, companyId);
+        await prefs.setString(_pendingOwnerKey, accountIdentity(session));
+      }
+      if (generation != _generation) return false;
 
-      /// New active company leads the allowed selection.
-      _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
-        companyId,
-        _selectedAllowedCompanyIds,
-      );
-      await prefs.setStringList(
-        'selected_allowed_company_ids',
-        _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
-      );
-
-      /// Update local selection and notify
-      _selectedCompanyId = companyId;
-      notifyListeners();
-
-      /// Refresh companies list without touching current selection
-      await refreshCompaniesList();
-      return appliedImmediately;
+      await _select(companyId, allowed ?? _selectedAllowedCompanyIds);
+      return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
-      _error = e.toString();
-      notifyListeners();
+      if (generation == _generation) _error = OdooErrorText.message(e);
       return false;
     } finally {
-      _switching = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _applyCompanyOnServer(int userId, int companyId) async {
-    await OdooSessionManager.callKwWithCompany({
-      'model': 'res.users',
-      'method': 'write',
-      'args': [
-        [userId],
-        {'company_id': companyId},
-      ],
-      'kwargs': {},
-    });
-  }
-
-  /// Toggle a company in the allowed companies list
-  /// The active company cannot be removed from allowed companies
-  Future<void> toggleAllowedCompany(int companyId) async {
-    if (_selectedAllowedCompanyIds.contains(companyId)) {
-      /// Cannot remove active company from allowed companies
-      if (companyId == _selectedCompanyId) {
-        return;
+      if (generation == _generation) {
+        _switching = false;
+        notifyListeners();
       }
-      _selectedAllowedCompanyIds = _selectedAllowedCompanyIds
-          .where((id) => id != companyId)
-          .toList();
-    } else {
-      _selectedAllowedCompanyIds = OdooSessionManager.orderedAllowedCompanyIds(
-        _selectedCompanyId,
-        [..._selectedAllowedCompanyIds, companyId],
-      );
     }
+  }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'selected_allowed_company_ids',
-      _selectedAllowedCompanyIds.map((e) => e.toString()).toList(),
+  /// Uses [companyId] from the next request on.
+  Future<void> _select(int companyId, List<int> allowed) async {
+    _selections++;
+    final available = _companies.map((c) => c['id']).toSet();
+
+    /// Active company first — Odoo derives `env.company` (and the `company_id`
+    /// of every record created over RPC) from `allowed_company_ids[0]`.
+    final ids = OdooSessionManager.orderedAllowedCompanyIds(
+      companyId,
+      allowed.where(available.contains).toList(),
     );
+    _selectedCompanyId = companyId;
+    _selectedAllowedCompanyIds = ids;
+    await OdooSessionManager.updateCompanySelection(
+      companyId: companyId,
+      allowedCompanyIds: ids,
+    );
+  }
 
-    /// Update session context
-    if (_selectedCompanyId != null) {
-      await OdooSessionManager.updateCompanySelection(
-        companyId: _selectedCompanyId!,
-        allowedCompanyIds: _selectedAllowedCompanyIds,
-      );
+  /// Tells Odoo about a switch made without a connection. When it refuses, the
+  /// user is back in [fallbackId], the company Odoo has for them.
+  Future<void> _sendPending(
+    AppSessionData session,
+    int companyId, {
+    required int fallbackId,
+  }) async {
+    final generation = _generation;
+    final selections = _selections;
+    try {
+      if (_companies.every((c) => c['id'] != companyId)) {
+        throw ValidationException(
+          'You no longer have access to the company you selected.',
+        );
+      }
+      await _applyCompanyOnServer(session.userId, companyId);
+      await _clearPending(await SharedPreferences.getInstance());
+    } catch (e) {
+      if (e is AccountChangedException || isConnectionError(e)) return;
+      if (generation != _generation || selections != _selections) return;
+      await _clearPending(await SharedPreferences.getInstance());
+      await _select(fallbackId, _selectedAllowedCompanyIds);
+      _error = e is ValidationException ? e.message : OdooErrorText.message(e);
     }
-
-    notifyListeners();
   }
 
-  /// Select all available companies as allowed companies
-  Future<void> selectAllCompanies() async {
-    final allIds = _companies.map((c) => c['id'] as int).toList();
-    await setAllowedCompanies(allIds);
+  /// The switch still to be sent for this account. One of another account is
+  /// never used: the same ids exist in nearly every database.
+  int? _pendingOf(AppSessionData session, SharedPreferences prefs) =>
+      prefs.getString(_pendingOwnerKey) == accountIdentity(session)
+      ? prefs.getInt(_pendingKey)
+      : null;
+
+  Future<void> _clearPending(SharedPreferences prefs) async {
+    await prefs.remove(_pendingKey);
+    await prefs.remove(_pendingOwnerKey);
   }
 
-  /// Deselect all companies except the active company
-  Future<void> deselectAllCompanies() async {
-    if (_selectedCompanyId != null) {
-      await setAllowedCompanies([_selectedCompanyId!]);
-    }
-  }
-
-  /// Check if a company is in the allowed companies list
-  bool isCompanyAllowed(int companyId) {
-    return _selectedAllowedCompanyIds.contains(companyId);
-  }
+  Future<void> _applyCompanyOnServer(int userId, int companyId) =>
+      OdooSessionManager.callKwWithCompany({
+        'model': 'res.users',
+        'method': 'write',
+        'args': [
+          [userId],
+          {'company_id': companyId},
+        ],
+        'kwargs': {},
+      });
 }

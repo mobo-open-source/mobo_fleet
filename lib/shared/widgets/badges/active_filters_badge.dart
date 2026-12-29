@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
-
-/// Active filters badge (CLAUDE.md §18).
+/// Active filters badge.
 ///
 /// A solid black pill (white text), visually matching the group-by pill it
 /// usually sits beside.
@@ -10,7 +8,7 @@ class ActiveFiltersBadge extends StatelessWidget {
   final int count;
 
   /// Hide entirely when there is nothing to report and a group-by pill is
-  /// already showing on the same row (§18).
+  /// already showing on the same row.
   final bool groupByPillVisible;
 
   const ActiveFiltersBadge({
@@ -46,12 +44,9 @@ class ActiveFiltersBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: isDark ? Colors.white : Colors.black,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(15),
       ),
-      child: Text(
-        '$count Active',
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
-      ),
+      child: Text('$count Active', style: TextStyle(color: fg)),
     );
   }
 }

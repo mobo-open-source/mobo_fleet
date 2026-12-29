@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../toggles/mobo_checkbox.dart';
 import 'field_label.dart';
 
-/// Multi-select form field (CLAUDE.md §7) — e.g. vehicle tags.
+/// Multi-select form field — e.g. vehicle tags.
 ///
 /// The closed field shows the selected values as pale-primary pill chips with a
 /// removal `×`; opening it reveals a panel with a search box, a "Done" action
@@ -22,7 +23,7 @@ import 'field_label.dart';
 class MoboMultiSelectField<T> extends StatefulWidget {
   final String label;
 
-  /// Appends the §6 red required marker to [label].
+  /// Appends the red required marker to [label].
   final bool isRequired;
 
   /// Title shown at the top of the open panel, e.g. "Select Tags".
@@ -105,6 +106,28 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
   /// Title + search box + Clear All / Done row.
   static const double _headerHeight = 128;
 
+  /// Labels that were selected when the panel opened (or the search last
+  /// changed). Options with these labels are listed first. Frozen on purpose:
+  /// re-sorting on every tick would make a row jump out from under the finger
+  /// that just tapped it, so a newly ticked option stays put until the panel
+  /// is reopened.
+  Set<String> _pinned = {};
+
+  void _pinSelected() {
+    _pinned = {for (final item in widget.selected) widget.labelBuilder(item)};
+  }
+
+  /// [MoboMultiSelectField.options] with the pinned (previously selected)
+  /// ones first, otherwise in their original order.
+  List<T> get _orderedOptions {
+    final first = <T>[];
+    final rest = <T>[];
+    for (final item in widget.options) {
+      (_pinned.contains(widget.labelBuilder(item)) ? first : rest).add(item);
+    }
+    return [...first, ...rest];
+  }
+
   @override
   void didUpdateWidget(covariant MoboMultiSelectField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -125,6 +148,7 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
       return;
     }
     if (widget.isOpen) {
+      _pinSelected();
       _showOverlay();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -286,8 +310,11 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTogglePanel,
-              child: Icon(
-                widget.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+              child: HugeIcon(
+                icon: widget.isOpen
+                    ? HugeIcons.strokeRoundedArrowUp01
+                    : HugeIcons.strokeRoundedArrowDown01,
+                size: 18,
                 color: widget.isOpen
                     ? AppTheme.primaryColor
                     : AppTheme.secondaryLabelColor(isDark),
@@ -325,25 +352,24 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
     );
   }
 
+  /// "+N more" as plain brand-coloured text — no pill behind it, so it reads
+  /// as a link to the rest rather than as one more selected value.
   Widget _overflowChip(int overflow, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.grey[700] : Colors.grey[200],
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: Text(
         '+$overflow more',
+        maxLines: 1,
         style: TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w500,
-          color: isDark ? Colors.grey[200] : Colors.grey[700],
+          fontWeight: FontWeight.w600,
+          color: isDark ? Colors.white : AppTheme.primaryColor,
         ),
       ),
     );
   }
 
-  /// §7 — selected value chip: pale primary tint, 1px primary border, pill.
+  /// Selected value chip: pale primary tint, 1px primary border, pill.
   Widget _chip(String text, T item) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -403,7 +429,10 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
           TextField(
             controller: _searchCtrl,
             focusNode: _searchFocus,
-            onChanged: widget.onSearch,
+            onChanged: (value) {
+              _pinSelected();
+              widget.onSearch(value);
+            },
             cursorColor: AppTheme.primaryColor,
             style: TextStyle(fontSize: 14, color: AppTheme.valueColor(isDark)),
             decoration: InputDecoration(
@@ -487,7 +516,7 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
     }
   }
 
-  /// §7 — popup panel: radius 16, header (title, search box, Clear All /
+  /// Popup panel: radius 16, header (title, search box, Clear All /
   /// Done), optional "Create new" row, then square-checkbox rows.
   Widget _buildPanel(bool isDark, double maxListHeight) {
     return Container(
@@ -565,57 +594,62 @@ class _MoboMultiSelectFieldState<T> extends State<MoboMultiSelectField<T>> {
             )
           else
             ConstrainedBox(
-              /// §7 — popup list only scrolls once it actually needs to: capped
+              /// Popup list only scrolls once it actually needs to: capped
               /// to 4 rows' worth of height, so 1-3 options size the panel to
               /// fit exactly (no leftover empty space) and 4+ options scroll
               /// instead of growing the panel unbounded.
               constraints: BoxConstraints(maxHeight: maxListHeight),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                itemCount: widget.options.length,
-                separatorBuilder: (_, __) => Divider(
-                  height: 1,
-                  color: isDark ? Colors.grey[800] : Colors.grey[100],
-                ),
-                itemBuilder: (context, index) {
-                  final item = widget.options[index];
-                  final checked = widget.isSelected(item);
-
-                  return InkWell(
-                    onTap: () => widget.onToggle(item),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.labelBuilder(item),
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: checked
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: checked
-                                    ? AppTheme.primaryColor
-                                    : AppTheme.valueColor(isDark),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-
-                          /// §7 — square checkbox, primary fill when checked.
-                          MoboCheckbox(
-                            value: checked,
-                            onChanged: (_) => widget.onToggle(item),
-                            size: 22,
-                          ),
-                        ],
-                      ),
+              child: Builder(
+                builder: (context) {
+                  final options = _orderedOptions;
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: options.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: isDark ? Colors.grey[800] : Colors.grey[100],
                     ),
+                    itemBuilder: (context, index) {
+                      final item = options[index];
+                      final checked = widget.isSelected(item);
+
+                      return InkWell(
+                        onTap: () => widget.onToggle(item),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  widget.labelBuilder(item),
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: checked
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: checked
+                                        ? AppTheme.primaryColor
+                                        : AppTheme.valueColor(isDark),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+
+                              /// Square checkbox, primary fill when checked.
+                              MoboCheckbox(
+                                value: checked,
+                                onChanged: (_) => widget.onToggle(item),
+                                size: 22,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   );
                 },
               ),

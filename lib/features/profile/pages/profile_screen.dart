@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:mobo_projects/features/profile/pages/profile_detail_screen.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:provider/provider.dart';
@@ -14,8 +12,8 @@ import '../../../shared/widgets/action_tile.dart';
 import '../../../shared/widgets/connection_status_widget.dart';
 import '../widgets/profile_header_card.dart';
 import '../widgets/switch_account_widget.dart';
-import '../../../shared/widgets/sheets/image_source_action_sheet.dart';
 
+/// The account page: profile, settings, account switching and logout.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -24,8 +22,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final ImagePicker _picker = ImagePicker();
-
   @override
   void initState() {
     super.initState();
@@ -34,43 +30,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  Future<void> _pickImageFromSource(ImageSource source) async {
-    try {
-      final picked = await _picker.pickImage(
-        source: source,
-        imageQuality: 80,
-        maxWidth: 600,
-      );
-      if (picked == null || !mounted) return;
-
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-
-      final base64Image = base64Encode(bytes);
-      await context.read<ProfileProvider>().updateProfileImage(base64Image);
-
-      if (mounted) {
-        CustomSnackbar.show(
-          context: context,
-          title: 'Success',
-          message: 'Profile image updated successfully',
-          type: SnackbarType.success,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        CustomSnackbar.show(
-          context: context,
-          title: 'Error',
-          message: 'Failed to update image: $e',
-          type: SnackbarType.error,
-        );
-      }
-    }
-  }
-
-  void _showImageSourceActionSheet() {
-    showImageSourceActionSheet(context, onSourceSelected: _pickImageFromSource);
+  /// Loads the profile again. What was shown stays when that fails.
+  Future<void> _refresh() async {
+    final provider = context.read<ProfileProvider>();
+    await provider.fetchUserProfile(forceRefresh: true);
+    if (!mounted || provider.error == null || provider.userData == null) return;
+    CustomSnackbar.showError(context, provider.error!);
   }
 
   @override
@@ -108,13 +73,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           if (provider.userData == null) {
             return ConnectionStatusWidget(
-              serverUnreachable: true,
-              onRetry: () => provider.fetchUserProfile(forceRefresh: true),
+              serverUnreachable: provider.isConnectivityFailure,
+              customMessage: provider.error,
+              onRetry: _refresh,
             );
           }
 
           return RefreshIndicator(
-            onRefresh: () => provider.fetchUserProfile(forceRefresh: true),
+            onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               child: ResponsiveUtils.constrainedContent(
@@ -134,10 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         provider.userData!['function'],
                       ),
                       avatar: provider.userAvatar,
-                      onCameraPressed: _showImageSourceActionSheet,
                       showCameraButton: false,
-
-                      /// Hide camera button for now
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -186,16 +149,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               title: 'Settings',
               subtitle: 'App preferences and sync options',
               icon: HugeIcons.strokeRoundedSettings02,
-              onTap: () async {
-                try {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const SettingsScreen(),
-                    ),
-                  );
-                } catch (_) {}
-              },
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const SettingsScreen()),
+              ),
             ),
             Divider(
               height: 1,
@@ -261,7 +218,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withValues(alpha: 0.05),
                   blurRadius: 16,
                   spreadRadius: 2,
                   offset: const Offset(0, 6),
@@ -349,8 +306,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isDark
-                    ? Colors.white.withOpacity(0.08)
-                    : Colors.black.withOpacity(0.06),
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
               ),
             ),
             child: Shimmer.fromColors(

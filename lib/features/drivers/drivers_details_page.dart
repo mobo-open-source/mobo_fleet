@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
@@ -6,11 +7,13 @@ import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
+import 'package:mobo_projects/shared/widgets/inline_empty_note.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
 
+/// A driver's contact details, vehicles and driving history.
 class DriversDetailsPage extends StatefulWidget {
   final bool showFromDrivers;
   final int? vehicleId;
@@ -26,30 +29,29 @@ class DriversDetailsPage extends StatefulWidget {
 
 class _DriverDetailsState extends State<DriversDetailsPage> {
   String driverName = "-";
-  String driverPhone = "-";
   int driverId = 0;
   String? driverPhotoBase64;
+
+  /// False on the first frame: the provider then still holds what the last
+  /// opened page loaded.
+  bool _isStarted = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final provider = context.read<DriversPageProvider>();
-      provider.fetchVehicles();
-      provider.fetchDrivingHistory();
-      if (widget.showFromDrivers && widget.vehicleId != null) {
-        provider.fetchVehicleDrivingHistory(vehicleId: widget.vehicleId);
-      }
+      if (!mounted) return;
+      _isStarted = true;
+      _load(context.read<DriversPageProvider>());
     });
   }
 
-  Future<void> _onRefresh(DriversPageProvider provider) async {
-    await provider.fetchVehicles();
-    await provider.fetchDrivingHistory();
-
-    if (widget.showFromDrivers && widget.vehicleId != null) {
-      await provider.fetchVehicleDrivingHistory(vehicleId: widget.vehicleId);
+  Future<void> _load(DriversPageProvider provider, {bool silent = false}) {
+    final vehicleId = widget.vehicleId;
+    if (widget.showFromDrivers && vehicleId != null) {
+      return provider.fetchVehicleDrivingHistory(vehicleId: vehicleId);
     }
+    return provider.fetchDriverDetails(driverId, silent: silent);
   }
 
   @override
@@ -61,7 +63,6 @@ class _DriverDetailsState extends State<DriversDetailsPage> {
 
     if (args != null) {
       driverName = args['name'] ?? "-";
-      driverPhone = args['phone'] ?? "-";
       driverId = args['id'] ?? 0;
       driverPhotoBase64 = args['photo'];
     }
@@ -125,7 +126,7 @@ class _DriverDetailsState extends State<DriversDetailsPage> {
             child: RefreshIndicator(
               color: AllDesigns.appColor,
               backgroundColor: AllDesigns.whiteColor,
-              onRefresh: () => _onRefresh(provider),
+              onRefresh: () => _load(provider, silent: true),
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 child: ResponsiveUtils.constrainedContent(
@@ -133,20 +134,28 @@ class _DriverDetailsState extends State<DriversDetailsPage> {
                   Column(
                     mainAxisAlignment: MainAxisAlignment.start,
                     children: [
-                      widget.showFromDrivers
+                      !_isStarted && widget.showFromDrivers
+                          ? buildDrivingHistoryShimmer(isDarkTheme)
+                          : widget.showFromDrivers
                           ? _buildVehicleDrivingHistory(
                               provider,
                               context,
                               isDarkTheme,
+                              onRetry: () => _load(provider),
                             )
-                          : provider.isLoading
+                          : !_isStarted || provider.isDriverDetailsLoading
                           ? buildDriverDetailsShimmer(isDarkTheme)
+                          : provider.driverDetailsError != null
+                          ? _loadError(
+                              context,
+                              title: "Couldn't load this driver",
+                              reason: provider.driverDetailsError!,
+                              onRetry: () => _load(provider),
+                            )
                           : _driverDetailsWidget(
                               context: context,
                               provider: provider,
                               driverName: driverName,
-                              driverPhone: driverPhone,
-                              driverId: driverId,
                               isDarkTheme: isDarkTheme,
                               driverImageProvider: driverImageProvider,
                             ),
@@ -162,29 +171,51 @@ class _DriverDetailsState extends State<DriversDetailsPage> {
   }
 }
 
+/// Shown when a load failed, so that it can't be taken for "no data".
+Widget _loadError(
+  BuildContext context, {
+  required String title,
+  required String reason,
+  required VoidCallback onRetry,
+}) {
+  return ConstrainedBox(
+    constraints: BoxConstraints(
+      minHeight: MediaQuery.of(context).size.height * 0.6,
+    ),
+    child: EmptyState(
+      title: title,
+      subtitle: reason,
+      lottieAsset: 'assets/lotties/empty ghost.json',
+      actionLabel: 'Retry',
+      onAction: onRetry,
+    ),
+  );
+}
+
 Widget _driverDetailsWidget({
   required DriversPageProvider provider,
   required String driverName,
-  String? driverPhone,
-  required int driverId,
   required BuildContext context,
   required bool isDarkTheme,
   required ImageProvider? driverImageProvider,
 }) {
-  bool matchesDriver(dynamic driverField) {
-    if (driverField == null) return false;
-    if (driverField is List && driverField.length >= 2) {
-      return driverField[0] == driverId || driverField[1] == driverName;
+  final vehicles = provider.modelFleetDashboardVehicleData?.records ?? const [];
+  final history = provider.modelDrivingHistory?.records ?? const [];
+
+  /// The titles of the history panels by vehicle id: the vehicles the driver
+  /// has now, then the ones they had before.
+  final historyTitles = <int, String>{
+    for (final vehicle in vehicles)
+      vehicle.id: "${vehicle.model} - (${vehicle.licensePlate})",
+  };
+  for (final record in history) {
+    final vehicle = record.vehicleId;
+    if (vehicle != null) {
+      historyTitles.putIfAbsent(vehicle.id, () => vehicle.safeName);
     }
-    return driverField == driverId || driverField == driverName;
   }
 
-  final filteredVehicles = provider.modelFleetDashboardVehicleData?.records
-      .where((vehicle) => matchesDriver(vehicle.driver))
-      .toList();
-  final hasVehicles = filteredVehicles != null && filteredVehicles.isNotEmpty;
-
-  /// §2 — section title: 18 / bold / dark.
+  /// Section title: 18 / bold / dark.
   Widget sectionTitle(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Align(
@@ -192,7 +223,7 @@ Widget _driverDetailsWidget({
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 18,
+          fontSize: 14,
           fontWeight: FontWeight.bold,
           color: AppTheme.valueColor(isDarkTheme),
         ),
@@ -200,7 +231,7 @@ Widget _driverDetailsWidget({
     ),
   );
 
-  /// §2 — secondary label (13 / w500 / grey) on the left, value
+  /// Secondary label (13 / w500 / grey) on the left, value
   /// (14 / w600 / dark) on the right.
   Widget infoRow(String label, String value, {Key? labelKey, Key? valueKey}) =>
       Row(
@@ -210,7 +241,7 @@ Widget _driverDetailsWidget({
             label,
             key: labelKey,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
               color: AppTheme.secondaryLabelColor(isDarkTheme),
             ),
@@ -222,7 +253,7 @@ Widget _driverDetailsWidget({
               key: valueKey,
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.valueColor(isDarkTheme),
               ),
@@ -231,18 +262,8 @@ Widget _driverDetailsWidget({
         ],
       );
 
-  Widget emptyNote(String text) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Center(
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 14,
-          color: isDarkTheme ? Colors.white60 : Colors.black54,
-        ),
-      ),
-    ),
-  );
+  Widget emptyNote(String text, List<List<dynamic>> icon, [String? subtitle]) =>
+      InlineEmptyNote(icon: icon, title: text, subtitle: subtitle);
 
   return MoboPanel(
     padding: const EdgeInsets.all(16),
@@ -286,46 +307,91 @@ Widget _driverDetailsWidget({
         ),
 
         sectionTitle("Assigned Vehicles"),
-        if (!hasVehicles)
-          emptyNote("No vehicles have been registered")
+        if (vehicles.isEmpty)
+          emptyNote(
+            "No vehicles registered",
+            HugeIcons.strokeRoundedCar01,
+            "Vehicles assigned to this driver will appear here",
+          )
         else
-          for (final vehicle in filteredVehicles)
+          for (final vehicle in vehicles)
             MoboCard(
               borderOnly: true,
               margin: const EdgeInsets.only(bottom: 10),
               child: Column(
                 children: [
-                  infoRow("Model", vehicle.model.toString()),
+                  infoRow("Model", vehicle.model),
                   const SizedBox(height: 10),
-                  infoRow(
-                    "License Plate",
-                    vehicle.licensePlate == false
-                        ? "-"
-                        : vehicle.licensePlate.toString(),
-                  ),
+                  infoRow("License Plate", vehicle.licensePlate),
                 ],
               ),
             ),
 
         const SizedBox(height: 6),
-        sectionTitle("Driving History"),
-        if (!hasVehicles)
-          emptyNote("No driving history available")
+        if (historyTitles.isEmpty)
+          sectionTitle("Driving History")
         else
-          for (final vehicle in filteredVehicles)
+          Consumer<DriversPageProvider>(
+            builder: (context, p, _) {
+              final ids = historyTitles.keys;
+              final allExpanded = ids.every(
+                (id) => p.vehicleDropdownStatus[id] ?? false,
+              );
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        "Driving History",
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.valueColor(isDarkTheme),
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('driver_history_expand_collapse_all'),
+                      onPressed: () =>
+                          p.setAllVehicleDropdowns(ids, !allExpanded),
+                      icon: HugeIcon(
+                        icon: allExpanded
+                            ? HugeIcons.strokeRoundedArrowUp01
+                            : HugeIcons.strokeRoundedArrowDown01,
+                        size: 18,
+                      ),
+                      label: Text(allExpanded ? "Collapse All" : "Expand All"),
+                      style: TextButton.styleFrom(
+                        foregroundColor: isDarkTheme
+                            ? Colors.white
+                            : Colors.black87,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        if (historyTitles.isEmpty)
+          emptyNote(
+            "No driving history",
+            HugeIcons.strokeRoundedClock01,
+            "Trips for this driver will appear here",
+          )
+        else
+          for (final MapEntry(key: vehicleId, value: title)
+              in historyTitles.entries)
             Consumer<DriversPageProvider>(
               builder: (context, provider, _) {
-                final historyRecords =
-                    provider.modelDrivingHistory?.records
-                        .where(
-                          (record) =>
-                              record.driverId?.id == driverId &&
-                              record.vehicleId?.id == vehicle.id,
-                        )
-                        .toList() ??
-                    [];
+                final historyRecords = history
+                    .where((record) => record.vehicleId?.id == vehicleId)
+                    .toList();
                 final showHistory =
-                    provider.vehicleDropdownStatus[vehicle.id] ?? false;
+                    provider.vehicleDropdownStatus[vehicleId] ?? false;
 
                 return MoboCard(
                   key: const Key('test_case_container_finder'),
@@ -337,16 +403,16 @@ Widget _driverDetailsWidget({
                     children: [
                       InkWell(
                         borderRadius: BorderRadius.circular(AppRadius.md),
-                        onTap: () => provider.toggleVehicleDropdown(vehicle.id),
+                        onTap: () => provider.toggleVehicleDropdown(vehicleId),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: Row(
                             children: [
                               Expanded(
                                 child: Text(
-                                  "${vehicle.model} - (${vehicle.licensePlate ?? '-'})",
+                                  title,
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: AppTheme.valueColor(isDarkTheme),
                                   ),
@@ -359,7 +425,7 @@ Widget _driverDetailsWidget({
                                 color: AppTheme.valueColor(isDarkTheme),
                                 size: 22,
                                 key: ValueKey(
-                                  'driver_history_arrow_${vehicle.id}',
+                                  'driver_history_arrow_$vehicleId',
                                 ),
                               ),
                             ],
@@ -380,7 +446,10 @@ Widget _driverDetailsWidget({
                                   14,
                                 ),
                                 child: historyRecords.isEmpty
-                                    ? emptyNote("No Driving History")
+                                    ? emptyNote(
+                                        "No driving history",
+                                        HugeIcons.strokeRoundedClock01,
+                                      )
                                     : Column(
                                         children: [
                                           for (
@@ -440,10 +509,21 @@ Widget _driverDetailsWidget({
 Widget _buildVehicleDrivingHistory(
   DriversPageProvider provider,
   BuildContext context,
-  bool isDarkTheme,
-) {
+  bool isDarkTheme, {
+  required VoidCallback onRetry,
+}) {
   if (provider.isDrivingHistoryLoading) {
     return buildDrivingHistoryShimmer(isDarkTheme);
+  }
+
+  final error = provider.drivingHistoryError;
+  if (error != null) {
+    return _loadError(
+      context,
+      title: "Couldn't load the driving history",
+      reason: error,
+      onRetry: onRetry,
+    );
   }
 
   if (provider.drivingHistory.isEmpty) {
@@ -455,8 +535,8 @@ Widget _buildVehicleDrivingHistory(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              height: 120,
-              width: 120,
+              height: 200,
+              width: 200,
               child: Lottie.asset('assets/lotties/empty ghost.json'),
             ),
             const SizedBox(height: 10),

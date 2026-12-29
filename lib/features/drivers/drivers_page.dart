@@ -1,9 +1,10 @@
+import 'package:mobo_projects/shared/widgets/badges/group_by_pill.dart';
+import 'package:mobo_projects/shared/widgets/cards/shadow_bleed.dart';
 import 'dart:typed_data';
 import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_view.dart';
@@ -18,8 +19,11 @@ import 'package:mobo_projects/shared/widgets/pagination/pagination_controls.dart
 import 'package:mobo_projects/shared/widgets/group_by/app_group_expansion_tile.dart';
 import 'package:mobo_projects/shared/widgets/group_by/group_expansion_header.dart';
 import 'package:mobo_projects/shared/widgets/badges/active_filters_badge.dart';
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
+import 'package:mobo_projects/shared/widgets/list_empty_state.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 
+/// The searchable list of drivers.
 class DriversPage extends StatefulWidget {
   final bool skipPermissionGate;
   const DriversPage({super.key, this.skipPermissionGate = false});
@@ -36,20 +40,21 @@ class _DriversPageState extends State<DriversPage> {
   final Map<String, bool> _expandedGroups = {};
 
   Future<void> _onRefresh() async {
-    final provider = context.read<DriversPageProvider>();
-    await provider.fetchDrivers();
-    provider.driverSearchFilterController.clear();
-    provider.resetPagination();
-    provider.updateDriverSearch("");
+    await context.read<DriversPageProvider>().fetchDrivers();
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final perm = context.read<FleetPermissionProvider>();
-      if (!perm.canAccessFleet) return;
-      context.read<DriversPageProvider>().fetchDrivers();
+      if (!widget.skipPermissionGate) {
+        /// Not answered yet on a cold start; reading it too early would leave
+        /// the list on its skeleton.
+        final perm = context.read<FleetPermissionProvider>();
+        await perm.ensurePermissionChecked();
+        if (!mounted || !perm.canAccessFleet) return;
+      }
+      if (mounted) context.read<DriversPageProvider>().fetchDrivers();
     });
   }
 
@@ -89,42 +94,64 @@ class _DriversPageState extends State<DriversPage> {
                     onClear: () => provider.updateDriverSearch(""),
                   ),
                   const SizedBox(height: 10),
+
+                  /// Same slot as the vehicles page (search → 10 → filter/
+                  /// pagination row → 10 → list) so the list starts at the
+                  /// same position on both tabs, and doesn't jump when the
+                  /// loading skeleton gives way to data.
+                  if (!(provider.isInitialLoad ||
+                      (provider.isLoading &&
+                          provider.modelDriverLists == null)))
+                    paginationWidget(context, provider, isDarkTheme),
+                  const SizedBox(height: 10),
                   Expanded(
                     child: () {
                       if (provider.isInitialLoad) {
-                        return _driversShimmerList(isDarkTheme: isDarkTheme);
+                        return ShadowBleed(
+                          child: _driversShimmerList(isDarkTheme: isDarkTheme),
+                        );
                       }
 
                       if (provider.isLoading &&
                           provider.modelDriverLists == null) {
-                        return _driversShimmerList(isDarkTheme: isDarkTheme);
+                        return ShadowBleed(
+                          child: _driversShimmerList(isDarkTheme: isDarkTheme),
+                        );
+                      }
+
+                      final loadError = provider.loadError;
+                      if (loadError != null && !provider.isLoading) {
+                        return Center(
+                          child: SingleChildScrollView(
+                            child: EmptyState(
+                              title: "Couldn't load the drivers",
+                              subtitle: loadError,
+                              lottieAsset: 'assets/lotties/empty ghost.json',
+                              actionLabel: 'Retry',
+                              onAction: _onRefresh,
+                            ),
+                          ),
+                        );
                       }
 
                       if (provider.modelDriverLists == null ||
                           provider.modelDriverLists!.records.isEmpty) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                        return RefreshIndicator(
+                          onRefresh: _onRefresh,
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               SizedBox(
-                                height: 120,
-                                width: 120,
-                                child: Lottie.asset(
-                                  'assets/lotties/empty ghost.json',
-                                  repeat: true,
-                                  animate: true,
+                                height:
+                                    MediaQuery.of(context).size.height * 0.6,
+                                child: ListEmptyState(
+                                  title: "No Drivers Available",
+                                  hasFilters:
+                                      provider.activeFiltersCount > 0 ||
+                                      provider.isSearching ||
+                                      provider.groupBy != DriverGroupBy.none,
+                                  onClearAll: provider.clearAllFilter,
                                 ),
-                              ),
-                              const SizedBox(height: 10),
-                              buildText(
-                                text: "No DriversPage Available",
-                                fontSize: 18,
-                                color: isDarkTheme
-                                    ? AllDesigns.white
-                                    : AllDesigns.blackColor,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0,
                               ),
                             ],
                           ),
@@ -133,24 +160,17 @@ class _DriversPageState extends State<DriversPage> {
 
                       return RefreshIndicator(
                         onRefresh: _onRefresh,
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 10),
-                            paginationWidget(context, provider, isDarkTheme),
-                            const SizedBox(height: 10),
-                            Expanded(
-                              child: provider.groupBy != DriverGroupBy.none
-                                  ? _buildGroupedDriversList(
-                                      context,
-                                      provider,
-                                      isDarkTheme,
-                                    )
-                                  : _driverWidgetList(
-                                      provider: provider,
-                                      isDarkTheme: isDarkTheme,
-                                    ),
-                            ),
-                          ],
+                        child: ShadowBleed(
+                          child: provider.groupBy != DriverGroupBy.none
+                              ? _buildGroupedDriversList(
+                                  context,
+                                  provider,
+                                  isDarkTheme,
+                                )
+                              : _driverWidgetList(
+                                  provider: provider,
+                                  isDarkTheme: isDarkTheme,
+                                ),
                         ),
                       );
                     }(),
@@ -201,10 +221,14 @@ class _DriversPageState extends State<DriversPage> {
     DriversPageProvider provider,
     bool isDarkTheme,
   ) {
-    if (provider.totalCount == 0) return const SizedBox();
-
     final bool hasFilters = provider.selectedFilters.isNotEmpty;
     final bool hasGroupBy = provider.groupBy != DriverGroupBy.none;
+
+    /// Stays visible on an empty result while a filter/group-by is active, so
+    /// the badge doesn't vanish along with the list.
+    if (provider.totalCount == 0 && !hasFilters && !hasGroupBy) {
+      return const SizedBox();
+    }
 
     return Row(
       children: [
@@ -218,49 +242,23 @@ class _DriversPageState extends State<DriversPage> {
                   groupByPillVisible: hasGroupBy,
                 ),
               if (hasFilters && hasGroupBy) const SizedBox(width: 8),
-              if (hasGroupBy)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedLayer,
-                        size: 14,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 5),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 70),
-                        child: Text(
-                          provider.groupBy.label,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              if (hasGroupBy) GroupByPill(label: provider.groupBy.label),
             ],
           )
         else
-          buildText(
-            text: "No filters applied",
-            fontSize: 12,
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            fontWeight: FontWeight.w400,
-            letterSpacing: 0,
+          /// Same 10px inset as [VehiclesPage]'s row, so the two lists' filter
+          /// rows line up.
+          Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: buildText(
+              text: "No filters applied",
+              fontSize: 12,
+              color: isDarkTheme
+                  ? AllDesigns.whiteColor
+                  : AllDesigns.blackColor,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0,
+            ),
           ),
         const Spacer(),
 
@@ -310,7 +308,7 @@ class _DriversPageState extends State<DriversPage> {
     final anyExpanded = sortedKeys.any((key) => _expandedGroups[key] ?? true);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         GroupExpansionHeader(
@@ -379,7 +377,7 @@ class _DriversPageState extends State<DriversPage> {
       /// above it. Bottom padding clears the floating "Add driver" button,
       /// which floats above the list rather than reserving its own space
       /// in it.
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       itemCount: 8,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
@@ -391,6 +389,7 @@ class _DriversPageState extends State<DriversPage> {
         /// end up the same flat white, leaving one undifferentiated block
         /// instead of a recognizable avatar + text-line skeleton).
         return MoboCard(
+          softShadow: true,
           margin: EdgeInsets.zero,
           padding: const EdgeInsets.all(12),
           child: Shimmer.fromColors(
@@ -470,14 +469,14 @@ class _DriversPageState extends State<DriversPage> {
       /// above it. Bottom padding clears the floating "Add driver" button,
       /// which floats above the list rather than reserving its own space
       /// in it.
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       itemCount: drivers.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final driver = drivers[index];
 
         final Uint8List? driverImage = provider.decodeBase64Image(
-          driver?.avatar128,
+          driver.avatar128,
         );
 
         final ImageProvider? imageProvider = provider.safeMemoryImage(
@@ -505,6 +504,7 @@ class _DriversPageState extends State<DriversPage> {
     final name = driver?.completeName ?? "";
 
     return MoboCard(
+      softShadow: true,
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.all(12),
       onTap: () {
@@ -515,7 +515,7 @@ class _DriversPageState extends State<DriversPage> {
             'name': driver?.completeName ?? "",
             'phone': driver?.phone ?? "",
             'id': driver?.id ?? 0,
-            'photo': driver?.avatar128,
+            'photo': driver.avatar128,
           },
         );
       },

@@ -3,14 +3,14 @@ import 'package:lottie/lottie.dart';
 
 import '../../core/theme/app_theme.dart';
 
-/// Empty state (CLAUDE.md §2 typography, §5 buttons).
+/// Empty state.
 ///
 /// Title is 18/bold in the primary text colour; subtitle is 14/normal grey.
 class EmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  /// e.g. assets/lottie/empty_box.json
+  /// e.g. assets/lotties/empty ghost.json
   final String? lottieAsset;
   final IconData? icon;
   final String? actionLabel;
@@ -60,7 +60,7 @@ class EmptyState extends StatelessWidget {
             illustration,
             const SizedBox(height: 12),
 
-            /// §2 — empty-state title.
+            /// Empty-state title.
             Text(
               title,
               textAlign: TextAlign.center,
@@ -73,7 +73,7 @@ class EmptyState extends StatelessWidget {
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: 8),
 
-              /// §2 — empty-state subtitle.
+              /// Empty-state subtitle.
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
@@ -87,7 +87,7 @@ class EmptyState extends StatelessWidget {
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),
 
-              /// §5 — outlined secondary button.
+              /// Outlined secondary button.
               SizedBox(
                 height: 48,
                 child: OutlinedButton(

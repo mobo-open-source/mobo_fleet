@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 /// Standard top header bar displayed above grouped list tiles.
 /// Displays group count on the left and 'Expand All' / 'Collapse All' buttons on the right.
@@ -42,7 +43,10 @@ class GroupExpansionHeader extends StatelessWidget {
               if (!allExpanded && groupCount > 0)
                 TextButton.icon(
                   onPressed: onExpandAll,
-                  icon: const Icon(Icons.expand_more, size: 18),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowDown01,
+                    size: 18,
+                  ),
                   label: const Text('Expand All'),
                   style: TextButton.styleFrom(
                     foregroundColor: isDark ? Colors.white : Colors.black87,
@@ -55,7 +59,10 @@ class GroupExpansionHeader extends StatelessWidget {
                 if (!allExpanded && groupCount > 0) const SizedBox(width: 8),
                 TextButton.icon(
                   onPressed: onCollapseAll,
-                  icon: const Icon(Icons.expand_less, size: 18),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowUp01,
+                    size: 18,
+                  ),
                   label: const Text('Collapse All'),
                   style: TextButton.styleFrom(
                     foregroundColor: isDark ? Colors.white : Colors.black87,

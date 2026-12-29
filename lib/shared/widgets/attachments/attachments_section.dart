@@ -1,14 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/exceptions/app_exceptions.dart';
+import '../../../core/security/app_lock.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/odoo_error_text.dart';
 import '../../../models/model_attachment.dart';
 import '../../services/attachment_service.dart';
+import '../dialogs/common_dialog.dart';
 import '../images/full_image_screen.dart';
 import '../snackbars/custom_snackbar.dart';
 import '../empty_state.dart';
@@ -55,7 +61,8 @@ class PendingAttachments extends ChangeNotifier {
   /// (the record itself is already saved by then, so it isn't fatal).
   Future<int> uploadAll({required String resModel, required int resId}) async {
     var failed = 0;
-    for (final item in List.of(items)) {
+    final all = List.of(items);
+    for (final (index, item) in all.indexed) {
       try {
         await AttachmentService.uploadAttachment(
           resModel: resModel,
@@ -64,6 +71,9 @@ class PendingAttachments extends ChangeNotifier {
           base64Data: base64Encode(_bytes[item.id]!),
           mimetype: item.mimetype,
         );
+      } on AccountChangedException {
+        // The next account must not get the rest of these files.
+        return failed + all.length - index;
       } catch (_) {
         failed++;
       }
@@ -149,6 +159,12 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
   @override
   void dispose() {
     widget.pending?.removeListener(_onPendingChanged);
+    for (final waiting in _waitingPreviews) {
+      waiting.complete();
+    }
+    for (final thumbnail in _thumbnails) {
+      thumbnail.dispose();
+    }
     super.dispose();
   }
 
@@ -165,6 +181,8 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       );
       if (!mounted) return;
       setState(() => _attachments = result);
+    } on AccountChangedException {
+      return;
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadError = true);
@@ -175,10 +193,13 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
 
   Future<void> _pickAndUpload(ImageSource source) async {
     try {
-      final picked = await _picker.pickImage(source: source, imageQuality: 80);
+      final picked = await AppLock.errand(
+        () => _picker.pickImage(source: source, imageQuality: 80),
+      );
       if (picked == null) return;
 
       final bytes = await picked.readAsBytes();
+      if (!mounted) return;
       if (_isPending) {
         final ext = picked.name.contains('.')
             ? picked.name.split('.').last.toLowerCase()
@@ -210,9 +231,15 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       await _fetch();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, "Attachment added");
+    } on AccountChangedException {
+      return;
     } catch (e) {
       if (!mounted) return;
-      CustomSnackbar.showError(context, "Failed to add attachment");
+      CustomSnackbar.showFailure(
+        context,
+        title: "Failed to add attachment",
+        message: OdooErrorText.message(e),
+      );
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -223,6 +250,19 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       widget.pending?.remove(item.id);
       return;
     }
+    final confirmed = await CommonDialog.confirm(
+      context,
+      title: 'Delete Attachment',
+      message:
+          'Are you sure you want to delete "${item.name}"? '
+          'It is deleted from Odoo too.',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      destructive: true,
+      icon: HugeIcons.strokeRoundedDelete02,
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _deletingIds.add(item.id));
     try {
       final success = await AttachmentService.deleteAttachment(item.id);
@@ -232,9 +272,16 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       } else {
         CustomSnackbar.showError(context, "Failed to delete attachment");
       }
+    } on AccountChangedException {
+      return;
     } catch (e) {
-      if (mounted)
-        CustomSnackbar.showError(context, "Failed to delete attachment");
+      if (mounted) {
+        CustomSnackbar.showFailure(
+          context,
+          title: "Failed to delete attachment",
+          message: OdooErrorText.message(e),
+        );
+      }
     } finally {
       if (mounted) setState(() => _deletingIds.remove(item.id));
     }
@@ -256,7 +303,11 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
         bytes = local;
       } else {
         final base64Data = await AttachmentService.fetchAttachmentData(item.id);
-        if (base64Data == null || !mounted) return;
+        if (!mounted) return;
+        if (base64Data == null) {
+          CustomSnackbar.showError(context, "This file is empty in Odoo");
+          return;
+        }
         bytes = base64Decode(base64Data);
       }
       if (!mounted) return;
@@ -267,6 +318,8 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
               FullImageScreen(imageBytes: bytes, imageName: item.name),
         ),
       );
+    } on AccountChangedException {
+      return;
     } catch (e) {
       if (mounted) {
         CustomSnackbar.showError(context, "Couldn't load this attachment");
@@ -367,7 +420,7 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -380,14 +433,20 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
                 ),
               ),
 
-              /// Pale-primary "+ Add" pill (§10 tag-chip tint, radius 12).
+              /// Pale-primary "+ Add" pill (tag-chip tint, radius 12).
               /// In the empty state the add action moves into the body as a
               /// full-width button instead (see [_buildBody]).
-              if (_showEmptyState || widget.readOnly)
-                const SizedBox(height: 40)
+              ///
+              /// Hidden (but keeping its 40px of height, so the header doesn't
+              /// jump) while the first load is still showing the skeleton:
+              /// there is nothing to attach to until the list is known.
+              if (_showEmptyState ||
+                  widget.readOnly ||
+                  (_isLoading && _attachments == null))
+                const SizedBox(height: 36)
               else
                 SizedBox(
-                  height: 40,
+                  height: 36,
                   child: OutlinedButton(
                     onPressed: _isUploading ? null : _showAddSheet,
                     style: OutlinedButton.styleFrom(
@@ -431,10 +490,11 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
         ),
         Divider(
           height: 1,
-          color: isDark ? Colors.grey[700] : Colors.grey.shade200,
+          thickness: 1,
+          color: isDark ? Colors.grey[700] : AppTheme.divider,
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: _buildBody(isDark),
         ),
       ],
@@ -455,7 +515,7 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
 
   Widget _buildBody(bool isDark) {
     if (_isLoading && _attachments == null) {
-      return _shimmerGrid(isDark, count: 4);
+      return _shimmerEmptyPanel(isDark);
     }
 
     if (_loadError) {
@@ -512,12 +572,13 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.zero,
+      clipBehavior: Clip.none,
       itemCount: tileCount,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        childAspectRatio: 0.82,
+        childAspectRatio: 0.76,
       ),
       itemBuilder: (context, index) {
         if (_isUploading && index == 0) return _uploadingTile(isDark);
@@ -612,26 +673,44 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
   );
 
-  Widget _shimmerGrid(bool isDark, {required int count}) {
+  /// Loading skeleton shaped like the empty-state panel (icon circle, title
+  /// bar, subtitle bar inside the soft grey well), so the layout doesn't jump
+  /// when the load resolves to "no attachments".
+  Widget _shimmerEmptyPanel(bool isDark) {
+    Widget bar(double w, double h) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(6),
+      ),
+    );
     return Shimmer.fromColors(
       baseColor: isDark ? Colors.grey[800]! : Colors.grey[300]!,
       highlightColor: isDark ? Colors.grey[700]! : Colors.grey[100]!,
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: count,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 0.82,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 48, 16, 38),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
-        itemBuilder: (_, __) => Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(height: 26),
+            bar(170, 16),
+            const SizedBox(height: 10),
+            bar(120, 12),
+          ],
         ),
       ),
     );
@@ -675,7 +754,19 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
       onTap: isDeleting ? null : () => _openAttachment(item),
       borderRadius: radius,
       child: Container(
-        decoration: _tileDecoration(isDark),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey[850] : const Color(0xFFF7F7F8),
+          borderRadius: radius,
+        ),
+
+        /// The outline is painted over the content (not under it), so the
+        /// clipped image / text block can never eat into the rounded corners.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Stack(
           fit: StackFit.expand,
@@ -733,10 +824,12 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
                         color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                       ),
                     ),
-                    child: const Icon(
-                      Icons.delete_outline,
-                      size: 17,
-                      color: StatusColors.red,
+                    child: const Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedDelete02,
+                        size: 17,
+                        color: StatusColors.red,
+                      ),
                     ),
                   ),
                 ),
@@ -767,7 +860,7 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
         local,
         fit: BoxFit.cover,
         width: double.infinity,
-        errorBuilder: (_, __, ___) => fileIcon,
+        errorBuilder: (_, _, _) => fileIcon,
       );
     }
 
@@ -780,40 +873,75 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
     return _rpcPreview(item, isDark, fileIcon);
   }
 
-  final Map<int, Future<Uint8List?>> _rpcBytes = {};
+  /// How many previews are read at the same time: each is the whole photo.
+  static const int _maxPreviewLoads = 2;
+
+  /// Previews are kept this wide. The photos themselves would fill the memory
+  /// on a record with many of them.
+  static const int _thumbnailWidth = 400;
+
+  int _previewLoads = 0;
+  final List<Completer<void>> _waitingPreviews = [];
+  final Map<int, Future<ui.Image?>> _previews = {};
+  final List<ui.Image> _thumbnails = [];
 
   Widget _rpcPreview(AttachmentItem item, bool isDark, Widget fallback) {
-    final future = _rpcBytes.putIfAbsent(item.id, () async {
-      try {
-        final data = await AttachmentService.fetchAttachmentData(item.id);
-        final bytes = data == null ? null : base64Decode(data);
-        if (bytes == null || bytes.isEmpty) _rpcBytes.remove(item.id);
-        return bytes;
-      } catch (_) {
-        /// Not cached, so the next rebuild retries instead of pinning the
-        /// fallback icon for the life of the screen.
-        _rpcBytes.remove(item.id);
-        return null;
-      }
-    });
-    return FutureBuilder<Uint8List?>(
-      future: future,
+    return FutureBuilder<ui.Image?>(
+      future: _previews.putIfAbsent(item.id, () => _loadPreview(item.id)),
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return _previewShimmer(isDark);
         }
-        final bytes = snap.data;
-        if (bytes == null || bytes.isEmpty) return fallback;
-        return Image.memory(
-          bytes,
+        final thumbnail = snap.data;
+        if (thumbnail == null) return fallback;
+        return RawImage(
+          image: thumbnail,
           fit: BoxFit.cover,
           width: double.infinity,
-          cacheWidth: 400,
-          gaplessPlayback: true,
-          errorBuilder: (_, __, ___) => fallback,
         );
       },
     );
+  }
+
+  /// Reads one photo, when it is its turn, and keeps a small copy.
+  Future<ui.Image?> _loadPreview(int id) async {
+    if (_previewLoads >= _maxPreviewLoads) {
+      final turn = Completer<void>();
+      _waitingPreviews.add(turn);
+      await turn.future;
+    }
+    if (!mounted) return null;
+
+    _previewLoads++;
+    ui.Image? thumbnail;
+    try {
+      final data = await AttachmentService.fetchAttachmentData(id);
+      if (data != null && mounted) {
+        final codec = await ui.instantiateImageCodec(
+          base64Decode(data),
+          targetWidth: _thumbnailWidth,
+          allowUpscaling: false,
+        );
+        thumbnail = (await codec.getNextFrame()).image;
+        codec.dispose();
+      }
+    } catch (_) {
+      // The file icon is shown instead.
+    }
+    _previewLoads--;
+    if (!mounted) {
+      thumbnail?.dispose();
+      return null;
+    }
+    if (_waitingPreviews.isNotEmpty) _waitingPreviews.removeAt(0).complete();
+
+    if (thumbnail == null) {
+      /// Not kept, so the next rebuild tries again.
+      _previews.remove(id);
+    } else {
+      _thumbnails.add(thumbnail);
+    }
+    return thumbnail;
   }
 
   Widget _previewShimmer(bool isDark) {

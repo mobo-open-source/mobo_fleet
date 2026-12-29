@@ -8,19 +8,15 @@ abstract class AppException implements Exception {
   String toString() => '$runtimeType: $message';
 }
 
-class NetworkException extends AppException {
-  NetworkException(String message, {String? code, Object? cause})
-    : super(message, code: code, cause: cause);
-}
-
-class ServerException extends AppException {
-  ServerException(String message, {String? code, Object? cause})
-    : super(message, code: code, cause: cause);
-}
-
+/// The sign-in or the session was refused.
 class AuthException extends AppException {
-  AuthException(String message, {String? code, Object? cause})
-    : super(message, code: code, cause: cause);
+  AuthException(super.message, {super.code, super.cause});
+}
+
+/// The user switched accounts, or signed out, while a request was running. Its
+/// answer belongs to the previous account and is dropped.
+class AccountChangedException extends AppException {
+  AccountChangedException() : super('The account was changed.');
 }
 
 /// Raised when credentials authenticate correctly but belong to a *portal*
@@ -45,12 +41,7 @@ class PortalUserException extends AuthException {
       'Please log in with an internal user account.';
 }
 
+/// The entered values were not accepted.
 class ValidationException extends AppException {
-  ValidationException(String message, {String? code, Object? cause})
-    : super(message, code: code, cause: cause);
-}
-
-class UnknownException extends AppException {
-  UnknownException(String message, {String? code, Object? cause})
-    : super(message, code: code, cause: cause);
+  ValidationException(super.message, {super.code, super.cause});
 }

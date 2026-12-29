@@ -1,3 +1,4 @@
+/// The states a vehicle can be in.
 class ModelFleetVehicleState {
   final int length;
   final List<VehicleStateItem> records;
@@ -14,6 +15,7 @@ class ModelFleetVehicleState {
   }
 }
 
+/// One vehicle state, such as registered or ordered.
 class VehicleStateItem {
   final int id;
   final int sequence;

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart';
 import 'add_contracts_unit_test_provider.dart';
 
 void main() {

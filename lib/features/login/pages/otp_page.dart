@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,15 +7,20 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:mobo_projects/app_entry.dart';
 import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/providers/clear_provider.dart';
-import 'package:mobo_projects/core/services/database_expiry_service.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/utils/database_expiry.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/features/login/providers/login_provider.dart';
 import 'package:mobo_projects/features/login/services/odoo_totp_service.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'login_layout.dart';
+
+/// Why a verified 2FA login was refused, popped from [TotpPage] so the screen
+/// that opened it decides how to show it: the credentials screen returns to
+/// Server Setup, the account switcher shows a snackbar. (An access refusal
+/// such as a portal user is popped as its message `String` instead.)
+enum TotpRejection { databaseExpired }
 
 /// Two-factor (TOTP) step of login.
 ///
@@ -93,8 +97,7 @@ class _TotpPageState extends State<TotpPage> {
     } on DatabaseExpiredException {
       _pendingSessionError = DatabaseExpiredException.message;
       return null;
-    } catch (e) {
-      log('otp_page: could not start the pending 2FA session: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -195,8 +198,7 @@ class _TotpPageState extends State<TotpPage> {
       }
 
       await _onLoginSuccess();
-    } catch (e, st) {
-      log('otp_page: verification failed: $e\n$st');
+    } catch (_) {
       if (mounted) {
         setState(() => _error = 'Authentication failed. Please try again.');
       }
@@ -207,36 +209,26 @@ class _TotpPageState extends State<TotpPage> {
 
   /// Persists the verified session and hands it to [LoginProvider].
   ///
-  /// Returns null on a fully usable session, or an access-denied message
-  /// (portal user / missing module or group) otherwise. The portal check
-  /// runs *before* anything is written to prefs, so a rejected account
+  /// Returns null on a fully usable session, [TotpRejection.databaseExpired]
+  /// for an expired database, or an access-denied message (portal user /
+  /// missing module or group) otherwise. The expiry and portal checks
+  /// run *before* anything is written to prefs, so a rejected account
   /// never gets marked as logged in locally even for a moment.
-  Future<String?> _finalizeLogin({
+  Future<Object?> _finalizeLogin({
     required String sessionId,
     required Map<String, dynamic> sessionInfo,
   }) async {
     /// 1st: database expiry — same order as the password-only login. Read
     /// from the `expiration_date` Odoo reports in `session_info` (present on
     /// subscription databases; absent means nothing to check here).
-    final expiration = sessionInfo['expiration_date'];
-    if (DatabaseExpiryService.isExpiredAt(
-      expiration is String ? expiration : null,
-    )) {
-      return DatabaseExpiredException.message;
+    if (DatabaseExpiry.hasExpired(sessionInfo['expiration_date'])) {
+      return TotpRejection.databaseExpired;
     }
 
     /// 2nd: account type.
     if (OdooSessionManager.isPortalSessionInfo(sessionInfo)) {
       return PortalUserException.portalUserMessage;
     }
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('sessionId', sessionId);
-    await prefs.setString('username', widget.username);
-    await prefs.setString('url', widget.serverUrl);
-    await prefs.setString('database', widget.database);
-    await prefs.setBool('isLoggedIn', true);
-    await prefs.setInt('loginTimestamp', DateTime.now().millisecondsSinceEpoch);
 
     if (!mounted) return null;
     try {
@@ -258,14 +250,13 @@ class _TotpPageState extends State<TotpPage> {
   Future<void> _onLoginSuccess() async {
     if (!mounted) return;
 
-    if (widget.addaccount) {
-      await ClearProviders.clearAllProviders(context);
-    }
+    await ClearProviders.clearAllProviders(context);
 
     if (!mounted) return;
-    Navigator.pushReplacement(
+    Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const AppEntry()),
+      MaterialPageRoute(builder: (_) => const AppEntry(skipBiometric: true)),
+      (_) => false,
     );
   }
 

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// The canonical "flat card" (CLAUDE.md §8).
+/// The canonical "flat card".
 ///
 /// The single most-reused pattern: `InkWell` + `Container` rather than a stock
 /// `ListTile`, so the caller keeps full control of title/subtitle/badge/
@@ -13,15 +13,19 @@ class MoboCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
-  /// Defaults to the §4 card margin: 12px below.
+  /// Defaults to the card margin: 12px below.
   final EdgeInsetsGeometry? margin;
 
-  /// Defaults to the §4 card padding: 14 all round.
+  /// Defaults to the card padding: 14 all round.
   final EdgeInsetsGeometry padding;
 
-  /// Use the §11 kanban variant: a 1px border and no shadow, so cards don't
+  /// Use the kanban variant: a 1px border and no shadow, so cards don't
   /// visually compete inside a column.
   final bool borderOnly;
+
+  /// Swap the standard card shadow for the softer, more diffused
+  /// [AppShadows.soft] — used by the vehicle and driver lists.
+  final bool softShadow;
 
   const MoboCard({
     super.key,
@@ -31,6 +35,7 @@ class MoboCard extends StatelessWidget {
     this.margin,
     this.padding = const EdgeInsets.all(14),
     this.borderOnly = false,
+    this.softShadow = false,
   });
 
   @override
@@ -52,7 +57,9 @@ class MoboCard extends StatelessWidget {
                 : AppTheme.cardBorder(isDark),
             width: borderOnly ? 1 : 0.5,
           ),
-          boxShadow: borderOnly ? null : AppShadows.card,
+          boxShadow: borderOnly
+              ? null
+              : (softShadow ? AppShadows.soft(isDark) : AppShadows.card),
         ),
         child: Padding(padding: padding, child: child),
       ),
@@ -60,7 +67,7 @@ class MoboCard extends StatelessWidget {
   }
 }
 
-/// Larger section/panel container (CLAUDE.md §8 / §17) — radius 16 with
+/// Larger section/panel container — radius 16 with
 /// [AppShadows.panelShadow] instead of the list-item recipe.
 class MoboPanel extends StatelessWidget {
   final Widget child;

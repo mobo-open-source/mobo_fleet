@@ -1,10 +1,20 @@
+import 'package:mobo_projects/shared/widgets/badges/group_by_pill.dart';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/models/contract_cost_frequency.dart';
+import 'package:mobo_projects/models/model_activity_contract_log.dart'
+    show VehicleContractItem;
+import 'package:mobo_projects/models/model_activity_fuel_log.dart'
+    show ServiceLog;
+import 'package:mobo_projects/models/model_activity_odometer_log.dart'
+    show OdometerLogItem;
+import 'package:mobo_projects/models/model_activity_service_log.dart'
+    show ServiceFuelLogItem;
+import 'package:mobo_projects/core/theme/app_theme.dart' show StatusColors;
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
 import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/features/activity/activity_page_filter_bottom_sheet.dart';
 import 'package:mobo_projects/features/activity/activity_page_provider.dart';
 import 'package:mobo_projects/features/add_odometer/add_odometer_log_page.dart';
@@ -20,16 +30,21 @@ import 'package:mobo_projects/core/utils/responsive_utils.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_search_field.dart';
 import 'package:mobo_projects/shared/widgets/pagination/pagination_controls.dart';
 import 'package:mobo_projects/shared/widgets/badges/active_filters_badge.dart';
+import 'package:mobo_projects/shared/widgets/list_empty_state.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
+import 'package:mobo_projects/shared/widgets/cards/shadow_bleed.dart';
 import 'package:mobo_projects/shared/widgets/group_by/group_expansion_header.dart';
 import 'package:mobo_projects/shared/widgets/group_by/app_group_expansion_tile.dart';
 
+/// Lists the fuel, odometer, service and contract logs, one tab each.
 class ActivityPage extends StatefulWidget {
-  /// test added start
+  /// Shows the page without asking Odoo for the user's rights, for tests.
   final bool skipPermissionGate;
 
-  /// test added start
+  /// When set, only this vehicle's logs are listed.
   final int? vehicleId;
+
+  /// The tab to open, one of [ActivityTabs].
   final int? activityTabIndex;
 
   /// A filter to land the tab on (e.g. "Expired"), from a dashboard figure.
@@ -57,17 +72,13 @@ class _ActivityPageState extends State<ActivityPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      /// test case added
+      final provider = context.read<ActivityPageProvider>();
       if (!widget.skipPermissionGate) {
         final perm = context.read<FleetPermissionProvider>();
-        if (!perm.canAccessFleet) return;
+        await perm.ensurePermissionChecked();
+        if (!mounted || !perm.canAccessFleet) return;
       }
 
-      /// test case ended
-      final provider = Provider.of<ActivityPageProvider>(
-        context,
-        listen: false,
-      );
       provider.setVehicleId(widget.vehicleId);
       if (widget.activityTabIndex != null) {
         provider.applyDashboardPreset(
@@ -91,21 +102,15 @@ class _ActivityPageState extends State<ActivityPage> {
         default:
           provider.setSelectedActivityLog(0);
       }
-      provider.fetchUserDetails();
       provider.onRefresh();
-      provider.markInitialized();
     });
     // Review prompt is offered from the home shell (BottomNavigationBarPage).
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.skipPermissionGate) {
-      ///  tests
-      return _buildPageContent(context);
-    }
+    if (widget.skipPermissionGate) return _buildPageContent(context);
 
-    ///  production
     return FleetPermissionView(
       pageName: "Activity",
       child: _buildPageContent(context),
@@ -122,43 +127,46 @@ class _ActivityPageState extends State<ActivityPage> {
             context,
             Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            ///  Switching Activity (logs)
-                            buildWidgetActivityLog(
-                              context: context,
-                              headText: "Fuel logs",
-                              index: 0,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                            buildWidgetActivityLog(
-                              context: context,
-                              headText: "Odometer logs",
-                              index: 1,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                            buildWidgetActivityLog(
-                              context: context,
-                              headText: "Service logs",
-                              index: 2,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                            buildWidgetActivityLog(
-                              context: context,
-                              headText: "Contracts logs",
-                              index: 3,
-                              isDarkTheme: isDarkTheme,
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                        ),
-                      ],
+                SizedBox(
+                  width: double.infinity,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              ///  Switching Activity (logs)
+                              buildWidgetActivityLog(
+                                context: context,
+                                headText: "Fuel logs",
+                                index: 0,
+                                isDarkTheme: isDarkTheme,
+                              ),
+                              buildWidgetActivityLog(
+                                context: context,
+                                headText: "Odometer logs",
+                                index: 1,
+                                isDarkTheme: isDarkTheme,
+                              ),
+                              buildWidgetActivityLog(
+                                context: context,
+                                headText: "Service logs",
+                                index: 2,
+                                isDarkTheme: isDarkTheme,
+                              ),
+                              buildWidgetActivityLog(
+                                context: context,
+                                headText: "Contracts logs",
+                                index: 3,
+                                isDarkTheme: isDarkTheme,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -201,10 +209,17 @@ class _ActivityPageState extends State<ActivityPage> {
                     edgeOffset: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: _buildSelectedContent(
-                        provider.selectedActivityIndex,
-                        isDarkTheme,
-                        provider,
+
+                      /// The lists carry their own 16px side padding inside the
+                      /// bleed, so the card shadows have room to fade out
+                      /// instead of being sliced flat at the list's edges (as
+                      /// on the vehicles and drivers lists).
+                      child: ShadowBleed(
+                        child: _buildSelectedContent(
+                          provider.selectedActivityIndex,
+                          isDarkTheme,
+                          provider,
+                        ),
                       ),
                     ),
                   ),
@@ -263,7 +278,7 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// widget Switching Activity (logs)
+  /// One pill of the tab row.
   Widget buildWidgetActivityLog({
     required BuildContext context,
     required String? headText,
@@ -283,30 +298,35 @@ class _ActivityPageState extends State<ActivityPage> {
       hoverColor: Colors.transparent,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 10),
-        child: Container(
+
+        /// Same pill as the Event app's tab row: transparent with a hairline
+        /// border, 40 tall, solid black (white in dark) when selected.
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          height: 40,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 7),
           decoration: BoxDecoration(
-            color: isSelected ? AllDesigns.blackColor : AllDesigns.white,
-            borderRadius: BorderRadius.circular(12),
+            color: isSelected
+                ? (isDarkTheme ? Colors.white : Colors.black)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isSelected
-                  ? AllDesigns.blackColor
-                  : AllDesigns.greyShade300Color,
-              width: 1.5,
+              color: isDarkTheme ? Colors.grey[700]! : Colors.black12,
             ),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 10),
-          child: Center(
-            child: Text(
-              headText ?? "",
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? AllDesigns.white : AllDesigns.blackColor,
-                letterSpacing: 0,
-              ),
+          child: Text(
+            headText ?? "",
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: isSelected
+                  ? (isDarkTheme ? Colors.black : Colors.white)
+                  : (isDarkTheme ? Colors.white : Colors.black),
+              letterSpacing: 0,
             ),
           ),
         ),
@@ -314,61 +334,141 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// §18 — the black "<label>" group-by status pill shown beside the active
-  /// filters badge/pagination row, shared by all four tabs.
-  Widget _groupByPill(String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(12),
-      ),
+  /// A tab whose logs couldn't be loaded: why, and a way to try again.
+  Widget _errorTab(ActivityPageProvider provider, String title, String error) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        EmptyState(
+          title: title,
+          subtitle: error,
+          icon: Icons.cloud_off_outlined,
+          actionLabel: 'Retry',
+          onAction: provider.onRefresh,
+        ),
+      ],
+    );
+  }
+
+  /// Line above a list that couldn't be refreshed or paged, so the rows left
+  /// on screen aren't taken for current ones.
+  Widget _staleNotice(
+    ActivityPageProvider provider,
+    String error,
+    bool isDarkTheme,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          const HugeIcon(
-            icon: HugeIcons.strokeRoundedLayer,
-            size: 14,
-            color: Colors.white,
+          const Icon(
+            Icons.cloud_off_outlined,
+            size: 18,
+            color: StatusColors.red,
           ),
-          const SizedBox(width: 5),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 70),
+          const SizedBox(width: 8),
+          Expanded(
             child: Text(
-              label,
-              style: const TextStyle(
+              '$error These are the logs loaded before.',
+              style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: Colors.white,
+                color: isDarkTheme ? Colors.white70 : Colors.black87,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
+          TextButton(onPressed: provider.onRefresh, child: const Text('Retry')),
         ],
       ),
     );
   }
 
-  /// §8/§12 — generic grouped-list rendering shared by all four activity
+  /// Empty result for an activity tab: the active-filter badge row (so the
+  /// capsule doesn't vanish with the list), then the shared empty state.
+  Widget _emptyTab({
+    required String title,
+    required int filterCount,
+    String? groupByLabel,
+    Future<void> Function()? onClear,
+    Widget? extra,
+
+    /// A search is active — Clear All then also resets the search text.
+    bool isSearching = false,
+
+    /// Off for tabs whose header already renders the badge row above the body.
+    bool showFilterRow = true,
+  }) {
+    final bool hasFilters =
+        filterCount > 0 || groupByLabel != null || isSearching;
+    return Column(
+      children: [
+        if ((filterCount > 0 || groupByLabel != null) && showFilterRow) ...[
+          Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ActiveFiltersBadge(
+                      count: filterCount,
+                      groupByPillVisible: groupByLabel != null,
+                    ),
+                    if (filterCount > 0 && groupByLabel != null)
+                      const SizedBox(width: 8),
+                    if (groupByLabel != null) _groupByPill(groupByLabel),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              SizedBox(
+                height: MediaQuery.of(context).size.height * 0.6,
+                child: ListEmptyState(
+                  title: title,
+                  hasFilters: hasFilters,
+                  onClearAll: onClear == null ? null : () => onClear(),
+                  extra: extra,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _groupByPill(String label) {
+    return GroupByPill(label: label);
+  }
+
+  /// Generic grouped-list rendering shared by all four activity
   /// tabs: one collapsible [AppGroupExpansionTile] per group, each holding
-  /// the same item cards the flat list uses. [groupTotal], when given, sums
-  /// a numeric field per group into the tile's trailing badge (e.g. total
-  /// cost), the same role Timesheet's per-group hours total plays in the
-  /// reference app.
+  /// the same item cards the flat list uses. [groupTotal], when given, is the
+  /// text of the tile's trailing badge (e.g. the group's total cost).
+  ///
+  /// Only the page on screen is grouped, so when there are more pages
+  /// ([isPartial]) a line says that the groups and totals are not complete.
   Widget _buildGroupedList<T>({
     required bool isDarkTheme,
     required Map<String, List<T>> grouped,
     required dynamic icon,
     required String itemLabel,
     required Widget Function(T item) itemBuilder,
-    double Function(List<T> items)? groupTotal,
+    required bool isPartial,
+    String Function(List<T> items, SettingsProvider settings)? groupTotal,
   }) {
     final sortedKeys = grouped.keys.toList();
     final allExpanded = sortedKeys.every((key) => _expandedGroups[key] ?? true);
     final anyExpanded = sortedKeys.any((key) => _expandedGroups[key] ?? true);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         GroupExpansionHeader(
@@ -391,6 +491,19 @@ class _ActivityPageState extends State<ActivityPage> {
             });
           },
         ),
+        if (isPartial)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              groupTotal == null
+                  ? 'Groups cover this page only.'
+                  : 'Groups and totals cover this page only.',
+              style: TextStyle(
+                fontSize: 12,
+                color: isDarkTheme ? Colors.white60 : Colors.black54,
+              ),
+            ),
+          ),
         ...sortedKeys.map((key) {
           final itemsInGroup = grouped[key]!;
           final isExpanded = _expandedGroups[key] ?? true;
@@ -405,12 +518,18 @@ class _ActivityPageState extends State<ActivityPage> {
                 ? null
                 : Consumer<SettingsProvider>(
                     builder: (context, settings, _) {
-                      return Text(
-                        '${settings.selectedCurrencySymbol} ${groupTotal(itemsInGroup).toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: AllDesigns.appColor,
+                      return ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.of(context).size.width * 0.4,
+                        ),
+                        child: Text(
+                          groupTotal(itemsInGroup, settings),
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AllDesigns.appColor,
+                          ),
                         ),
                       );
                     },
@@ -432,7 +551,30 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// widget Switching Activity Logs view
+  /// The sum of [items], one line per currency and [period] — a yearly cost
+  /// and a monthly one don't add up to anything.
+  String _totals<T>(
+    Iterable<T> items,
+    SettingsProvider settings, {
+    required double Function(T item) amount,
+    required String Function(T item) currency,
+    String Function(T item)? period,
+  }) {
+    final sums = <(String, String), double>{};
+    for (final item in items) {
+      final key = (currency(item), period?.call(item) ?? '');
+      sums[key] = (sums[key] ?? 0) + amount(item);
+    }
+    return sums.entries
+        .map((entry) {
+          final (code, period) = entry.key;
+          final total = settings.formatAmount(entry.value, currency: code);
+          return period.isEmpty ? total : '$total · $period';
+        })
+        .join('\n');
+  }
+
+  /// The list of the selected tab.
   Widget _buildSelectedContent(
     int index,
     bool isDarkTheme,
@@ -452,7 +594,6 @@ class _ActivityPageState extends State<ActivityPage> {
     }
   }
 
-  /// widget Activity Fuel Log
   Widget _buildActivityFuelLogs({required bool isDarkTheme}) {
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
@@ -462,6 +603,7 @@ class _ActivityPageState extends State<ActivityPage> {
               Expanded(
                 child: ListView.separated(
                   physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   separatorBuilder: (_, index) => const SizedBox(height: 12),
                   itemCount: 10,
                   itemBuilder: (_, index) {
@@ -473,69 +615,45 @@ class _ActivityPageState extends State<ActivityPage> {
           );
         }
 
-        final fuelLogData = provider.modelActivityFuelLog?.records;
+        final fuelLogData =
+            provider.modelActivityFuelLog?.records ?? const <ServiceLog>[];
+        final error = provider.fuelError;
 
-        if (!provider.showFuelShimmer &&
-            (fuelLogData == null || fuelLogData.isEmpty)) {
-          return ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              SizedBox(
-                height: MediaQuery.of(context).size.height * 0.6,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        height: 120,
-                        width: 120,
-                        child: Lottie.asset(
-                          'assets/lotties/empty ghost.json',
-                          repeat: true,
-                          animate: true,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      buildText(
-                        text: provider.hasFuelTypesConfigured
-                            ? "No Fuel Records Available"
-                            : "No Fuel Service Types Set",
-                        fontSize: 18,
-                        color: isDarkTheme
-                            ? AllDesigns.white
-                            : AllDesigns.blackColor,
-                        fontWeight: FontWeight.normal,
-                        letterSpacing: 1,
-                      ),
+        if (fuelLogData.isEmpty && error != null) {
+          return _errorTab(provider, "Couldn't load the fuel logs", error);
+        }
 
-                      /// Odoo has no fuel category, so on a database without
-                      /// its demo "Refueling" type the app genuinely cannot
-                      /// tell which logs are fuel until someone says. Say so,
-                      /// rather than leaving a bare empty list that looks
-                      /// like a sync failure.
-                      if (!provider.hasFuelTypesConfigured) ...[
-                        const SizedBox(height: 8),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Text(
-                            'Pick the service types this fleet uses for '
-                            'refuelling in Settings > Fleet.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
-                              height: 1.4,
-                              color: isDarkTheme
-                                  ? Colors.white60
-                                  : Colors.black54,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+        if (fuelLogData.isEmpty) {
+          return _emptyTab(
+            title: provider.hasFuelTypesConfigured
+                ? "No Fuel Records Available"
+                : "No Fuel Service Types Set",
+            filterCount: provider.activeFuelFilterCount,
+            groupByLabel: provider.fuelGroupBy != FuelGroupBy.none
+                ? provider.fuelGroupBy.label
+                : null,
+            onClear: provider.clearFuelFiltersAndReload,
+            isSearching: provider.searchActivityText.text.isNotEmpty,
+
+            /// Odoo has no fuel category, so on a database without its demo
+            /// "Refueling" type the app can't tell which logs are fuel until
+            /// someone says so. Say so, rather than leaving a bare empty list
+            /// that looks like a sync failure.
+            extra: provider.hasFuelTypesConfigured
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Text(
+                      'Pick the service types this fleet uses for '
+                      'refuelling in Settings > Fleet.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        color: isDarkTheme ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
           );
         }
 
@@ -565,6 +683,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 fuelPaginationWidget(provider, isDarkTheme),
               ],
             ),
+            if (error != null) _staleNotice(provider, error, isDarkTheme),
             const SizedBox(height: 10),
             Expanded(
               child: hasGroupBy
@@ -574,19 +693,22 @@ class _ActivityPageState extends State<ActivityPage> {
                       icon: HugeIcons.strokeRoundedFuelStation,
                       itemLabel: 'log',
                       itemBuilder: (item) => _buildFuelItem(item, isDarkTheme),
-                      groupTotal: (items) => items.fold<double>(
-                        0,
-                        (sum, item) => sum + item.amount,
+                      isPartial: provider.fuelTotalCount > fuelLogData.length,
+                      groupTotal: (items, settings) => _totals(
+                        items,
+                        settings,
+                        amount: (item) => item.amount,
+                        currency: (item) => item.currency,
                       ),
                     )
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-                      itemCount: fuelLogData?.length ?? 0,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
+                      itemCount: fuelLogData.length,
                       separatorBuilder: (context, index) =>
                           const SizedBox(height: 12),
                       itemBuilder: (context, index) {
-                        return _buildFuelItem(fuelLogData![index], isDarkTheme);
+                        return _buildFuelItem(fuelLogData[index], isDarkTheme);
                       },
                     ),
             ),
@@ -596,19 +718,20 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// §8 — a single fuel-log card, shared by the flat list and the grouped
-  /// tiles so loading/loaded/grouped states all render identically.
   /// Heading for a log card: the record's own name (the contract's name, the
   /// service/fuel type, the odometer entry's name) as Odoo's lists show it,
   /// falling back to the generic [fallback] only when it's blank.
-  String _logTitle(dynamic name, String fallback) {
-    final text = name?.toString().trim() ?? '';
+  String _logTitle(String name, String fallback) {
+    final text = name.trim();
     return (text.isEmpty || text == '-') ? fallback : text;
   }
 
-  Widget _buildFuelItem(dynamic fuelData, bool isDarkTheme) {
+  /// A single fuel-log card, shared by the flat list and the grouped
+  /// tiles so loading/loaded/grouped states all render identically.
+  Widget _buildFuelItem(ServiceLog fuelData, bool isDarkTheme) {
     return MoboCard(
       margin: EdgeInsets.zero,
+      softShadow: true,
       padding: const EdgeInsets.all(12.0),
       onTap: () {
         /// The edit page refreshes this same `ActivityPageProvider`
@@ -633,7 +756,7 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
           const SizedBox(height: 10),
           buildRowWidget(
-            icon: HugeIcons.strokeRoundedCalendar04,
+            icon: HugeIcons.strokeRoundedCalendar03,
             keyText: "Date: ",
             valueText: AppDate.fromString(fuelData.date),
             isDarkTheme: isDarkTheme,
@@ -642,14 +765,14 @@ class _ActivityPageState extends State<ActivityPage> {
           buildRowWidget(
             icon: HugeIcons.strokeRoundedUser,
             keyText: "Driver: ",
-            valueText: fuelData.purchaser.toString(),
+            valueText: fuelData.purchaser,
             isDarkTheme: isDarkTheme,
           ),
           const SizedBox(height: 5),
           buildRowWidget(
             icon: HugeIcons.strokeRoundedCar05,
             keyText: "Vehicle: ",
-            valueText: fuelData.vehicle.toString(),
+            valueText: fuelData.vehicle,
             isDarkTheme: isDarkTheme,
           ),
 
@@ -657,7 +780,7 @@ class _ActivityPageState extends State<ActivityPage> {
           buildRowWidget(
             icon: HugeIcons.strokeRoundedBuilding03,
             keyText: "Vendor: ",
-            valueText: fuelData.vendor.toString(),
+            valueText: fuelData.vendor,
             isDarkTheme: isDarkTheme,
           ),
           const SizedBox(height: 20),
@@ -665,8 +788,10 @@ class _ActivityPageState extends State<ActivityPage> {
             builder: (context, settings, _) {
               return safeLabelValueRow(
                 label: "Total Amount",
-                value:
-                    "${settings.selectedCurrencySymbol} ${fuelData.amount.toString()}",
+                value: settings.formatAmount(
+                  fuelData.amount,
+                  currency: fuelData.currency,
+                ),
                 labelFontSize: 15,
                 valueFontSize: 15,
                 labelWeight: FontWeight.w700,
@@ -681,7 +806,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// widget Service Pagination Widget
   Widget servicePaginationWidget(
     ActivityPageProvider provider,
     bool isDarkTheme,
@@ -699,7 +823,7 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Pagination Base
+  /// The "41-80/123" counter with its arrows.
   Widget activityPaginationBase({
     required String text,
     required bool canGoPrevious,
@@ -725,7 +849,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Contract Pagination
   Widget contractPaginationWidget(
     ActivityPageProvider provider,
     bool isDarkTheme,
@@ -744,7 +867,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Fuel Pagination
   Widget fuelPaginationWidget(ActivityPageProvider provider, bool isDarkTheme) {
     if (provider.fuelTotalCount == 0) return const SizedBox();
     return activityPaginationBase(
@@ -759,59 +881,37 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Activity Odometer Logs
   Widget _buildActivityOdometerLogs({required bool isDarkTheme}) {
-    final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
         if (provider.showOdometerShimmer) {
           return ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
             separatorBuilder: (context, index) => const SizedBox(height: 12),
             itemCount: 10,
             itemBuilder: (_, __) => activityShimmerItem(context, isDarkTheme),
           );
         }
 
-        final odometerData = provider.modelActivityOdometerLog?.records;
+        final odometerData =
+            provider.modelActivityOdometerLog?.records ??
+            const <OdometerLogItem>[];
+        final error = provider.odometerError;
 
-        if (odometerData == null || odometerData.isEmpty) {
-          return ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              SizedBox(
-                height: MediaQuery.of(context).size.height * 0.6,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        height: 120,
-                        width: 120,
-                        child: Lottie.asset(
-                          'assets/lotties/empty ghost.json',
-                          repeat: true,
-                          animate: true,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      buildText(
-                        text: "No Odometer Records Available",
-                        fontSize: 18,
-                        color: isDarkTheme
-                            ? AllDesigns.white
-                            : AllDesigns.blackColor,
-                        fontWeight: FontWeight.normal,
-                        letterSpacing: 1,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+        if (odometerData.isEmpty && error != null) {
+          return _errorTab(provider, "Couldn't load the odometer logs", error);
+        }
+
+        if (odometerData.isEmpty) {
+          return _emptyTab(
+            title: "No Odometer Records Available",
+            filterCount: provider.activeOdometerFilterCount,
+            groupByLabel: provider.odometerGroupBy != OdometerGroupBy.none
+                ? provider.odometerGroupBy.label
+                : null,
+            onClear: provider.clearOdometerFiltersAndReload,
+            isSearching: provider.searchActivityText.text.isNotEmpty,
           );
         }
 
@@ -843,6 +943,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 odometerPaginationWidget(provider, isDarkTheme),
               ],
             ),
+            if (error != null) _staleNotice(provider, error, isDarkTheme),
             const SizedBox(height: 10),
 
             Expanded(
@@ -854,6 +955,8 @@ class _ActivityPageState extends State<ActivityPage> {
                       itemLabel: 'log',
                       itemBuilder: (item) =>
                           _buildOdometerItem(item, isDarkTheme),
+                      isPartial:
+                          provider.odometerTotalCount > odometerData.length,
 
                       /// No per-group total here — unlike cost/amount
                       /// fields, summing raw odometer readings across a
@@ -861,7 +964,7 @@ class _ActivityPageState extends State<ActivityPage> {
                     )
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
                       itemCount: odometerData.length,
                       separatorBuilder: (context, index) =>
                           const SizedBox(height: 12),
@@ -879,11 +982,12 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// §8 — a single odometer-log card, shared by the flat list and the
+  /// A single odometer-log card, shared by the flat list and the
   /// grouped tiles so loading/loaded/grouped states all render identically.
-  Widget _buildOdometerItem(dynamic odometer, bool isDarkTheme) {
+  Widget _buildOdometerItem(OdometerLogItem odometer, bool isDarkTheme) {
     return MoboCard(
       margin: EdgeInsets.zero,
+      softShadow: true,
       padding: const EdgeInsets.all(12.0),
       onTap: () {
         /// The edit page refreshes this same `ActivityPageProvider`
@@ -908,7 +1012,7 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
           const SizedBox(height: 10),
           buildRowWidget(
-            icon: HugeIcons.strokeRoundedCalendar04,
+            icon: HugeIcons.strokeRoundedCalendar03,
             keyText: "Date: ",
             valueText: AppDate.fromString(odometer.date),
             isDarkTheme: isDarkTheme,
@@ -944,14 +1048,15 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Activity Service Logs
   Widget _buildActivityServiceLogs({required bool isDarkTheme}) {
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
         final int activeFilterCount = provider.activeServiceFilterCount;
         final bool hasGroupBy = provider.serviceGroupBy != ServiceGroupBy.none;
-        final List serviceData =
-            provider.modelActivityServiceLog?.records ?? [];
+        final serviceData =
+            provider.modelActivityServiceLog?.records ??
+            const <ServiceFuelLogItem>[];
+        final error = provider.serviceError;
 
         return Column(
           children: [
@@ -977,6 +1082,10 @@ class _ActivityPageState extends State<ActivityPage> {
                 servicePaginationWidget(provider, isDarkTheme),
               ],
             ),
+            if (error != null &&
+                serviceData.isNotEmpty &&
+                !provider.showServiceShimmer)
+              _staleNotice(provider, error, isDarkTheme),
             const SizedBox(height: 10),
             Expanded(
               child: _buildServiceBody(
@@ -992,85 +1101,37 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Service Body
   Widget _buildServiceBody({
     required BuildContext context,
     required ActivityPageProvider provider,
-    required List serviceData,
+    required List<ServiceFuelLogItem> serviceData,
     required bool isDarkTheme,
   }) {
     if (provider.showServiceShimmer) {
       return ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: 10,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (_, __) => activityShimmerItem(context, isDarkTheme),
       );
     }
 
+    final error = provider.serviceError;
+    if (serviceData.isEmpty && error != null) {
+      return _errorTab(provider, "Couldn't load the service logs", error);
+    }
+
     if (serviceData.isEmpty) {
-      final bool hasFilters = provider.selectedServiceFilters.isNotEmpty;
-
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(
-            height: MediaQuery.of(context).size.height * 0.6,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    height: 120,
-                    width: 120,
-                    child: Lottie.asset(
-                      'assets/lotties/empty ghost.json',
-                      repeat: true,
-                      animate: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  buildText(
-                    text: hasFilters
-                        ? "No Vehicles Available"
-                        : "No Service Records Available",
-                    fontSize: 18,
-                    color: isDarkTheme ? Colors.white : AllDesigns.blackColor,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0,
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  if (hasFilters)
-                    buildText(
-                      text: "Try Adjusting your filters",
-                      fontSize: 14,
-                      color: isDarkTheme
-                          ? Colors.white
-                          : AllDesigns.greyShade600Color,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0,
-                    ),
-
-                  const SizedBox(height: 10),
-
-                  if (hasFilters)
-                    buildContainerWidget(
-                      borderColors: AllDesigns.appColor,
-                      onTap: () async {
-                        await provider.clearServiceFiltersAndReload();
-                      },
-                      buttonName: "Clear All",
-                      buttonTextColor: AllDesigns.appColor,
-                      containerColor: AllDesigns.whiteColor,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
+      return _emptyTab(
+        title: "No Service Records Available",
+        filterCount: provider.activeServiceFilterCount,
+        groupByLabel: provider.serviceGroupBy != ServiceGroupBy.none
+            ? provider.serviceGroupBy.label
+            : null,
+        onClear: provider.clearServiceFiltersAndReload,
+        isSearching: provider.searchActivityText.text.isNotEmpty,
+        showFilterRow: false,
       );
     }
 
@@ -1081,14 +1142,19 @@ class _ActivityPageState extends State<ActivityPage> {
         icon: HugeIcons.strokeRoundedPowerService,
         itemLabel: 'log',
         itemBuilder: (item) => _buildServiceItem(item, isDarkTheme),
-        groupTotal: (items) =>
-            items.fold<double>(0, (sum, item) => sum + item.amount),
+        isPartial: provider.serviceTotalCount > serviceData.length,
+        groupTotal: (items, settings) => _totals(
+          items,
+          settings,
+          amount: (item) => item.amount,
+          currency: (item) => item.currency,
+        ),
       );
     }
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       itemCount: serviceData.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
@@ -1098,10 +1164,10 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Service item
-  Widget _buildServiceItem(dynamic service, bool isDarkTheme) {
+  Widget _buildServiceItem(ServiceFuelLogItem service, bool isDarkTheme) {
     return MoboCard(
       margin: EdgeInsets.zero,
+      softShadow: true,
       padding: const EdgeInsets.all(12.0),
       onTap: () {
         /// The edit page refreshes this same `ActivityPageProvider`
@@ -1110,7 +1176,7 @@ class _ActivityPageState extends State<ActivityPage> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => AddServiceFuelLogPage(logId: service.id as int),
+            builder: (_) => AddServiceFuelLogPage(logId: service.id),
           ),
         );
       },
@@ -1126,7 +1192,7 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
           const SizedBox(height: 10),
           buildRowWidget(
-            icon: HugeIcons.strokeRoundedCalendar04,
+            icon: HugeIcons.strokeRoundedCalendar03,
             keyText: "Date: ",
             valueText: AppDate.fromString(service.date),
             isDarkTheme: isDarkTheme,
@@ -1177,7 +1243,10 @@ class _ActivityPageState extends State<ActivityPage> {
             builder: (context, settings, _) {
               return safeLabelValueRow(
                 label: "Total Amount",
-                value: "${settings.selectedCurrencySymbol} ${service.amount}",
+                value: settings.formatAmount(
+                  service.amount,
+                  currency: service.currency,
+                ),
                 isDarkTheme: isDarkTheme,
                 labelFontSize: 15,
                 valueFontSize: 15,
@@ -1191,15 +1260,16 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Activity Contracts Logs
   Widget _buildActivityContractsLogs({required bool isDarkTheme}) {
     return Consumer<ActivityPageProvider>(
       builder: (context, provider, child) {
         final int activeFilterCount = provider.activeContractFilterCount;
         final bool hasGroupBy =
             provider.contractGroupBy != ContractGroupBy.none;
-        final List contractData =
-            provider.modelActivityContractLog?.records ?? [];
+        final contractData =
+            provider.modelActivityContractLog?.records ??
+            const <VehicleContractItem>[];
+        final error = provider.contractError;
 
         return Column(
           children: [
@@ -1225,6 +1295,10 @@ class _ActivityPageState extends State<ActivityPage> {
                 contractPaginationWidget(provider, isDarkTheme),
               ],
             ),
+            if (error != null &&
+                contractData.isNotEmpty &&
+                !provider.showContractShimmer)
+              _staleNotice(provider, error, isDarkTheme),
 
             const SizedBox(height: 10),
 
@@ -1242,87 +1316,37 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Contract View
   Widget _buildContractBody({
     required BuildContext context,
     required ActivityPageProvider provider,
-    required List contractData,
+    required List<VehicleContractItem> contractData,
     required bool isDarkTheme,
   }) {
     if (provider.showContractShimmer) {
       return ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: 10,
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (_, __) => activityShimmerItem(context, isDarkTheme),
       );
     }
 
+    final error = provider.contractError;
+    if (contractData.isEmpty && error != null) {
+      return _errorTab(provider, "Couldn't load the contracts", error);
+    }
+
     if (contractData.isEmpty) {
-      final bool hasFilters = provider.selectedContractFilters.isNotEmpty;
-
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          SizedBox(
-            height: MediaQuery.of(context).size.height * 0.6,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    height: 120,
-                    width: 120,
-                    child: Lottie.asset(
-                      'assets/lotties/empty ghost.json',
-                      repeat: true,
-                      animate: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  buildText(
-                    text: hasFilters
-                        ? "No Vehicles Available"
-                        : "No Contract Records Available",
-                    fontSize: 18,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.blackColor,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0,
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  if (hasFilters)
-                    buildText(
-                      text: "Try adjusting your filters",
-                      fontSize: 14,
-                      color: isDarkTheme
-                          ? Colors.white
-                          : AllDesigns.greyShade600Color,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0,
-                    ),
-
-                  const SizedBox(height: 10),
-
-                  if (hasFilters)
-                    buildContainerWidget(
-                      borderColors: AllDesigns.appColor,
-                      onTap: () async {
-                        await provider.clearContractFiltersAndReload();
-                      },
-                      buttonName: "Clear All",
-                      buttonTextColor: AllDesigns.appColor,
-                      containerColor: AllDesigns.whiteColor,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
+      return _emptyTab(
+        title: "No Contract Records Available",
+        filterCount: provider.activeContractFilterCount,
+        groupByLabel: provider.contractGroupBy != ContractGroupBy.none
+            ? provider.contractGroupBy.label
+            : null,
+        onClear: provider.clearContractFiltersAndReload,
+        isSearching: provider.searchActivityText.text.isNotEmpty,
+        showFilterRow: false,
       );
     }
 
@@ -1333,14 +1357,22 @@ class _ActivityPageState extends State<ActivityPage> {
         icon: HugeIcons.strokeRoundedFileValidation,
         itemLabel: 'contract',
         itemBuilder: (item) => _buildContractItem(item, isDarkTheme),
-        groupTotal: (items) =>
-            items.fold<double>(0, (sum, item) => sum + item.costGenerated),
+        isPartial: provider.contractTotalCount > contractData.length,
+        groupTotal: (items, settings) => _totals(
+          /// A contract set to "No" has no recurring cost, whatever amount is
+          /// left in the field.
+          items.where((c) => c.costFrequency != ContractCostFrequency.none),
+          settings,
+          amount: (item) => item.costGenerated,
+          currency: (item) => item.currency,
+          period: (item) => ContractCostFrequency.label(item.costFrequency),
+        ),
       );
     }
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       itemCount: contractData.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
@@ -1350,10 +1382,10 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Contract Activity Log
-  Widget _buildContractItem(dynamic contract, bool isDarkTheme) {
+  Widget _buildContractItem(VehicleContractItem contract, bool isDarkTheme) {
     return MoboCard(
       margin: EdgeInsets.zero,
+      softShadow: true,
       padding: const EdgeInsets.all(12.0),
       onTap: () {
         /// The edit page refreshes this same `ActivityPageProvider`
@@ -1362,7 +1394,7 @@ class _ActivityPageState extends State<ActivityPage> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => AddContractsLogPage(logId: contract.id as int),
+            builder: (_) => AddContractsLogPage(logId: contract.id),
           ),
         );
       },
@@ -1378,14 +1410,14 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
           const SizedBox(height: 10),
           buildRowWidget(
-            icon: HugeIcons.strokeRoundedCalendar04,
+            icon: HugeIcons.strokeRoundedCalendar03,
             keyText: "Start Date: ",
             valueText: AppDate.fromString(contract.startDate),
             isDarkTheme: isDarkTheme,
           ),
           const SizedBox(height: 5),
           buildRowWidget(
-            icon: HugeIcons.strokeRoundedCalendar04,
+            icon: HugeIcons.strokeRoundedCalendar03,
             keyText: "Expiration Date: ",
             valueText: AppDate.fromString(contract.expirationDate),
             isDarkTheme: isDarkTheme,
@@ -1419,11 +1451,16 @@ class _ActivityPageState extends State<ActivityPage> {
 
           Consumer<SettingsProvider>(
             builder: (context, settings, _) {
+              final cost = settings.formatAmount(
+                contract.costGenerated,
+                currency: contract.currency,
+              );
+              final frequency = ContractCostFrequency.label(
+                contract.costFrequency,
+              );
               return safeLabelValueRow(
                 label: "Recurring Cost",
-                value:
-                    "${settings.selectedCurrencySymbol} ${contract.costGenerated}"
-                    "${ContractCostFrequency.label(contract.costFrequency).isEmpty ? '' : ' · ${ContractCostFrequency.label(contract.costFrequency)}'}",
+                value: frequency.isEmpty ? cost : '$cost · $frequency',
                 labelFontSize: 15,
                 valueFontSize: 15,
                 labelWeight: FontWeight.w700,
@@ -1437,7 +1474,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Odometer Pagination
   Widget odometerPaginationWidget(
     ActivityPageProvider provider,
     bool isDarkTheme,
@@ -1457,31 +1493,55 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   /// Create actions — a speed dial (2+ actions), via [MoboFab].
-  Widget _buildSpeedDial(BuildContext context, isDarkTheme) {
+  Widget _buildSpeedDial(BuildContext context, bool isDarkTheme) {
     return MoboFab(
       isDark: isDarkTheme,
       actions: [
         MoboFabAction(
           icon: HugeIcons.strokeRoundedFuelStation,
           label: 'Create Fuel/Service Log',
-          onTap: () => Navigator.pushNamed(context, '/addFuelLog'),
+          onTap: () => widget.vehicleId == null
+              ? Navigator.pushNamed(context, '/addFuelLog')
+              : Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AddServiceFuelLogPage(vehicleId: widget.vehicleId),
+                  ),
+                ),
         ),
         MoboFabAction(
           icon: HugeIcons.strokeRoundedDashboardSpeed02,
           label: 'Create Odometer Log',
-          onTap: () => Navigator.pushNamed(context, '/addOdometerLog'),
+          onTap: () => widget.vehicleId == null
+              ? Navigator.pushNamed(context, '/addOdometerLog')
+              : Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AddOdometerLogPage(vehicleId: widget.vehicleId),
+                  ),
+                ),
         ),
         MoboFabAction(
           icon: HugeIcons.strokeRoundedAgreement01,
           label: 'Create Contract Log',
-          onTap: () => Navigator.pushNamed(context, '/addContractLog'),
+          onTap: () => widget.vehicleId == null
+              ? Navigator.pushNamed(context, '/addContractLog')
+              : Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AddContractsLogPage(vehicleId: widget.vehicleId),
+                  ),
+                ),
         ),
       ],
     );
   }
 
-  /// Widget Row For data
-  buildRowWidget({
+  /// One line of a log card: icon, label and value.
+  Widget buildRowWidget({
     required String? keyText,
     required String? valueText,
     required List<List<dynamic>> icon,
@@ -1531,7 +1591,7 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Safe Label Values in Row
+  /// Label on the left, value on the right, neither pushing the other out.
   Widget safeLabelValueRow({
     required String label,
     required String value,
@@ -1578,8 +1638,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// Widget Activity Shimmer
-  ///
   /// Same card shell AND layout as the real activity log cards (radius,
   /// border, shadow, padding, title+badge header row followed by stacked
   /// detail lines) so loading and loaded states don't visually jump. The
@@ -1614,6 +1672,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
     return MoboCard(
       margin: EdgeInsets.zero,
+      softShadow: true,
       padding: const EdgeInsets.all(12),
       child: Shimmer.fromColors(
         baseColor: baseColor,
@@ -1654,48 +1713,6 @@ class _ActivityPageState extends State<ActivityPage> {
               child: line(height: 15, width: size.width * 0.25),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  /// Widget Icon
-  Widget buildIcon({
-    required List<List<dynamic>> icon,
-    required Color? color,
-    required double? size,
-  }) {
-    return HugeIcon(icon: icon, color: color, size: size);
-  }
-
-  /// Widget Container
-  Widget buildContainerWidget({
-    required void Function()? onTap,
-    required String? buttonName,
-    required Color buttonTextColor,
-    required Color? containerColor,
-    required Color borderColors,
-    double? width,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: width,
-        constraints: const BoxConstraints(minHeight: 44, minWidth: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-        decoration: BoxDecoration(
-          color: containerColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColors, width: 1.5),
-        ),
-        child: Center(
-          child: buildText(
-            text: buttonName,
-            fontSize: 15,
-            color: buttonTextColor,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0,
-          ),
         ),
       ),
     );

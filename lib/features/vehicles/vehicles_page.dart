@@ -1,8 +1,9 @@
+import 'package:mobo_projects/shared/widgets/badges/group_by_pill.dart';
+import 'package:mobo_projects/shared/widgets/cards/shadow_bleed.dart';
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/shared/widgets/sheets/adaptive_sheet.dart';
 import 'package:mobo_projects/shared/widgets/buttons/mobo_fab.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/models/model_fleet_dashboard_vehicle_data.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
@@ -20,11 +21,14 @@ import 'package:mobo_projects/shared/widgets/group_by/app_group_expansion_tile.d
 import 'package:mobo_projects/shared/widgets/group_by/group_expansion_header.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
 import 'package:mobo_projects/shared/widgets/badges/active_filters_badge.dart';
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
+import 'package:mobo_projects/shared/widgets/list_empty_state.dart';
 import 'vehicles_filter_bottom_sheet.dart';
 
+/// The searchable list of vehicles.
 class VehiclesPage extends StatefulWidget {
   final bool skipPermissionGate;
-  VehiclesPage({super.key, this.skipPermissionGate = false});
+  const VehiclesPage({super.key, this.skipPermissionGate = false});
 
   @override
   State<VehiclesPage> createState() => _VehiclesPageState();
@@ -77,7 +81,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
 
   /// Stands in for the real list while the Fleet permission check is still
   /// in flight, so a cold app start reads as "shimmer, then data or empty
-  /// state" instead of a bare spinner flashing before the real shimmer (§15).
+  /// state" instead of a bare spinner flashing before the real shimmer.
   Widget _buildVehiclesLoadingShimmer(BuildContext context) {
     final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
@@ -85,11 +89,13 @@ class _VehiclesPageState extends State<VehiclesPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: ResponsiveUtils.constrainedContent(
           context,
-          ListView.separated(
-            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemCount: 10,
-            itemBuilder: (_, __) => vehicleShimmerItem(context, isDarkTheme),
+          ShadowBleed(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemCount: 10,
+              itemBuilder: (_, __) => vehicleShimmerItem(context, isDarkTheme),
+            ),
           ),
         ),
       ),
@@ -131,158 +137,136 @@ class _VehiclesPageState extends State<VehiclesPage> {
                   const SizedBox(height: 10),
 
                   Expanded(
-                    child: Builder(
-                      builder: (_) {
-                        if (provider.isLoading) {
-                          return ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemCount: 10,
-                            itemBuilder: (_, __) =>
-                                vehicleShimmerItem(context, isDarkTheme),
-                          );
-                        }
+                    child: ShadowBleed(
+                      child: Builder(
+                        builder: (_) {
+                          if (provider.isLoading) {
+                            return ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                88,
+                              ),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemCount: 10,
+                              itemBuilder: (_, __) =>
+                                  vehicleShimmerItem(context, isDarkTheme),
+                            );
+                          }
 
-                        if (provider.isClearingAllFields) {
-                          return ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemCount: 10,
-                            itemBuilder: (_, __) =>
-                                vehicleShimmerItem(context, isDarkTheme),
-                          );
-                        }
+                          if (provider.isClearingAllFields) {
+                            return ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                88,
+                              ),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemCount: 10,
+                              itemBuilder: (_, __) =>
+                                  vehicleShimmerItem(context, isDarkTheme),
+                            );
+                          }
 
-                        if (provider.isFilterApplying) {
-                          return ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemCount: 10,
-                            itemBuilder: (_, __) =>
-                                vehicleShimmerItem(context, isDarkTheme),
-                          );
-                        }
+                          if (provider.isFilterApplying) {
+                            return ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                88,
+                              ),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemCount: 10,
+                              itemBuilder: (_, __) =>
+                                  vehicleShimmerItem(context, isDarkTheme),
+                            );
+                          }
 
-                        if (provider.filteredVehicles.isEmpty) {
+                          final loadError = provider.loadError;
+                          if (loadError != null) {
+                            return Center(
+                              child: SingleChildScrollView(
+                                child: EmptyState(
+                                  title: "Couldn't load the vehicles",
+                                  subtitle: loadError,
+                                  lottieAsset:
+                                      'assets/lotties/empty ghost.json',
+                                  actionLabel: 'Retry',
+                                  onAction: provider.refreshVehicles,
+                                ),
+                              ),
+                            );
+                          }
+
+                          if (provider.filteredVehicles.isEmpty) {
+                            return RefreshIndicator(
+                              color: AllDesigns.appColor,
+                              onRefresh: provider.refreshVehicles,
+                              child: ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                children: [
+                                  SizedBox(
+                                    height:
+                                        MediaQuery.of(context).size.height *
+                                        0.6,
+                                    child: ListEmptyState(
+                                      title: "No Vehicles Available",
+                                      hasFilters:
+                                          provider.activeFiltersCount > 0 ||
+                                          provider
+                                              .searchFilterController
+                                              .text
+                                              .isNotEmpty ||
+                                          provider.groupBy !=
+                                              VehicleGroupBy.none,
+                                      onClearAll: provider.clearAllFilter,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+
+                          if (provider.groupBy != VehicleGroupBy.none) {
+                            return _buildGroupedVehiclesList(
+                              context,
+                              provider,
+                              isDarkTheme,
+                            );
+                          }
+
                           return RefreshIndicator(
                             color: AllDesigns.appColor,
                             onRefresh: provider.refreshVehicles,
-                            child: ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              children: [
-                                SizedBox(
-                                  height:
-                                      MediaQuery.of(context).size.height * 0.6,
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        SizedBox(
-                                          height: 120,
-                                          width: 120,
-                                          child: Lottie.asset(
-                                            'assets/lotties/empty ghost.json',
-                                            repeat: true,
-                                            animate: true,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        buildText(
-                                          text: "No Vehicles Available",
-                                          fontSize: 18,
-                                          color: isDarkTheme
-                                              ? Colors.white
-                                              : AllDesigns.blackColor,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0,
-                                        ),
-                                        const SizedBox(height: 10),
-                                        buildText(
-                                          text: "Try Adjusting your filters",
-                                          fontSize: 14,
-                                          color: isDarkTheme
-                                              ? Colors.white
-                                              : AllDesigns.greyShade600Color,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0,
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Consumer<VehiclesProvider>(
-                                          builder: (context, provider, child) {
-                                            return OutlinedButton(
-                                              onPressed:
-                                                  provider.clearAllFilter,
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor:
-                                                    AllDesigns.appColor,
-                                                minimumSize: Size.zero,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 24,
-                                                      vertical: 12,
-                                                    ),
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                                side: BorderSide(
-                                                  color: AllDesigns.appColor,
-                                                  width: 1.5,
-                                                ),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                              ),
-                                              child: const Text(
-                                                "Clear All",
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            child: ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                88,
+                              ),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemCount: provider.filteredVehicles.length,
+                              itemBuilder: (context, index) {
+                                final records =
+                                    provider.filteredVehicles[index];
+                                return _buildVehicleItem(
+                                  context,
+                                  records,
+                                  isDarkTheme,
+                                );
+                              },
                             ),
                           );
-                        }
-
-                        if (provider.groupBy != VehicleGroupBy.none) {
-                          return _buildGroupedVehiclesList(
-                            context,
-                            provider,
-                            isDarkTheme,
-                          );
-                        }
-
-                        return RefreshIndicator(
-                          color: AllDesigns.appColor,
-                          onRefresh: provider.refreshVehicles,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemCount: provider.filteredVehicles.length,
-                            itemBuilder: (context, index) {
-                              final records = provider.filteredVehicles[index];
-                              return _buildVehicleItem(
-                                context,
-                                records,
-                                isDarkTheme,
-                              );
-                            },
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -347,8 +331,9 @@ class _VehiclesPageState extends State<VehiclesPage> {
     /// exception on every frame if handed straight to `Image.memory`.
     final safeVehicleImage = safeImageBytes(records.imageBytes);
 
-    /// §8 — canonical flat card via the shared MoboCard widget.
+    /// Canonical flat card via the shared MoboCard widget.
     return MoboCard(
+      softShadow: true,
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.all(12),
       onTap: () {
@@ -443,7 +428,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
     );
   }
 
-  /// §8 — grouped rendering for [VehiclesProvider.groupedVehicles] — one
+  /// Grouped rendering for [VehiclesProvider.groupedVehicles] — one
   /// collapsible [AppGroupExpansionTile] per group, each holding the same
   /// [_buildVehicleItem] cards the flat list uses.
   Widget _buildGroupedVehiclesList(
@@ -460,7 +445,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
       color: AllDesigns.appColor,
       onRefresh: provider.refreshVehicles,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(0, 14, 0, 88),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           GroupExpansionHeader(
@@ -542,40 +527,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
                   groupByPillVisible: hasGroupBy,
                 ),
               if (hasFilters && hasGroupBy) const SizedBox(width: 8),
-              if (hasGroupBy)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HugeIcon(
-                        icon: HugeIcons.strokeRoundedLayer,
-                        size: 14,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 5),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 70),
-                        child: Text(
-                          provider.groupBy.label,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              if (hasGroupBy) GroupByPill(label: provider.groupBy.label),
             ],
           )
         else
@@ -656,6 +608,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
     /// undifferentiated block instead of a recognizable avatar + text-line
     /// skeleton).
     return MoboCard(
+      softShadow: true,
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.all(12),
       child: Shimmer.fromColors(

@@ -1,3 +1,4 @@
+/// The odometer readings shown on the activity page.
 class ModelActivityOdometerLog {
   final List<OdometerLogItem> records;
 
@@ -12,6 +13,7 @@ class ModelActivityOdometerLog {
   }
 }
 
+/// One odometer reading (`fleet.vehicle.odometer`).
 class OdometerLogItem {
   final int id;
 
@@ -49,6 +51,7 @@ class OdometerLogItem {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;

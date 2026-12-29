@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:mobo_projects/features/vehicles_details/vehicles_details_provider.dart';
 
 class TestVehiclesDetailsProvider extends VehiclesDetailsProvider {

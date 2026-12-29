@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+/// A settings row that does something when tapped.
 class ActionTile extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -27,7 +28,7 @@ class ActionTile extends StatelessWidget {
         : (isDark ? Colors.white : Colors.black87);
     final Color iconColor = destructive
         ? const Color(0xFFD32F2F)
-        : (isDark ? Colors.grey[400]! : Colors.grey[600]!);
+        : (isDark ? Colors.grey[400]! : Colors.black);
 
     /// A ListTile paints its background and ink on the nearest Material
     /// ancestor. These tiles sit inside decorated cards (SectionCard, the
@@ -36,20 +37,10 @@ class ActionTile extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: ListTile(
-        leading: SizedBox(
-          width: 36,
-          height: 36,
-          child: Center(
-            child: HugeIcon(icon: icon, color: iconColor, size: 22),
-          ),
-        ),
+        leading: HugeIcon(icon: icon, color: iconColor, size: 22),
         title: Text(
           title,
-          style: TextStyle(
-            color: titleColor,
-            fontWeight: destructive ? FontWeight.w600 : FontWeight.normal,
-            fontSize: 16,
-          ),
+          style: TextStyle(color: titleColor, fontWeight: FontWeight.bold),
         ),
         subtitle: subtitle.isNotEmpty
             ? Text(
@@ -62,9 +53,10 @@ class ActionTile extends StatelessWidget {
             : null,
         trailing:
             trailing ??
-            Icon(
-              Icons.chevron_right_rounded,
+            HugeIcon(
+              icon: HugeIcons.strokeRoundedArrowRight01,
               color: isDark ? Colors.grey[400] : Colors.grey[600],
+              size: 18,
             ),
         onTap: onTap,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

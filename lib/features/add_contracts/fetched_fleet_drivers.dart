@@ -1,26 +1,41 @@
+import 'package:mobo_projects/core/services/odoo_field_support.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/models/partner_name.dart';
 
-/// Fetch Fleet Drivers
+/// Looks up contacts (`res.partner`) for the driver and vendor pickers.
 class FetchedFleetDrivers {
+  /// The field holding a contact's full name ("Company, Person"):
+  /// `complete_name` since Odoo 17, the stored `display_name` in Odoo 16.
+  /// Falls back to `name`, which every version can read and search.
+  static Future<String> nameField() async =>
+      await OdooFieldSupport.firstAvailable('res.partner', const [
+        'complete_name',
+        'display_name',
+      ]) ??
+      'name';
+
+  /// One page of contacts, filtered by [query] on name or phone.
   static Future<ModelSeparateDriverList> fetchDrivers({
     String? query,
     int limit = 20,
+    int offset = 0,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final nameField = await FetchedFleetDrivers.nameField();
     final domain = (query == null || query.trim().isEmpty)
         ? []
         : [
             '|',
-            ['complete_name', 'ilike', query.trim()],
+            [nameField, 'ilike', query.trim()],
             ['phone', 'ilike', query.trim()],
           ];
-    final List<dynamic> response = await odooClient({
+    final List<dynamic> response = await OdooSessionManager.callKwWithCompany({
       'model': 'res.partner',
       'method': 'search_read',
       'args': [domain],
       'kwargs': {
         'limit': limit,
-        'fields': ['id', 'complete_name', 'email', 'phone', 'avatar_128'],
+        'offset': offset,
+        'fields': ['id', nameField, 'email', 'phone', 'avatar_128'],
       },
     });
     return ModelSeparateDriverList.fromJson({
@@ -30,6 +45,7 @@ class FetchedFleetDrivers {
   }
 }
 
+/// The drivers offered by the contract form's picker.
 class ModelSeparateDriverList {
   final int length;
   final List<Record> records;
@@ -46,6 +62,7 @@ class ModelSeparateDriverList {
   }
 }
 
+/// One driver (`res.partner`).
 class Record {
   final int id;
   final String? avatar128;
@@ -112,11 +129,11 @@ class Record {
   factory Record.fromJson(Map<String, dynamic> json) {
     return Record(
       id: json['id'] ?? 0,
-      avatar128: json['avatar_128']?.toString(),
+      avatar128: json['avatar_128'] is String ? json['avatar_128'] : null,
       writeDate: json['write_date'] != null && json['write_date'] is String
           ? DateTime.tryParse(json['write_date'])
           : null,
-      completeName: json['complete_name']?.toString(),
+      completeName: partnerName(json),
 
       vat: json['vat'] is bool ? json['vat'] : null,
       invoiceSendingMethod: json['invoice_sending_method'] is bool
@@ -213,6 +230,7 @@ class Record {
   };
 }
 
+/// The country of a driver.
 class Country {
   final int id;
   final String? displayName;
@@ -229,6 +247,7 @@ class Country {
   Map<String, dynamic> toJson() => {"id": id, "display_name": displayName};
 }
 
+/// A counter Odoo shows on a contact, such as its number of invoices.
 class ApplicationStatistic {
   final String? iconClass;
   final int? value;
@@ -254,6 +273,7 @@ class ApplicationStatistic {
   };
 }
 
+/// Odoo's definition of a contact's custom properties.
 class PropertiesBaseDefinition {
   final int id;
   final String? displayName;

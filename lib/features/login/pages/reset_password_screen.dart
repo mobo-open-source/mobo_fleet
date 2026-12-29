@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -8,6 +7,7 @@ import '../../../shared/widgets/loaders/loading_widget.dart';
 import '../../../core/services/reset_password_service.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Asks for the email address a password reset link is sent to.
 class ResetPasswordScreen extends StatefulWidget {
   final String? url;
   final String? database;
@@ -131,7 +131,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final screenHeight = MediaQuery.of(context).size.height;
 
     return PopScope(
       canPop: !_isLoading,
@@ -149,8 +148,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                     fit: BoxFit.cover,
                     colorFilter: ColorFilter.mode(
                       isDark
-                          ? Colors.black.withOpacity(1)
-                          : Colors.white.withOpacity(1),
+                          ? Colors.black.withValues(alpha: 1)
+                          : Colors.white.withValues(alpha: 1),
                       BlendMode.dstATop,
                     ),
                   ),
@@ -327,7 +326,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               hintStyle: GoogleFonts.manrope(
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
-                color: Colors.black.withOpacity(.4),
+                color: Colors.black.withValues(alpha: .4),
               ),
               prefixIcon: Padding(
                 padding: const EdgeInsets.all(12.0),
@@ -421,7 +420,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.black,
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.black.withOpacity(.75),
+                disabledBackgroundColor: Colors.black.withValues(alpha: .75),
                 disabledForegroundColor: Colors.white,
                 overlayColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
@@ -443,7 +442,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                         ),
                         const SizedBox(width: 12),
                         const LoadingWidget(
-                          /// §5 — 48-high button leaves 24px of content.
+                          /// 48-high button leaves 24px of content.
                           color: Colors.white,
                           size: 24,
                           variant: LoadingVariant.staggeredDots,
@@ -468,9 +467,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     return Container(
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.1),
+        color: Colors.white.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.3)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
       ),
       child: Column(
         children: [
@@ -508,7 +507,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: Colors.black.withOpacity(.75),
+          disabledBackgroundColor: Colors.black.withValues(alpha: .75),
           disabledForegroundColor: Colors.white,
           overlayColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,

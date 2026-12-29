@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/shared/widgets/icons/dropdown_arrow.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import 'field_label.dart';
 import 'mobo_dropdown_option_tile.dart';
 
-/// Labeled search-to-select field (CLAUDE.md §7) — e.g. "Select Vehicle",
+/// Labeled search-to-select field — e.g. "Select Vehicle",
 /// "Select Driver" in the add/edit forms.
 ///
 /// The options panel is a floating overlay positioned under the field via
@@ -39,7 +40,7 @@ class MoboSearchSelectField<T> extends StatefulWidget {
   final bool isDarkTheme;
   final bool isRequired;
 
-  /// §7 — marks the current value so it reads in the brand colour with a
+  /// Marks the current value so it reads in the brand colour with a
   /// trailing check, like the rest of the app's dropdowns.
   final bool Function(T item)? isItemSelected;
 
@@ -47,6 +48,15 @@ class MoboSearchSelectField<T> extends StatefulWidget {
   /// value missing from Odoo can be added without leaving this form.
   final VoidCallback? onCreateNew;
   final String? createNewLabel;
+
+  /// Called when the user scrolls to (near) the end of the results, so the
+  /// caller can fetch the next page. Left null, the list simply ends. The
+  /// caller must ignore repeat calls while a page is already loading and when
+  /// it knows there is nothing more.
+  final VoidCallback? onLoadMore;
+
+  /// Shows a small spinner row after the last result while the next page loads.
+  final bool isLoadingMore;
 
   const MoboSearchSelectField({
     super.key,
@@ -70,6 +80,8 @@ class MoboSearchSelectField<T> extends StatefulWidget {
     this.isItemSelected,
     this.onCreateNew,
     this.createNewLabel,
+    this.onLoadMore,
+    this.isLoadingMore = false,
   });
 
   @override
@@ -83,6 +95,24 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
   OverlayEntry? _overlayEntry;
 
   static const double _maxPanelHeight = 260;
+
+  /// How close to the end of the results (px) counts as "reached the end".
+  static const double _loadMoreThreshold = 80;
+
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (widget.onLoadMore == null || !_scroll.hasClients) return;
+    if (_scroll.position.extentAfter <= _loadMoreThreshold) {
+      widget.onLoadMore!();
+    }
+  }
 
   @override
   void didUpdateWidget(covariant MoboSearchSelectField<T> oldWidget) {
@@ -123,6 +153,7 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
   @override
   void dispose() {
     _removeOverlay();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -278,11 +309,27 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
                       ),
                     )
                   : ListView.separated(
+                      controller: _scroll,
                       shrinkWrap: true,
                       padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: items.length,
+                      itemCount: items.length + (widget.isLoadingMore ? 1 : 0),
                       separatorBuilder: (_, __) => const SizedBox(height: 5),
                       itemBuilder: (context, index) {
+                        /// The row after the last result: next page loading.
+                        if (index >= items.length) {
+                          return const SizedBox(
+                            height: 44,
+                            child: Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
                         final item = items[index];
                         return MoboDropdownOptionTile(
                           onTap: () => widget.onItemTap(item),
@@ -349,12 +396,14 @@ class _MoboSearchSelectFieldState<T> extends State<MoboSearchSelectField<T>> {
                 onTap: widget.onFieldTap,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: HugeIcon(
-                    icon: widget.dropdownIcon,
-                    color: isDarkTheme
-                        ? Colors.white
-                        : AppTheme.secondaryLabelColor(isDarkTheme),
-                    size: 22,
+                  child: DropdownArrow(
+                    isDark: isDarkTheme,
+
+                    /// `dropdownIcon` is the up arrow while the list is open.
+                    open: identical(
+                      widget.dropdownIcon,
+                      HugeIcons.strokeRoundedArrowUp01,
+                    ),
                   ),
                 ),
               ),

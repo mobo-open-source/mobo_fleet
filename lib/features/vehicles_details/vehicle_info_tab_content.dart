@@ -6,12 +6,14 @@ import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
+import 'package:mobo_projects/features/vehicles_details/vehicle_form_values.dart';
 import 'package:mobo_projects/features/vehicles_details/vehicles_details_provider.dart';
 import 'package:mobo_projects/models/model_fetched_fleet_fuel_type_selections.dart';
 import 'package:mobo_projects/shared/widgets/attachments/attachments_section.dart';
 import 'package:mobo_projects/shared/widgets/empty_state.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_bool_field.dart';
 import 'package:mobo_projects/shared/widgets/forms/mobo_search_select_field.dart';
+import 'package:mobo_projects/shared/widgets/cards/shadow_bleed.dart';
 import 'package:provider/provider.dart';
 
 /// Chip row that switches the Tax Info / Model / Note / Attachments tab.
@@ -27,8 +29,7 @@ class VehicleInfoTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<VehiclesDetailsProvider>();
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return ShadowScrollRow(
       child: Row(
         children: [
           for (var i = 0; i < _labels.length; i++)
@@ -36,32 +37,33 @@ class VehicleInfoTabBar extends StatelessWidget {
               onTap: () => provider.setSelectedVehicleDetailsLog(i),
               splashColor: Colors.transparent,
               highlightColor: Colors.transparent,
-              child: Container(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 100),
+                height: 40,
+                alignment: Alignment.center,
                 margin: const EdgeInsets.only(right: 10),
                 padding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 15,
+                  horizontal: 30,
+                  vertical: 7,
                 ),
                 decoration: BoxDecoration(
                   color: provider.selectedVehicleDetailsIndex == i
-                      ? (isDarkTheme
-                            ? AllDesigns.whiteColor
-                            : AllDesigns.blackColor)
-                      : AppTheme.surface(isDarkTheme),
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  boxShadow: AppShadows.card,
+                      ? (isDarkTheme ? Colors.white : Colors.black)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDarkTheme ? Colors.grey[700]! : Colors.black12,
+                  ),
                 ),
                 child: Text(
                   _labels[i],
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: provider.selectedVehicleDetailsIndex == i
-                        ? (isDarkTheme
-                              ? AllDesigns.blackColor
-                              : AllDesigns.whiteColor)
-                        : AppTheme.valueColor(isDarkTheme),
+                        ? (isDarkTheme ? Colors.black : Colors.white)
+                        : (isDarkTheme ? Colors.white : Colors.black),
                   ),
                 ),
               ),
@@ -109,9 +111,10 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
     final provider = context.watch<VehiclesDetailsProvider>();
     switch (widget.index) {
       case 0:
-        return _scrollable(_taxInfo(provider));
+        return _headed('Tax Info', _taxInfo(provider));
       case 1:
-        return _scrollable(
+        return _headed(
+          'Model',
           _model(provider),
           key: const Key('test_case_model_widget_key'),
         );
@@ -138,7 +141,7 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
       child: Text(
         title.toUpperCase(),
         style: TextStyle(
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
           color: AppTheme.secondaryLabelColor(_dark),
@@ -189,7 +192,7 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             child: Text(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 color: AppTheme.secondaryLabelColor(_dark),
               ),
             ),
@@ -201,7 +204,7 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
               value,
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.valueColor(_dark),
               ),
@@ -227,6 +230,7 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
       style: AppTheme.fieldValueStyle(_dark),
       decoration: InputDecoration(
         hintText: hint,
+        hintStyle: AppTheme.fieldHintStyle(_dark),
         filled: true,
         fillColor: AppTheme.inputFill(_dark),
         contentPadding: const EdgeInsets.symmetric(
@@ -249,20 +253,35 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
     );
   }
 
+  /// "Catalog Value (VAT Incl.)" → "Enter catalog value (VAT incl.)". Words
+  /// that are acronyms (CO₂, VAT) keep their capitals.
+  String _defaultHint(String label) {
+    final words = label.split(' ').map((w) {
+      final isAcronym =
+          w.length > 1 &&
+          w.substring(1) == w.substring(1).toUpperCase() &&
+          RegExp(r'[A-Z]').hasMatch(w.substring(1));
+      return isAcronym || w.isEmpty ? w : w[0].toLowerCase() + w.substring(1);
+    });
+    return 'Enter ${words.join(' ')}';
+  }
+
   Widget _text(
     String label,
     TextEditingController c, {
     bool numeric = false,
-    bool digitsOnly = false,
+    bool decimals = false,
+    String? hint,
   }) {
     return _property(
       label,
       _textInput(
         c,
-        keyboardType: numeric ? TextInputType.number : null,
-        formatters: digitsOnly
-            ? [FilteringTextInputFormatter.digitsOnly]
+        hint: hint ?? _defaultHint(label),
+        keyboardType: numeric
+            ? TextInputType.numberWithOptions(decimal: decimals)
             : null,
+        formatters: numeric ? [NumberInputFormatter(decimals: decimals)] : null,
       ),
       c.text,
     );
@@ -327,18 +346,20 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
     required ValueChanged<String> onSearch,
     required VoidCallback onFieldTap,
     required ValueChanged<T> onItemTap,
-    String hint = 'Select',
+    String emptyText = 'No data found',
+    String? hint,
     List<List<dynamic>>? leadingIcon,
   }) {
-    if (!_edit)
+    if (!_edit) {
       return _property(label, const SizedBox.shrink(), controller.text);
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: MoboSearchSelectField<T>(
         subText: label,
         leadingIcon: leadingIcon,
         controller: controller,
-        hintText: hint,
+        hintText: hint ?? 'Select ${_defaultHint(label).substring(6)}',
         dropdownIcon: HugeIcons.strokeRoundedArrowDown01,
         showDropdown: showDropdown,
         isLoading: isLoading,
@@ -347,14 +368,16 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
         onSearch: onSearch,
         onFieldTap: onFieldTap,
         onItemTap: onItemTap,
+        emptyText: emptyText,
         isDarkTheme: _dark,
       ),
     );
   }
 
   Widget _bool(String label, bool value, ValueChanged<bool> onChanged) {
-    if (!_edit)
+    if (!_edit) {
       return _property(label, const SizedBox.shrink(), value ? 'Yes' : 'No');
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: MoboBoolField(label: label, value: value, onChanged: onChanged),
@@ -373,28 +396,31 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             'Horse Power Taxation',
             p.horsePowerTaxationController,
             numeric: true,
-            digitsOnly: true,
+            decimals: true,
           ),
         ],
-        _section('Contract', first: !p.supportsHorsepowerTax),
+
+        /// Only needed to separate it from Fiscality; on its own it would just
+        /// repeat the "Tax Info" title above.
+        if (p.supportsHorsepowerTax) _section('Contract'),
         _date('First Contract Date', p.firstContractDateController, p),
         _text(
           'Catalog Value (VAT Incl.)',
           p.catalogValueController,
           numeric: true,
-          digitsOnly: true,
+          decimals: true,
         ),
         _text(
           'Purchase Value',
           p.purchaseValueController,
           numeric: true,
-          digitsOnly: true,
+          decimals: true,
         ),
         _text(
           'Residual Value',
           p.residualValueController,
           numeric: true,
-          digitsOnly: true,
+          decimals: true,
         ),
       ],
     );
@@ -404,7 +430,6 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _section('Model', first: true),
         _picker<int>(
           label: 'Model Year',
           hint: 'Select Year',
@@ -425,14 +450,8 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             'Seating Capacity',
             p.modelSeatingCapacityController,
             numeric: true,
-            digitsOnly: true,
           ),
-          _text(
-            'Number of Doors',
-            p.modelNoOfDoorsController,
-            numeric: true,
-            digitsOnly: true,
-          ),
+          _text('Number of Doors', p.modelNoOfDoorsController, numeric: true),
           _bool('Trailer Hitch', p.isChecked, p.trailerHitchedToggle),
           _section('Engine'),
           _picker<FuelTypeSelectionItem>(
@@ -447,6 +466,7 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             onSearch: p.filterFuelTypes,
             onFieldTap: p.toggleFuelTypeDropdown,
             onItemTap: p.selectFuelType,
+            emptyText: emptyPickerText('fuel types', failed: p.fuelTypeError),
           ),
           _picker<TransmissionTypeSelectionItem>(
             label: 'Transmission Type',
@@ -460,18 +480,28 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             onSearch: p.filterTransmissionTypes,
             onFieldTap: p.toggleTransmissionTypeDropDown,
             onItemTap: p.selectTransmissionType,
+            emptyText: emptyPickerText(
+              'transmission types',
+              failed: p.transmissionTypeError,
+            ),
           ),
           _text(
             'Power',
             p.enginePowerController,
             numeric: true,
-            digitsOnly: true,
+            decimals: p.powerTakesDecimals,
           ),
 
           /// Odoo only grew `vehicle_range` in 18, so on a 17 database this
           /// field has no value to show and nowhere to save to.
-          if (p.supportsVehicleRange) _text('Range', p.engineRangeController),
-          _text('CO₂ Emissions', p.engineC02EmissionController),
+          if (p.supportsVehicleRange)
+            _text('Range', p.engineRangeController, numeric: true),
+          _text(
+            'CO₂ Emissions',
+            p.engineC02EmissionController,
+            numeric: true,
+            decimals: true,
+          ),
           _text('Emission Standard', p.engineEmissionStandardController),
         ],
         if (p.isBike) ...[
@@ -489,12 +519,16 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
             onSearch: p.filterBikeFrameTypes,
             onFieldTap: p.toggleBikeFrameTypeDropdown,
             onItemTap: p.selectBikeFrameType,
+            emptyText: emptyPickerText(
+              'frame types',
+              failed: p.bikeFrameTypeError,
+            ),
           ),
           _text(
             'Frame Size (cm)',
             p.bikeFrameSizeController,
             numeric: true,
-            digitsOnly: true,
+            decimals: true,
           ),
           _bool(
             'Electric Assistance',
@@ -506,16 +540,91 @@ class _VehicleInfoTabContentState extends State<VehicleInfoTabContent> {
     );
   }
 
-  Widget _notes(VehiclesDetailsProvider p) {
+  /// The Note tab, laid out like the Attachments one: a "Note" title row, a
+  /// hairline, then the body. The host card gives this tab no padding of its
+  /// own (the same as Attachments), so the header and divider run edge to
+  /// edge and the body supplies its own inset.
+  Widget _notes(VehiclesDetailsProvider p) =>
+      _headed('Note', _notesBody(p), scrolls: false);
+
+  /// A tab laid out like Note and Attachments: a title row, a hairline, then
+  /// the body. The host card gives these tabs no padding of its own, so the
+  /// header and divider run edge to edge and the body supplies its own inset.
+  Widget _headed(
+    String title,
+    Widget content, {
+    Key? key,
+    bool scrolls = true,
+  }) {
+    final padded = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+      child: content,
+    );
+    final body = scrolls && !_edit
+        ? SingleChildScrollView(key: key, child: padded)
+        : padded;
+    return Column(
+      key: scrolls ? null : key,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          child: Row(
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.valueColor(_dark),
+                ),
+              ),
+
+              /// Same row height as the Attachments header, whose "+ Add"
+              /// button sets it, so every tab's header lines up.
+              const SizedBox(height: 36),
+            ],
+          ),
+        ),
+        Divider(
+          height: 1,
+          thickness: 1,
+          color: _dark ? Colors.grey[700] : AppTheme.divider,
+        ),
+
+        /// Read-only: the details card gives this a fixed-height slot, so the
+        /// body fills it and scrolls inside. On the edit form the page itself
+        /// scrolls, so the body just takes its natural height.
+        if (_edit) body else Expanded(child: body),
+      ],
+    );
+  }
+
+  Widget _notesBody(VehiclesDetailsProvider p) {
     if (_edit) {
-      return _textInput(
+      final input = _textInput(
         p.vehicleDetailsNotes,
         maxLines: 8,
         hint: 'Add notes about this vehicle…',
       );
+      if (!hasNoteFormatting(p.notesHtml)) return input;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          input,
+          const SizedBox(height: 8),
+          Text(
+            'This note has formatting. Changing it here saves it as plain text.',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.secondaryLabelColor(_dark),
+            ),
+          ),
+        ],
+      );
     }
-    final notes = p.vehicleDetailsNotes.text.trim();
-    if (notes.isEmpty) {
+    final notes = p.notesHtml;
+    if (notesToText(notes).isEmpty && !hasNoteFormatting(notes)) {
       return const EmptyState(
         title: 'No notes yet',
         subtitle: 'Use Edit to add notes to this vehicle',

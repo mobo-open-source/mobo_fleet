@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// The access denied card of a page the user may not open.
 class WidgetAdminPermission extends StatelessWidget {
   final String pageName;
   const WidgetAdminPermission({super.key, required this.pageName});

@@ -1,56 +1,118 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/exceptions/app_exceptions.dart';
+import '../../../core/globalkey/global_keys.dart';
+import '../../../core/models/appsession.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/session_service.dart';
+import '../../../core/utils/odoo_error_text.dart';
+import '../../../shared/services/account_identity.dart';
+import '../../../shared/services/connection_error.dart';
+import '../../../shared/widgets/snackbars/custom_snackbar.dart';
+import 'profile_writes.dart';
 
+/// What became of the changes handed to [ProfileProvider.save].
+class ProfileSaveResult {
+  /// Changes Odoo has accepted.
+  final Map<String, dynamic> saved = {};
+
+  /// Changes kept on this phone until there is a connection.
+  final Map<String, dynamic> waiting = {};
+
+  /// Changes that were not accepted, and why.
+  final List<ProfileRefusal> refused = [];
+}
+
+/// "Phone: ...", one line for every one of [refusals].
+String describeRefusals(List<ProfileRefusal> refusals) => refusals
+    .map((r) => '${profileChangeLabel(r.change)}: ${r.reason}')
+    .join('\n');
+
+/// A profile change that was not accepted.
+class ProfileRefusal {
+  ProfileRefusal(this.change, this.reason, {required this.byOdoo});
+
+  final Map<String, dynamic> change;
+  final String reason;
+
+  /// Whether Odoo itself said no, so that trying again is pointless.
+  final bool byOdoo;
+}
+
+/// Loads and saves the user's profile, keeping changes made offline until they can be sent.
 class ProfileProvider extends ChangeNotifier {
+  ProfileProvider() {
+    final connectivity = ConnectivityService.instance;
+    _hasInternet = connectivity.lastKnownInternetReachable;
+    _internetSub = connectivity.onInternetChanged.listen((hasInternet) {
+      _hasInternet = hasInternet;
+      notifyListeners();
+      if (hasInternet) processPendingUpdates();
+    });
+    _serverSub = connectivity.onServerChanged.listen((reachable) {
+      if (reachable) processPendingUpdates();
+    });
+  }
+
   bool _isLoading = true;
+
+  /// The profile as Odoo has it, and with the waiting changes over it.
+  Map<String, dynamic>? _fetched;
   Map<String, dynamic>? _userData;
   Uint8List? _userAvatar;
+  String? _shownPhoto;
   String? _error;
   bool _hasInternet = true;
 
-  /// Whether the LAST `fetchUserProfile()` failure was actually a
-  /// connectivity problem (per [_isConnectivityError]), as opposed to some
-  /// other server-side error. The Configuration screen uses this to decide
-  /// whether "Server Unreachable" is an honest description of what
-  /// happened, instead of showing that label unconditionally any time
-  /// [userData] is null (which also covers "still loading" and "a real,
-  /// non-connectivity RPC error").
+  /// Whether the last [fetchUserProfile] failed because the server could not
+  /// be reached, rather than because of something it answered.
   bool _isConnectivityFailure = false;
   bool get isConnectivityFailure => _isConnectivityFailure;
 
-  /// Bumped every time [resetState] runs (i.e. on every account switch/
-  /// logout). [fetchUserProfile] captures the generation it started with
-  /// and refuses to commit its result if that no longer matches by the
-  /// time the RPC round-trip finishes — see the comment at that check for
-  /// why this is needed.
-  int _sessionGeneration = 0;
+  /// The account everything here belongs to, see [accountIdentity].
+  String? _owner;
+  Future<void>? _restored;
+
+  /// Changes made without a connection, by the names the profile shows them
+  /// under. Only ever sent as [_owner].
+  Map<String, dynamic> _queue = {};
+  Timer? _retry;
+
+  /// The last save or send. They run one after another, so that an older
+  /// value never lands after a newer one.
+  Future<void> _last = Future<void>.value();
+
+  /// Goes up with every load, and when the account changes: only the newest
+  /// load may show its answer.
+  int _fetches = 0;
 
   List<Map<String, dynamic>> _countries = [];
   List<Map<String, dynamic>> _states = [];
+  int? _statesCountryId;
   bool _isLoadingCountries = false;
   bool _isLoadingStates = false;
 
-  StreamSubscription<bool>? _connectivitySub;
+  StreamSubscription<bool>? _internetSub;
+  StreamSubscription<bool>? _serverSub;
 
   static const String _cacheKeyUser = 'user_profile';
-  static const String _cacheKeyUserWriteDate = 'user_profile_write_date';
-  static const String _cacheKeyPendingUserUpdates =
-      'user_profile_pending_users';
-  static const String _cacheKeyPendingPartnerUpdates =
-      'user_profile_pending_partner';
+  static const String _cacheKeyPending = 'user_profile_pending_users';
   static const String _cacheKeyHrFields = 'user_profile_hr_fields';
+
+  /// A photo on a slow connection takes a while; after this the change waits
+  /// for a better one.
+  static const Duration _writeTimeout = Duration(seconds: 60);
+  static const Duration _retryDelay = Duration(seconds: 30);
 
   bool get isLoading => _isLoading;
   Map<String, dynamic>? get userData => _userData;
   Uint8List? get userAvatar => _userAvatar;
+
+  /// Why the last load failed, ready to show.
   String? get error => _error;
   bool get hasInternet => _hasInternet;
   List<Map<String, dynamic>> get countries => _countries;
@@ -63,22 +125,6 @@ class ProfileProvider extends ChangeNotifier {
     if (value is bool) return value ? 'true' : '';
     final s = value.toString().trim();
     return (s.toLowerCase() == 'false' || s.isEmpty) ? '' : s;
-  }
-
-  /// Pending offline updates (merged per model)
-  Map<String, dynamic> _pendingUserUpdates = {};
-  Map<String, dynamic> _pendingPartnerUpdates = {};
-
-  /// Normalize partner update keys to match server schema
-  /// e.g., map legacy/mobile_phone to standard 'mobile'
-  Map<String, dynamic> _normalizePartnerUpdates(Map<String, dynamic> updates) {
-    final out = <String, dynamic>{};
-    updates.forEach((key, value) {
-      String k = key;
-      if (k == 'mobile_phone') k = 'mobile';
-      out[k] = value;
-    });
-    return out;
   }
 
   /// Which `res.partner` field holds the mobile number on THIS server, and
@@ -101,14 +147,13 @@ class ProfileProvider extends ChangeNotifier {
   bool get serverHasNoMobileField =>
       _mobileFieldResolved &&
       _mobileFieldName == null &&
-      !_hasUserMobilePhoneField;
+      !(_hasUserMobilePhoneField && _hasLinkedEmployee);
 
   /// Forgets the probe result so the next call re-detects.
   ///
   /// Essential on account switch: a cached `'mobile'` from an Odoo 17
-  /// server would otherwise be sent to an Odoo 19 one, where the invalid
-  /// field makes the whole write fail — taking the `phone` edit down with
-  /// it, since both travel in the same payload.
+  /// server would otherwise be asked of an Odoo 19 one, which has no such
+  /// field and refuses the call.
   void resetMobileFieldDetection() {
     _mobileFieldResolved = false;
     _mobileFieldName = null;
@@ -212,11 +257,6 @@ class ProfileProvider extends ChangeNotifier {
   /// `fields_get`'s own `readonly` attribute reflects this directly, so
   /// this is detected rather than guessed from a version number.
   bool _jobTitleWritableViaUsers = false;
-  bool get jobTitleWritableViaUsers => _jobTitleWritableViaUsers;
-
-  bool get hasJobTitleField => _hasJobTitleField;
-  bool get hasWorkPhoneField => _hasWorkPhoneField;
-  bool get hasPrivateAddressFields => _hasPrivateAddressFields;
 
   /// Whether the CURRENT account actually has an `hr.employee` linked —
   /// as opposed to `_hasEmployeeIdField`, which only means the *field*
@@ -226,24 +266,9 @@ class ProfileProvider extends ChangeNotifier {
     return id is List && id.isNotEmpty && id[0] != null;
   }
 
-  /// Whether a job_title edit should also be mirrored directly onto
-  /// `hr.employee.job_title` — the narrow fallback needed only when
-  /// `res.users.job_title` itself can't carry the write (Odoo 19; see
-  /// `jobTitleWritableViaUsers`).
-  ///
-  /// This fallback only succeeds for a user in HR's "Officer" group
-  /// (`hr.group_hr_user`): a plain employee has NO model-level access to
-  /// `hr.employee` at all — only `group_hr_user`/`group_system` get any
-  /// rights there. Its failure for everyone else is swallowed rather than
-  /// surfaced — see `writeEmployeeJobTitleBestEffort`.
-  bool get canWriteEmployeeJobTitle =>
-      _hasJobTitleField && !_jobTitleWritableViaUsers && _hasLinkedEmployee;
-
   /// Forgets the probe result so the next call re-detects. HR module
   /// presence is a per-server fact, so this must be re-probed on account
-  /// switch just like the partner mobile field. Also drops the persisted
-  /// copy so a stale result from the outgoing account's server can't be
-  /// read back for the incoming one.
+  /// switch just like the partner mobile field.
   void resetHrFieldDetection() {
     _hrFieldsResolved = false;
     _hasJobTitleField = false;
@@ -252,7 +277,6 @@ class ProfileProvider extends ChangeNotifier {
     _hasEmployeeIdField = false;
     _hasPrivateAddressFields = false;
     _jobTitleWritableViaUsers = false;
-    unawaited(_clearHrFieldsCache());
   }
 
   static const List<String> _privateAddressFieldNames = [
@@ -285,30 +309,11 @@ class ProfileProvider extends ChangeNotifier {
   /// Loads a previously-persisted probe result for the active account.
   /// Returns whether one was found and applied.
   Future<bool> _loadHrFieldsCache() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_cacheKeyHrFields);
-      if (raw == null || raw.isEmpty) return false;
-      _applyHrFieldsSnapshot(jsonDecode(raw) as Map<String, dynamic>);
-      _hrFieldsResolved = true;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _saveHrFieldsCache() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKeyHrFields, jsonEncode(_hrFieldsSnapshot()));
-    } catch (_) {}
-  }
-
-  Future<void> _clearHrFieldsCache() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_cacheKeyHrFields);
-    } catch (_) {}
+    final snapshot = await _readStored(_cacheKeyHrFields);
+    if (snapshot == null) return false;
+    _applyHrFieldsSnapshot(snapshot);
+    _hrFieldsResolved = true;
+    return true;
   }
 
   /// Which `res.users` HR fields this server actually has, and which are
@@ -375,163 +380,90 @@ class ProfileProvider extends ChangeNotifier {
         info.containsKey,
       );
       _hrFieldsResolved = true;
-      await _saveHrFieldsCache();
+      await _store(_cacheKeyHrFields, _hrFieldsSnapshot());
     } catch (_) {
       /// Leave unresolved so the next fetch retries the probe instead of
       /// permanently assuming HR isn't installed.
     }
   }
 
-  Future<Map<String, dynamic>> _preparePartnerUpdatesForServer(
-    Map<String, dynamic> normalized,
-  ) async {
-    /// Map our internal 'mobile' to whichever field server supports
-    if (!normalized.containsKey('mobile')) return normalized;
-
-    /// Deliberately NOT swallowing a probe failure here: if we can't tell
-    /// whether the field exists, the write must fail loudly and be queued
-    /// for retry rather than silently going out without the user's mobile
-    /// number.
-    final fieldName = await _resolvePartnerMobileFieldName();
-
-    if (fieldName == null) {
-      /// Confirmed absent (Odoo 19). Drop it rather than merging the number
-      /// into `phone`, and leave `phone` intact so its own edit still saves.
-      final copy = Map<String, dynamic>.from(normalized);
-      copy.remove('mobile');
-      return copy;
-    }
-    if (fieldName == 'mobile') return normalized;
-    final copy = Map<String, dynamic>.from(normalized);
-    final value = copy.remove('mobile');
-    copy[fieldName] = value;
-    return copy;
-  }
-
-  /// Writes a `mobile` edit to `res.users.mobile_phone` (HR's Work Mobile) —
-  /// the only home for it on Odoo 19+, and the Employees-app copy on 17/18.
-  Future<void> _writeWorkMobile(Map<String, dynamic> normalized) async {
-    if (!_hasUserMobilePhoneField || !normalized.containsKey('mobile')) return;
-    final session = await OdooSessionManager.getCurrentSession();
-    if (session == null || session.userId == null) return;
-    await OdooSessionManager.callKwWithCompany({
-      'model': 'res.users',
-      'method': 'write',
-      'args': [
-        [session.userId],
-        {'mobile_phone': normalized['mobile']},
-      ],
-      'kwargs': {},
-    });
-  }
-
-  /// Update multiple contact fields at once (on res.partner)
-  Future<void> updatePartnerFields(Map<String, dynamic> updates) async {
-    try {
-      if (_userData == null) return;
-
-      final partnerId = _userData!['partner_id'];
-      if (partnerId == null || partnerId is! List || partnerId.isEmpty) {
-        throw Exception('Partner ID not found');
-      }
-
-      /// Ensure keys are normalized before any processing
-      final normalized = _normalizePartnerUpdates(updates);
-
-      /// Offline-first: if no internet, queue changes and apply locally
-      if (!_hasInternet) {
-        _mergeInto(_pendingPartnerUpdates, normalized);
-        await _savePendingUpdates();
-        await _applyLocalUserUpdates(normalized);
-        return;
-      }
-
-      final toSend = await _preparePartnerUpdatesForServer(normalized);
-      if (toSend.isNotEmpty) {
-        await OdooSessionManager.callKwWithCompany({
-          'model': 'res.partner',
-          'method': 'write',
-          'args': [
-            [partnerId[0]],
-            toSend,
-          ],
-          'kwargs': {},
-        });
-      }
-      await _writeWorkMobile(normalized);
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      if (!_isConnectivityError(e)) {
-        /// The server actively rejected this write — surface it instead of
-        /// silently queuing it and pretending it succeeded.
-        _error = 'Failed to update profile: $e';
-        rethrow;
-      }
-
-      /// Queue on connectivity failure and update local cache for smooth UX
-      final normalized = _normalizePartnerUpdates(updates);
-      _mergeInto(_pendingPartnerUpdates, normalized);
-      await _savePendingUpdates();
-      await _applyLocalUserUpdates(normalized);
-    }
-  }
-
+  /// Loads the profile and the countries, for the profile screens.
   Future<void> initialize() async {
-    _startConnectivityListener();
-    await loadCachedUser();
-    await _loadPendingUpdates();
     await fetchUserProfile();
-    await loadCountries();
+    if (_countries.isEmpty) await loadCountries();
   }
 
-  void _startConnectivityListener() {
-    /// Use the central service rather than listening to raw connectivity
-    /// events: those only fire on a network *type* change, so a connection that
-    /// dropped and came back on the same Wi-Fi left `_hasInternet` stuck at
-    /// false and pending updates unflushed until the user toggled Wi-Fi in the
-    /// device settings. [ConnectivityService] re-probes on a heartbeat and on
-    /// app resume, so recovery is automatic.
-    _connectivitySub?.cancel();
-    _connectivitySub = ConnectivityService.instance.onInternetChanged.listen((
-      hasNet,
-    ) async {
-      if (_hasInternet == hasNet) return;
-      _hasInternet = hasNet;
-      notifyListeners();
-      if (hasNet) {
-        await _processPendingUpdates();
-      }
-    });
-
-    /// Initial check
-    _checkInternet().then((hasNet) {
-      if (_hasInternet == hasNet) return;
-      _hasInternet = hasNet;
-      notifyListeners();
-    });
+  /// Takes over [session]'s account: shows its stored profile, and brings back
+  /// the changes that still have to be sent.
+  Future<void> _restore(AppSessionData session) {
+    final owner = accountIdentity(session);
+    if (_owner == owner) return _restored!;
+    if (_owner != null) resetState();
+    _owner = owner;
+    return _restored = _restoreStored(owner);
   }
 
-  Future<bool> _checkInternet() =>
-      ConnectivityService.instance.hasInternetAccess();
+  Future<void> _restoreStored(String owner) async {
+    final profile = await _readStored(_cacheKeyUser);
+    final queue = await _readStored(_cacheKeyPending);
+    if (_owner != owner) return;
+    _fetched ??= profile;
+    if (queue != null) _queue = queue;
+    if (_fetched != null) _isLoading = false;
+    _show();
+  }
 
-  Future<void> loadCachedUser() async {
+  /// What [_store] kept under [key] for this account. Anything stored for
+  /// another account, or by an older version that did not say whose it was, is
+  /// removed instead.
+  Future<Map<String, dynamic>?> _readStored(String key) async {
+    final owner = _owner;
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString(key);
+    if (stored == null) return null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final cached = prefs.getString(_cacheKeyUser);
-      if (cached != null && cached.isNotEmpty) {
-        final data = jsonDecode(cached) as Map<String, dynamic>;
-        _userData = data;
-        final img = data['image_1920'];
-        if (img != null && img is String && img.isNotEmpty && img != 'false') {
-          try {
-            _userAvatar = base64Decode(img);
-          } catch (_) {}
-        }
-        _isLoading = false;
-        notifyListeners();
-      }
-    } catch (e) {}
+      final map = jsonDecode(stored) as Map<String, dynamic>;
+      if (map['owner'] == owner) return map['data'] as Map<String, dynamic>;
+    } catch (_) {
+      // Unreadable, and removed below.
+    }
+    await prefs.remove(key);
+    return null;
+  }
+
+  /// Keeps [data] for this account, until [_readStored].
+  Future<void> _store(String key, Map<String, dynamic> data) async {
+    final owner = _owner;
+    final prefs = await SharedPreferences.getInstance();
+    if (owner == null || _owner != owner) return;
+    if (data.isEmpty) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, jsonEncode({'owner': owner, 'data': data}));
+    }
+  }
+
+  /// Puts the waiting changes over the profile, and tells the screens.
+  void _show() {
+    final fetched = _fetched;
+    _userData = fetched == null ? null : {...fetched, ..._queue};
+
+    final photo = _userData?['image_1920'];
+    if (photo != _shownPhoto) {
+      _shownPhoto = photo is String ? photo : null;
+      _userAvatar = _decodePhoto(photo);
+    }
+    notifyListeners();
+  }
+
+  /// Null when there is no photo: never set, or removed in Odoo.
+  Uint8List? _decodePhoto(Object? photo) {
+    if (photo is! String || photo.isEmpty || photo == 'false') return null;
+    try {
+      return base64Decode(photo);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Reads a field's display value, treating `null`/`''`/the literal
@@ -543,261 +475,185 @@ class ProfileProvider extends ChangeNotifier {
     return (s.isEmpty || s == 'false') ? null : s;
   }
 
+  /// Reads the profile. Afterwards [error] is null, or says why it couldn't be
+  /// read; what was shown before stays.
   Future<void> fetchUserProfile({bool forceRefresh = false}) async {
-    /// Captured now so this call can tell, once its RPCs finally resolve,
-    /// whether it's still fetching for the account that's actually active.
-    final myGeneration = _sessionGeneration;
+    final session = await OdooSessionManager.getCurrentSession();
+    if (session == null) {
+      _isLoading = false;
+      notifyListeners();
+      return;
+    }
+    await _restore(session);
+    if (_owner != accountIdentity(session)) return;
+
+    final fetch = ++_fetches;
 
     /// Only show loading state if we have no cached data
     /// This allows silent background refresh when data exists
-    if (_userData == null) {
-      _isLoading = true;
-    }
+    if (_userData == null) _isLoading = true;
     _error = null;
     _isConnectivityFailure = false;
     notifyListeners();
 
     try {
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) {
-        if (myGeneration == _sessionGeneration) {
-          _isLoading = false;
-          notifyListeners();
-        }
-        return;
-      }
+      final data = await _readProfile(session.userId);
 
-      /// Detect HR's res.users.job_title/work_phone/private_* before the
-      /// read so they can be requested by name — an unconditional read
-      /// would throw an invalid-field error on installs without the HR
-      /// module.
-      await _resolveHrFields();
-      await _resolveServerVersion();
+      /// A newer load, or another account, has taken over.
+      if (fetch != _fetches) return;
 
-      /// Read basic user fields from res.users (exclude unsupported fields like 'mobile')
-      const coreFields = [
-        'name',
-        'login',
-        'email',
+      _fetched = data;
+      _show();
 
-        /// phone/mobile live on res.partner; we will fetch them from partner below
-        'website',
-        'function',
-        'image_1920',
-        'company_id',
-        'partner_id',
-      ];
-
-      dynamic res;
-      try {
-        res = await OdooSessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'read',
-          'args': [
-            [session.userId],
-            [
-              ...coreFields,
-              if (_hasJobTitleField) 'job_title',
-              if (_hasWorkPhoneField) 'work_phone',
-              if (_hasUserMobilePhoneField) 'mobile_phone',
-              if (_hasEmployeeIdField) 'employee_id',
-              if (_hasPrivateAddressFields) ..._privateAddressFieldNames,
-            ],
-          ],
-          'kwargs': {},
-        });
-      } catch (e) {
-        /// `fields_get` (in `_probeHrFields`) only confirms these fields
-        /// EXIST on `res.users` — it says nothing about whether THIS user
-        /// can actually read their values, since job_title/work_phone/
-        /// private_* are related fields backed by `hr.employee` and still
-        /// enforce that model's own field-level ACL on read. Retry once
-        /// with just the guaranteed-safe core fields instead of failing the
-        /// whole profile over one field this account can't see, and
-        /// remember not to request the optional ones again for this
-        /// account.
-        if (_hasJobTitleField ||
-            _hasWorkPhoneField ||
-            _hasEmployeeIdField ||
-            _hasPrivateAddressFields) {
-          _hasJobTitleField = false;
-          _hasWorkPhoneField = false;
-          _hasUserMobilePhoneField = false;
-          _hasEmployeeIdField = false;
-          _hasPrivateAddressFields = false;
-          _jobTitleWritableViaUsers = false;
-          await _saveHrFieldsCache();
-
-          res = await OdooSessionManager.callKwWithCompany({
-            'model': 'res.users',
-            'method': 'read',
-            'args': [
-              [session.userId],
-              coreFields,
-            ],
-            'kwargs': {},
-          });
-        } else {
-          rethrow;
-        }
-      }
-
-      if (res is List && res.isNotEmpty) {
-        final data = res.first as Map<String, dynamic>;
-
-        /// Prefer the HR employee's job_title (what the Employees app
-        /// actually shows) over the generic Contacts function, but only
-        /// when it has a real value — otherwise keep the Contacts value so
-        /// a never-set employee field doesn't blank out an existing
-        /// Contact value.
-        final jobTitle = _val(data['job_title']);
-        if (jobTitle != null) data['function'] = jobTitle;
-
-        /// If partner is linked, fetch phone/mobile from res.partner and merge for UI compatibility
-        final partner = data['partner_id'];
-        if (partner != null && partner is List && partner.isNotEmpty) {
-          try {
-            /// Determine which mobile field exists to avoid invalid field errors
-            final mobileFieldName = await _getPartnerMobileFieldName();
-            final fields = <String>[
-              'phone',
-              'street',
-              'street2',
-              'city',
-              'zip',
-              'state_id',
-              'country_id',
-            ];
-            if (mobileFieldName != null) fields.add(mobileFieldName);
-
-            final partnerRes = await OdooSessionManager.callKwWithCompany({
-              'model': 'res.partner',
-              'method': 'read',
-              'args': [
-                [partner[0]],
-                fields,
-              ],
-              'kwargs': {},
-            });
-
-            if (partnerRes is List && partnerRes.isNotEmpty) {
-              final partnerData = partnerRes.first as Map<String, dynamic>;
-
-              /// Merge phone/mobile (and a few address fields if needed by UI)
-              data['phone'] = partnerData['phone'];
-
-              /// Derive unified 'mobile' for UI using whichever field exists
-              String? mobileValue;
-              if (mobileFieldName != null) {
-                final mv = partnerData[mobileFieldName];
-                if (mv != null && mv.toString().isNotEmpty && mv != 'false') {
-                  mobileValue = mv.toString();
-                }
-              }
-
-              /// If server has no mobile field, keep empty so UI treats it as separate and editable
-              data['mobile'] = mobileValue ?? '';
-              data['street'] = partnerData['street'];
-              data['street2'] = partnerData['street2'];
-              data['city'] = partnerData['city'];
-              data['zip'] = partnerData['zip'];
-              data['state_id'] = partnerData['state_id'];
-              data['country_id'] = partnerData['country_id'];
-            }
-          } catch (e) {}
-        }
-
-        final workPhone = _val(data['work_phone']);
-        if (workPhone != null) data['phone'] = workPhone;
-
-        /// The Employee's Work Mobile wins where it has a value, and is the
-        /// only source at all on servers whose `res.partner` has no mobile
-        /// field (Odoo 19+).
-        final workMobile = _val(data['mobile_phone']);
-        if (workMobile != null) {
-          data['mobile'] = workMobile;
-        } else {
-          data['mobile'] ??= '';
-        }
-
-        /// Same preference as job_title/work_phone: show the Employee's
-        /// private address (what the Private Information tab displays)
-        /// over the Contact's address, but only where it actually has a
-        /// value, so an employee with no private address set doesn't lose
-        /// the Contact's address in the UI. Read straight off `res.users`
-        /// (already fetched above) — no separate `hr.employee` call, and
-        /// therefore no dependency on `hr.employee` access rights a plain
-        /// employee doesn't have.
-        if (_hasPrivateAddressFields) {
-          final privateStreet = _val(data['private_street']);
-          if (privateStreet != null) data['street'] = privateStreet;
-          final privateStreet2 = _val(data['private_street2']);
-          if (privateStreet2 != null) data['street2'] = privateStreet2;
-          final privateCity = _val(data['private_city']);
-          if (privateCity != null) data['city'] = privateCity;
-          final privateZip = _val(data['private_zip']);
-          if (privateZip != null) data['zip'] = privateZip;
-          final privateState = data['private_state_id'];
-          if (privateState is List && privateState.isNotEmpty) {
-            data['state_id'] = privateState;
-          }
-          final privateCountry = data['private_country_id'];
-          if (privateCountry is List && privateCountry.isNotEmpty) {
-            data['country_id'] = privateCountry;
-          }
-        }
-
-        /// The active account may have changed (a "Switch Accounts" or
-        /// logout called `resetState()`, bumping the generation) while the
-        /// `res.users`/`res.partner` round-trips above were still in
-        /// flight. A fresh `fetchUserProfile()` for the new account can
-        /// easily start and finish before this older, slower call does —
-        /// there is nothing that cancels it. Without this check, its
-        /// result would silently overwrite the correct new profile (in
-        /// memory AND in the on-disk `user_profile` cache) with the
-        /// outgoing account's name/avatar/email right after the switch had
-        /// already completed correctly.
-        if (myGeneration != _sessionGeneration) return;
-
-        _userData = data;
-        final img = data['image_1920'];
-        if (img != null && img is String && img.isNotEmpty && img != 'false') {
-          try {
-            _userAvatar = base64Decode(img);
-          } catch (_) {}
-        } else {
-          /// The server has no photo (never set, or removed in Odoo) — don't
-          /// keep showing a stale one.
-          _userAvatar = null;
-        }
-
-        /// Keeps the "Switch Accounts" row for this same account in step
-        /// with whatever the server just returned -- a name or avatar
-        /// change made on the Profile screen otherwise only ever updated
-        /// this provider's own copy, leaving the switch list showing a
-        /// stale name/photo for the account you're currently on.
-        unawaited(
-          SessionService().updateCurrentAccountDisplay(
-            name: _val(data['name']),
-            imageBase64: (img is String && img.isNotEmpty && img != 'false')
-                ? img
-                : null,
-          ),
-        );
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_cacheKeyUser, jsonEncode(data));
-      }
+      /// Keeps the "Switch Accounts" row for this same account in step
+      /// with whatever the server just returned.
+      unawaited(
+        SessionService.instance.updateCurrentAccountDisplay(
+          name: _val(data['name']),
+          imageBase64: _val(data['image_128']),
+        ),
+      );
+      await _store(_cacheKeyUser, data);
+      if (_queue.isNotEmpty) unawaited(processPendingUpdates());
+    } on AccountChangedException {
+      // The new account loads its own profile.
     } catch (e) {
-      if (myGeneration == _sessionGeneration) {
-        _error = 'Failed to fetch user profile: $e';
-        _isConnectivityFailure = _isConnectivityError(e);
+      if (fetch == _fetches) {
+        _error = OdooErrorText.message(e);
+        _isConnectivityFailure = isConnectionError(e);
       }
     } finally {
-      if (myGeneration == _sessionGeneration) {
+      if (fetch == _fetches) {
         _isLoading = false;
         notifyListeners();
       }
+    }
+  }
+
+  /// The user's own record, with what the profile takes from the employee and
+  /// the contact behind it.
+  Future<Map<String, dynamic>> _readProfile(int userId) async {
+    /// Detect HR's res.users.job_title/work_phone/private_* before the
+    /// read so they can be requested by name — an unconditional read
+    /// would throw an invalid-field error on installs without the HR
+    /// module.
+    await _resolveHrFields();
+    await _resolveServerVersion();
+
+    /// Read basic user fields from res.users (exclude unsupported fields like 'mobile')
+    const coreFields = [
+      'name',
+      'login',
+      'email',
+
+      /// phone/mobile live on res.partner; we will fetch them from partner below
+      'website',
+      'function',
+      'image_1920',
+      'image_128',
+      'company_id',
+      'partner_id',
+    ];
+
+    dynamic res;
+    try {
+      res = await _readUser(userId, [
+        ...coreFields,
+        if (_hasJobTitleField) 'job_title',
+        if (_hasWorkPhoneField) 'work_phone',
+        if (_hasUserMobilePhoneField) 'mobile_phone',
+        if (_hasEmployeeIdField) 'employee_id',
+        if (_hasPrivateAddressFields) ..._privateAddressFieldNames,
+      ]);
+    } catch (e) {
+      /// `fields_get` (in `_probeHrFields`) only confirms these fields
+      /// EXIST on `res.users` — it says nothing about whether THIS user
+      /// can actually read their values, since job_title/work_phone/
+      /// private_* are related fields backed by `hr.employee` and still
+      /// enforce that model's own field-level ACL on read. Retry once
+      /// with just the guaranteed-safe core fields instead of failing the
+      /// whole profile over one field this account can't see, and
+      /// remember not to request the optional ones again for this
+      /// account.
+      final askedForHr =
+          _hasJobTitleField ||
+          _hasWorkPhoneField ||
+          _hasEmployeeIdField ||
+          _hasPrivateAddressFields;
+      if (!askedForHr || e is AccountChangedException || isConnectionError(e)) {
+        rethrow;
+      }
+      _hasJobTitleField = false;
+      _hasWorkPhoneField = false;
+      _hasUserMobilePhoneField = false;
+      _hasEmployeeIdField = false;
+      _hasPrivateAddressFields = false;
+      _jobTitleWritableViaUsers = false;
+      await _store(_cacheKeyHrFields, _hrFieldsSnapshot());
+      res = await _readUser(userId, coreFields);
+    }
+
+    if (res is! List || res.isEmpty) {
+      throw Exception('Your user could not be read');
+    }
+    final data = Map<String, dynamic>.from(res.first as Map);
+
+    /// Prefer the HR employee's job_title (what the Employees app
+    /// actually shows) over the generic Contacts function, but only
+    /// when it has a real value — otherwise keep the Contacts value so
+    /// a never-set employee field doesn't blank out an existing
+    /// Contact value.
+    final jobTitle = _val(data['job_title']);
+    if (jobTitle != null) data['function'] = jobTitle;
+
+    final mobileFieldName = await _getPartnerMobileFieldName();
+    final contact = await _readContact(data['partner_id'], mobileFieldName);
+    data['phone'] = _val(data['work_phone']) ?? contact?['phone'];
+
+    /// The Employee's Work Mobile wins where it has a value, and is the
+    /// only source at all on servers whose `res.partner` has no mobile
+    /// field (Odoo 19+).
+    data['mobile'] =
+        _val(data['mobile_phone']) ?? _val(contact?[mobileFieldName]) ?? '';
+    data.addAll(chooseProfileAddress(user: data, contact: contact));
+    return data;
+  }
+
+  Future<dynamic> _readUser(int userId, List<String> fields) =>
+      OdooSessionManager.callKwWithCompany({
+        'model': 'res.users',
+        'method': 'read',
+        'args': [
+          [userId],
+          fields,
+        ],
+        'kwargs': {},
+      });
+
+  /// The user's contact, or null when Odoo won't show it to them: the rest of
+  /// the profile is still worth showing then.
+  Future<Map<String, dynamic>?> _readContact(
+    Object? partner,
+    String? mobileFieldName,
+  ) async {
+    if (partner is! List || partner.isEmpty) return null;
+    try {
+      final rows = await OdooSessionManager.callKwWithCompany({
+        'model': 'res.partner',
+        'method': 'read',
+        'args': [
+          [partner.first],
+        ],
+        'kwargs': {
+          'fields': ['phone', ...profileAddressFields, ?mobileFieldName],
+        },
+      });
+      return rows is List && rows.isNotEmpty
+          ? Map<String, dynamic>.from(rows.first as Map)
+          : null;
+    } catch (e) {
+      if (e is AccountChangedException || isConnectionError(e)) rethrow;
+      return null;
     }
   }
 
@@ -807,408 +663,278 @@ class ProfileProvider extends ChangeNotifier {
   bool get statesError => _statesError;
 
   Future<void> loadCountries() async {
+    final owner = _owner;
     _isLoadingCountries = true;
     _countriesError = false;
     notifyListeners();
 
     try {
-      _countries = await fetchCountries();
-    } catch (e) {
-      _countriesError = true;
+      final countries = await fetchCountries();
+      if (_owner != owner) return;
+      _countries = countries;
+    } catch (_) {
+      if (_owner == owner) _countriesError = true;
     } finally {
-      _isLoadingCountries = false;
-      notifyListeners();
+      if (_owner == owner) {
+        _isLoadingCountries = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<List<Map<String, dynamic>>> fetchCountries() async {
-    try {
-      final result = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.country',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'fields': ['id', 'name', 'code'],
-          'order': 'name ASC',
-        },
-      });
-      return result is List ? result.cast<Map<String, dynamic>>() : [];
-    } catch (e) {
-      rethrow;
-    }
+    final result = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.country',
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {
+        'fields': ['id', 'name', 'code'],
+        'order': 'name ASC',
+      },
+    });
+    return result is List ? result.cast<Map<String, dynamic>>() : [];
   }
 
+  /// Loads the states of [countryId], unless they are there already. The ones
+  /// of another country are never shown for it.
   Future<void> loadStates(int countryId) async {
+    if (_statesCountryId == countryId && !_statesError) return;
+    _statesCountryId = countryId;
+    _states = [];
     _isLoadingStates = true;
     _statesError = false;
     notifyListeners();
 
     try {
-      _states = await fetchStates(countryId);
-    } catch (e) {
-      _statesError = true;
+      final states = await fetchStates(countryId);
+      if (_statesCountryId != countryId) return;
+      _states = states;
+    } catch (_) {
+      if (_statesCountryId == countryId) _statesError = true;
     } finally {
-      _isLoadingStates = false;
-      notifyListeners();
+      if (_statesCountryId == countryId) {
+        _isLoadingStates = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<List<Map<String, dynamic>>> fetchStates(int countryId) async {
-    try {
-      final result = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.country.state',
-        'method': 'search_read',
-        'args': [
-          [
-            ['country_id', '=', countryId],
-          ],
+    final result = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.country.state',
+      'method': 'search_read',
+      'args': [
+        [
+          ['country_id', '=', countryId],
         ],
-        'kwargs': {
-          'fields': ['id', 'name', 'code'],
-          'order': 'name ASC',
-        },
-      });
-      return result is List ? result.cast<Map<String, dynamic>>() : [];
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  Future<void> updateProfileImage(String base64Image) async {
-    try {
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) return;
-
-      /// Offline-first: queue and apply locally
-      if (!_hasInternet) {
-        _pendingUserUpdates['image_1920'] = base64Image;
-        await _savePendingUpdates();
-
-        /// Apply locally for instant UI
-        try {
-          _userAvatar = base64Decode(base64Image);
-        } catch (_) {}
-        _userData ??= {};
-        _userData!['image_1920'] = base64Image;
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
-        unawaited(
-          SessionService().updateCurrentAccountDisplay(
-            imageBase64: base64Image,
-          ),
-        );
-        notifyListeners();
-        return;
-      }
-
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.users',
-        'method': 'write',
-        'args': [
-          [session.userId],
-          {'image_1920': base64Image},
-        ],
-        'kwargs': {},
-      });
-
-      /// Apply the new photo to local state the instant the write
-      /// succeeds, rather than relying entirely on the fetchUserProfile()
-      /// re-read below to show it — a slow or hiccuping refetch right
-      /// after a perfectly successful write otherwise leaves the screen
-      /// showing the old photo.
-      try {
-        _userAvatar = base64Decode(base64Image);
-      } catch (_) {}
-      _userData ??= {};
-      _userData!['image_1920'] = base64Image;
-      unawaited(
-        SessionService().updateCurrentAccountDisplay(imageBase64: base64Image),
-      );
-      notifyListeners();
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      if (!_isConnectivityError(e)) {
-        _error = 'Failed to update profile photo: $e';
-        rethrow;
-      }
-
-      /// Queue on connectivity failure too
-      _pendingUserUpdates['image_1920'] = base64Image;
-      await _savePendingUpdates();
-      try {
-        _userAvatar = base64Decode(base64Image);
-      } catch (_) {}
-      _userData ??= {};
-      _userData!['image_1920'] = base64Image;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
-      unawaited(
-        SessionService().updateCurrentAccountDisplay(imageBase64: base64Image),
-      );
-      notifyListeners();
-    }
-  }
-
-  Future<void> updateProfileField(String field, dynamic value) async {
-    try {
-      if (_userData == null) return;
-
-      final partnerId = _userData!['partner_id'];
-      if (partnerId == null || partnerId is! List || partnerId.isEmpty) {
-        throw Exception('Partner ID not found');
-      }
-
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.partner',
-        'method': 'write',
-        'args': [
-          [partnerId[0]],
-          {field: value},
-        ],
-        'kwargs': {},
-      });
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      _error = 'Failed to update $field: $e';
-      rethrow;
-    }
-  }
-
-  /// Maps the generic address keys this screen uses to `res.users`'s
-  /// private-address field names, so an edit can be mirrored there (see
-  /// `hasPrivateAddressFields` above).
-  Map<String, dynamic> _toPrivateAddressUpdates(
-    Map<String, dynamic> addressData,
-  ) {
-    const keyMap = {
-      'street': 'private_street',
-      'street2': 'private_street2',
-      'city': 'private_city',
-      'zip': 'private_zip',
-      'state_id': 'private_state_id',
-      'country_id': 'private_country_id',
-    };
-    final out = <String, dynamic>{};
-    addressData.forEach((key, value) {
-      final mapped = keyMap[key];
-      if (mapped != null) out[mapped] = value;
+      ],
+      'kwargs': {
+        'fields': ['id', 'name', 'code'],
+        'order': 'name ASC',
+      },
     });
-    return out;
+    return result is List ? result.cast<Map<String, dynamic>>() : [];
   }
 
-  Future<void> updateAddressFields(Map<String, dynamic> addressData) async {
-    try {
-      if (_userData == null) return;
+  /// Whether the address was read, so that it is known which one an edit
+  /// belongs to.
+  bool get canEditAddress => _fetched?[addressSource] != null;
 
-      final partnerId = _userData!['partner_id'];
-      if (partnerId == null || partnerId is! List || partnerId.isEmpty) {
-        throw Exception('Partner ID not found');
-      }
-
-      /// The Employee's "Private Information" tab reads a wholly separate
-      /// `private_*` set of fields. Mirrored through `res.users`, NEVER
-      /// `hr.employee` directly: a plain employee has no model-level
-      /// access to `hr.employee` at all, only to `res.users`'s own related
-      /// fields — whose write-back cascades into `hr.employee` via Odoo's
-      /// related-field inverse, bypassing that model-level ACL by design.
-      /// Gated purely on field existence, not on having a linked employee:
-      /// if there is none, the inverse is simply a no-op server-side.
-      final userAddressUpdates = _hasPrivateAddressFields
-          ? _toPrivateAddressUpdates(addressData)
-          : null;
-
-      /// Offline-first: queue and apply locally if no internet
-      if (!_hasInternet) {
-        _mergeInto(_pendingPartnerUpdates, addressData);
-        if (userAddressUpdates != null) {
-          _mergeInto(_pendingUserUpdates, userAddressUpdates);
-        }
-        await _savePendingUpdates();
-        await _applyLocalUserUpdates(addressData);
-        return;
-      }
-
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.partner',
-        'method': 'write',
-        'args': [
-          [partnerId[0]],
-          addressData,
-        ],
-        'kwargs': {},
-      });
-
-      if (userAddressUpdates != null) {
-        final session = await OdooSessionManager.getCurrentSession();
-        if (session != null && session.userId != null) {
-          await OdooSessionManager.callKwWithCompany({
-            'model': 'res.users',
-            'method': 'write',
-            'args': [
-              [session.userId],
-              userAddressUpdates,
-            ],
-            'kwargs': {},
-          });
-        }
-      }
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      if (!_isConnectivityError(e)) {
-        _error = 'Failed to update address: $e';
-        rethrow;
-      }
-
-      /// Queue on connectivity failure and update local cache
-      _mergeInto(_pendingPartnerUpdates, addressData);
-      if (_hasPrivateAddressFields) {
-        _mergeInto(_pendingUserUpdates, _toPrivateAddressUpdates(addressData));
-      }
-      await _savePendingUpdates();
-      await _applyLocalUserUpdates(addressData);
-    }
-  }
-
-  /// Best-effort mirror of a job_title edit straight onto
-  /// `hr.employee.job_title`, used only when `res.users.job_title` itself
-  /// can't carry the write (see `canWriteEmployeeJobTitle`).
+  /// Saves [changes]: only what the user edited, by the name [userData] has it
+  /// under. A country or state is given as `[id, name]`, `false` when emptied.
   ///
-  /// This only succeeds for a user in HR's "Officer" group
-  /// (`hr.group_hr_user`) — a plain employee has no model-level access to
-  /// `hr.employee` at all. Its failure is swallowed rather than surfaced or
-  /// queued for retry: `res.partner.function` already carries the same
-  /// edit for every other account, so this is a bonus sync onto the
-  /// Employees app for privileged users, not a requirement for the save to
-  /// have succeeded.
-  Future<void> writeEmployeeJobTitleBestEffort(String value) async {
-    try {
-      if (_userData == null || !_hasInternet) return;
-      final employeeId = _userData!['employee_id'];
-      if (employeeId is! List || employeeId.isEmpty || employeeId[0] == null) {
-        return;
-      }
+  /// Without a connection they are kept, shown, and sent once there is one.
+  /// Throws [AccountChangedException] when the user switched accounts.
+  Future<ProfileSaveResult> save(Map<String, dynamic> changes) =>
+      _inOrder(() async {
+        final session = await OdooSessionManager.getCurrentSession();
+        if (session == null) throw AccountChangedException();
+        await _restore(session);
+        final owner = accountIdentity(session);
 
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'hr.employee',
-        'method': 'write',
-        'args': [
-          [employeeId[0]],
-          {'job_title': value},
-        ],
-        'kwargs': {},
-      });
+        final wanted = {
+          ...changes,
+          if (changes.keys.any(profileAddressFields.contains))
+            addressSource: _fetched?[addressSource],
+        };
+        final result = _hasInternet
+            ? await _send(wanted, owner)
+            : (ProfileSaveResult()..waiting.addAll(wanted));
+        if (_owner != owner) throw AccountChangedException();
 
-      await fetchUserProfile(forceRefresh: true);
-    } catch (_) {
-      /// Most commonly an AccessError for a non-HR-officer account.
-    }
-  }
-
-  /// Update multiple profile fields at once (on res.users)
-  Future<void> updateProfileFields(Map<String, dynamic> updates) async {
-    try {
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) {
-        throw Exception('No active session');
-      }
-
-      if (!_hasInternet) {
-        _mergeInto(_pendingUserUpdates, updates);
-        await _savePendingUpdates();
-        await _applyLocalUserUpdates(updates);
-        return;
-      }
-
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.users',
-        'method': 'write',
-        'args': [
-          [session.userId],
-          updates,
-        ],
-        'kwargs': {},
-      });
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      if (!_isConnectivityError(e)) {
-        _error = 'Failed to update profile: $e';
-        rethrow;
-      }
-
-      /// Queue on connectivity failure and update local cache for smooth UX
-      _mergeInto(_pendingUserUpdates, updates);
-      await _savePendingUpdates();
-      await _applyLocalUserUpdates(updates);
-    }
-  }
-
-  /// Load the related company (parent_id) for the user's partner
-  Future<Map<String, dynamic>?> loadRelatedCompany() async {
-    try {
-      if (_userData == null) return null;
-
-      final partnerId = _userData!['partner_id'];
-      if (partnerId == null || partnerId is! List || partnerId.isEmpty) {
-        return null;
-      }
-
-      final res = await OdooSessionManager.callKwWithCompany({
-        'model': 'res.partner',
-        'method': 'read',
-        'args': [
-          [partnerId[0]],
-        ],
-        'kwargs': {
-          'fields': ['parent_id'],
-        },
-      });
-
-      if (res is List && res.isNotEmpty) {
-        final row = res.first as Map<String, dynamic>;
-        if (row['parent_id'] is List &&
-            (row['parent_id'] as List).length >= 2 &&
-            row['parent_id'][0] != null) {
-          return {
-            'id': row['parent_id'][0],
-            'name': row['parent_id'][1]?.toString(),
-          };
+        if (result.waiting.isNotEmpty) {
+          _queue.addAll(result.waiting);
+          await _store(_cacheKeyPending, _queue);
+          _retryLater();
         }
+        _show();
+        if (result.saved.isNotEmpty) await fetchUserProfile();
+        return result;
+      });
+
+  Future<T> _inOrder<T>(Future<T> Function() action) {
+    final result = _last.then((_) => action());
+    _last = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// Sends [changes] to Odoo as [owner], each on its own, so that one Odoo
+  /// refuses does not hold back the others.
+  Future<ProfileSaveResult> _send(
+    Map<String, dynamic> changes,
+    String owner,
+  ) async {
+    final result = ProfileSaveResult();
+    for (final change in profileChangeGroups(changes)) {
+      /// The connection is gone: the rest waits too.
+      if (result.waiting.isNotEmpty) {
+        result.waiting.addAll(change);
+        continue;
       }
-      return null;
-    } catch (e) {
-      return null;
+      try {
+        await _sendChange(change, owner);
+      } on AccountChangedException {
+        rethrow;
+      } catch (e) {
+        if (isConnectionError(e)) {
+          result.waiting.addAll(change);
+        } else {
+          result.refused.add(
+            ProfileRefusal(
+              change,
+              OdooErrorText.message(e),
+              byOdoo: e is OdooException,
+            ),
+          );
+        }
+        continue;
+      }
+      result.saved.addAll(change);
+      if (_owner != owner) throw AccountChangedException();
+      _fetched = {...?_fetched, ...change};
+      if (change.keys.any(_queue.containsKey)) {
+        _dequeue(change);
+        await _store(_cacheKeyPending, _queue);
+      }
+    }
+    return result;
+  }
+
+  void _dequeue(Map<String, dynamic> change) {
+    _queue.removeWhere(
+      (field, _) => field != addressSource && change.containsKey(field),
+    );
+
+    /// Still needed while another part of the address waits.
+    if (!_queue.keys.any(profileAddressFields.contains)) {
+      _queue.remove(addressSource);
     }
   }
 
-  /// Update the related company (parent_id) for the user's partner
-  Future<void> updateRelatedCompany(int? companyId) async {
-    try {
-      if (_userData == null) return;
+  Future<void> _sendChange(Map<String, dynamic> change, String owner) async {
+    /// Not the variant that ignores a failure: without knowing the field, the
+    /// number would be left out and still count as saved.
+    if (change.containsKey('mobile')) await _resolvePartnerMobileFieldName();
 
-      final partnerId = _userData!['partner_id'];
-      if (partnerId == null || partnerId is! List || partnerId.isEmpty) {
-        throw Exception('Partner ID not found');
+    final writes = profileWritesFor(
+      change,
+      profile: _fetched ?? const {},
+      jobTitleWritable: _jobTitleWritableViaUsers,
+      contactMobileField: _mobileFieldName,
+    );
+    if (writes.isEmpty) throw Exception('This can\'t be changed from here');
+
+    for (final write in writes) {
+      try {
+        await _write(write, owner);
+      } catch (e) {
+        /// Odoo has the value where the profile shows it from. The copy on the
+        /// other record is a bonus for users who may write it.
+        if (!write.isCopy || e is AccountChangedException) rethrow;
       }
-
-      await OdooSessionManager.callKwWithCompany({
-        'model': 'res.partner',
-        'method': 'write',
-        'args': [
-          [partnerId[0]],
-          {'parent_id': companyId ?? false},
-        ],
-        'kwargs': {},
-      });
-
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {
-      _error = 'Failed to update related company: $e';
-      rethrow;
     }
+  }
+
+  Future<void> _write(ProfileWrite write, String owner) async {
+    final session = await OdooSessionManager.getCurrentSession();
+    if (session == null || accountIdentity(session) != owner) {
+      throw AccountChangedException();
+    }
+    final record = switch (write.model) {
+      'res.users' => session.userId,
+      'res.partner' => _idOf('partner_id'),
+      _ => _idOf('employee_id'),
+    };
+    if (record == null) {
+      throw Exception('Your profile is not loaded. Refresh it and try again');
+    }
+    await OdooSessionManager.callKwWithCompany({
+      'model': write.model,
+      'method': 'write',
+      'args': [
+        [record],
+        write.values,
+      ],
+      'kwargs': {},
+    }).timeout(_writeTimeout);
+  }
+
+  /// The id of the record a relation of the user points to.
+  int? _idOf(String relation) {
+    final value = _fetched?[relation];
+    return value is List && value.isNotEmpty ? value.first as int? : null;
+  }
+
+  /// The company the user's contact belongs to (`parent_id`), or null when it
+  /// has none. Throws when it could not be read.
+  Future<Map<String, dynamic>?> loadRelatedCompany() async {
+    final partnerId = _idOf('partner_id');
+    if (partnerId == null) return null;
+
+    final res = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.partner',
+      'method': 'read',
+      'args': [
+        [partnerId],
+      ],
+      'kwargs': {
+        'fields': ['parent_id'],
+      },
+    });
+    final parent = res is List && res.isNotEmpty
+        ? (res.first as Map)['parent_id']
+        : null;
+    if (parent is! List || parent.length < 2) return null;
+    return {'id': parent[0], 'name': parent[1]?.toString()};
+  }
+
+  /// The first companies among the contacts with [text] in their name.
+  Future<List<Map<String, dynamic>>> searchCompanies(String text) async {
+    final res = await OdooSessionManager.callKwWithCompany({
+      'model': 'res.partner',
+      'method': 'search_read',
+      'args': [
+        [
+          ['is_company', '=', true],
+          if (text.isNotEmpty) ['name', 'ilike', text],
+        ],
+      ],
+      'kwargs': {
+        'fields': ['id', 'name'],
+        'limit': 20,
+        'order': 'name asc',
+      },
+    });
+    return (res as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Update the related company (parent_id) for the user's partner. Throws
+  /// when Odoo did not accept it.
+  Future<void> updateRelatedCompany(int companyId) async {
+    final owner = _owner;
+    if (owner == null) throw AccountChangedException();
+    await _write(ProfileWrite('res.partner', {'parent_id': companyId}), owner);
+    await fetchUserProfile();
   }
 
   /// Format address fields into a single display string
@@ -1246,48 +972,39 @@ class ProfileProvider extends ChangeNotifier {
     return parts.isNotEmpty ? parts.join(', ') : 'No address set';
   }
 
-  void clearStates() {
-    _states = [];
-    notifyListeners();
-  }
-
-  Future<void> logout() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-    } catch (e) {
-      _error = 'Logout failed: $e';
-      rethrow;
-    }
-  }
-
   @override
   void dispose() {
-    _connectivitySub?.cancel();
+    _owner = null;
+    _fetches++;
+    _retry?.cancel();
+    _internetSub?.cancel();
+    _serverSub?.cancel();
     super.dispose();
   }
 
-  /// Reset provider state to initial values (called when cache is cleared)
+  /// Forgets everything of the account that was signed in: its profile, its
+  /// changes that were never sent, and what is known about its server.
   void resetState() {
-    /// Invalidates any `fetchUserProfile()` call still in flight for the
-    /// outgoing account — see the generation check in that method.
-    _sessionGeneration++;
+    /// Drops the answer of a load that is still running for that account.
+    _fetches++;
+    _owner = null;
+    _restored = null;
     _isLoading = true;
-    _userData = null;
-    _userAvatar = null;
+    _fetched = null;
     _error = null;
-    _hasInternet = true;
+    _isConnectivityFailure = false;
     _countries = [];
-    _states = [];
     _isLoadingCountries = false;
+    _countriesError = false;
+    _states = [];
+    _statesCountryId = null;
     _isLoadingStates = false;
+    _statesError = false;
 
-    /// Queued offline edits belong to the account that made them. Left in
-    /// place, the next connectivity change would replay them as res.users/
-    /// res.partner writes against whichever account is active by then —
-    /// i.e. edits made in one database landing on another database's user.
-    _pendingUserUpdates.clear();
-    _pendingPartnerUpdates.clear();
+    /// A new map: the old one may still be in use by a send that is running.
+    _queue = {};
+    _retry?.cancel();
+    _retry = null;
 
     /// Whether `res.partner.mobile` exists is a per-server fact (it's gone
     /// in Odoo 19), so it must be re-probed for the incoming account.
@@ -1299,138 +1016,56 @@ class ProfileProvider extends ChangeNotifier {
 
     /// The incoming account may be on a different Odoo version entirely.
     _serverMajorVersion = null;
-    notifyListeners();
+    _show();
   }
 
-  /// Expose sync status and manual trigger for UI
-  bool get hasPendingUpdates =>
-      _pendingUserUpdates.isNotEmpty || _pendingPartnerUpdates.isNotEmpty;
+  /// Whether changes made offline still have to be sent.
+  bool get hasPendingUpdates => _queue.isNotEmpty;
 
-  Future<void> processPendingUpdates() => _processPendingUpdates();
+  /// Sends the changes made offline. Those Odoo refuses are dropped, and the
+  /// user is told why; without a connection all of them stay. Returns whether
+  /// Odoo has accepted everything there was to send.
+  Future<bool> processPendingUpdates() => _inOrder(() async {
+    _retry?.cancel();
+    final owner = _owner;
+    if (owner == null || _queue.isEmpty) return true;
+    try {
+      final result = await _send(Map.of(_queue), owner);
+      if (_owner != owner) return false;
 
-  /// ---------- Offline helpers ----------
-
-  /// True only for genuine connectivity failures — a dropped connection,
-  /// DNS failure, or timeout mid-request. Used to decide whether a failed
-  /// save should be queued for automatic retry (the offline-first UX this
-  /// class is built around) or surfaced as a real error.
-  ///
-  /// The write methods above used to treat *every* exception this way,
-  /// including the server actively rejecting the write (a validation
-  /// error, a field the connected Odoo version doesn't accept, an access
-  /// rule denying a non-admin user permission to write their own
-  /// email/name) — the update was queued locally and applied to
-  /// `_userData` optimistically, so the UI showed "Profile updated
-  /// successfully" while the server never actually received it.
-  bool _isConnectivityError(Object e) {
-    if (e is SocketException || e is TimeoutException) return true;
-    final s = e.toString().toLowerCase();
-    return s.contains('socketexception') ||
-        s.contains('timeout') ||
-        s.contains('connection refused') ||
-        s.contains('network is unreachable') ||
-        s.contains('failed host lookup') ||
-        s.contains('connection reset');
-  }
-
-  void _mergeInto(Map<String, dynamic> target, Map<String, dynamic> src) {
-    for (final e in src.entries) {
-      target[e.key] = e.value;
+      final refused = result.refused.where((r) => r.byOdoo).toList();
+      for (final refusal in refused) {
+        _dequeue(refusal.change);
+      }
+      await _store(_cacheKeyPending, _queue);
+      if (refused.isNotEmpty) _tellRefused(describeRefusals(refused));
+      _retryLater();
+      if (result.saved.isNotEmpty || refused.isNotEmpty) {
+        await fetchUserProfile();
+      }
+      _show();
+      return result.refused.isEmpty && result.waiting.isEmpty;
+    } on AccountChangedException {
+      return false;
     }
+  });
+
+  /// Tries again in a while: a request can fail without the connection ever
+  /// counting as lost, and nothing would announce its return then.
+  void _retryLater() {
+    _retry?.cancel();
+    if (_queue.isEmpty || _owner == null || !_hasInternet) return;
+    _retry = Timer(_retryDelay, processPendingUpdates);
   }
 
-  Future<void> _loadPendingUpdates() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final u = prefs.getString(_cacheKeyPendingUserUpdates);
-      final p = prefs.getString(_cacheKeyPendingPartnerUpdates);
-      if (u != null && u.isNotEmpty) {
-        _pendingUserUpdates = Map<String, dynamic>.from(jsonDecode(u));
-      }
-      if (p != null && p.isNotEmpty) {
-        _pendingPartnerUpdates = Map<String, dynamic>.from(jsonDecode(p));
-      }
-    } catch (e) {}
-  }
-
-  Future<void> _savePendingUpdates() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _cacheKeyPendingUserUpdates,
-        jsonEncode(_pendingUserUpdates),
-      );
-      await prefs.setString(
-        _cacheKeyPendingPartnerUpdates,
-        jsonEncode(_pendingPartnerUpdates),
-      );
-    } catch (e) {}
-  }
-
-  Future<void> _processPendingUpdates() async {
-    if (_pendingUserUpdates.isEmpty && _pendingPartnerUpdates.isEmpty) return;
-    try {
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session == null || session.userId == null) return;
-
-      if (_pendingUserUpdates.isNotEmpty) {
-        await OdooSessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'write',
-          'args': [
-            [session.userId],
-            _pendingUserUpdates,
-          ],
-          'kwargs': {},
-        });
-        _pendingUserUpdates.clear();
-      }
-
-      /// Apply partner pending
-      if (_userData != null && _pendingPartnerUpdates.isNotEmpty) {
-        final partnerId = _userData!['partner_id'];
-        if (partnerId is List && partnerId.isNotEmpty) {
-          /// Normalize any legacy keys before sending
-          final normalized = _normalizePartnerUpdates(_pendingPartnerUpdates);
-          final toSend = await _preparePartnerUpdatesForServer(normalized);
-          if (toSend.isNotEmpty) {
-            await OdooSessionManager.callKwWithCompany({
-              'model': 'res.partner',
-              'method': 'write',
-              'args': [
-                [partnerId[0]],
-                toSend,
-              ],
-              'kwargs': {},
-            });
-          }
-          await _writeWorkMobile(normalized);
-          _pendingPartnerUpdates.clear();
-        }
-      }
-
-      await _savePendingUpdates();
-      await fetchUserProfile(forceRefresh: true);
-    } catch (e) {}
-  }
-
-  Future<void> _applyLocalUserUpdates(Map<String, dynamic> updates) async {
-    try {
-      if (_userData == null) return;
-      updates.forEach((key, value) {
-        _userData![key] = value;
-      });
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKeyUser, jsonEncode(_userData));
-      if (updates.containsKey('name') || updates.containsKey('image_1920')) {
-        unawaited(
-          SessionService().updateCurrentAccountDisplay(
-            name: updates['name']?.toString(),
-            imageBase64: updates['image_1920']?.toString(),
-          ),
-        );
-      }
-      notifyListeners();
-    } catch (e) {}
+  /// The user may be anywhere in the app by now.
+  void _tellRefused(String reasons) {
+    final context = navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    CustomSnackbar.showFailure(
+      context,
+      title: 'Odoo did not accept a profile change',
+      message: reasons,
+    );
   }
 }

@@ -5,15 +5,6 @@ class TestVehiclesProvider extends VehiclesProvider {
   bool fetchedCalled = false;
 
   @override
-  Future<void> fetchUserDetails() async {}
-
-  @override
-  Future<void> filterVehicleModel() async {}
-
-  @override
-  Future<void> filterDriverModel() async {}
-
-  @override
   Future<void> fetchVehicles({
     List<dynamic> domain = const [],
     bool resetPage = false,

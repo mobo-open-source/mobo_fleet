@@ -1,3 +1,4 @@
+/// The vehicles offered by the forms' pickers.
 class ModelVehicleList {
   final int length;
   final List<VehicleItem> records;
@@ -14,6 +15,7 @@ class ModelVehicleList {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;
@@ -43,6 +45,7 @@ class ListConvert {
   }
 }
 
+/// One vehicle (`fleet.vehicle`).
 class VehicleItem {
   int id;
   final bool active;
@@ -139,6 +142,7 @@ class VehicleItem {
   }
 }
 
+/// A tag on a vehicle.
 class TagItem {
   final int id;
   final String name;

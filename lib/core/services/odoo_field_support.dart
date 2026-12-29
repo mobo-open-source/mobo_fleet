@@ -140,6 +140,43 @@ class OdooFieldSupport {
     return null;
   }
 
+  /// Runs [call] with [values], and when Odoo rejects the payload with
+  /// `Invalid field 'x'`, drops that key and tries again.
+  ///
+  /// [pruneValues] is the first line of defence, but it can only prune what
+  /// the `fields_get` probe returned — and a probe that fails comes back
+  /// empty, which makes `pruneValues` a no-op. The save then dies on the very
+  /// first field this series removed (`horsepower_tax` on Odoo 20), losing
+  /// every other value on the form. Odoo names the offending field in its
+  /// error, so the payload can heal itself instead.
+  ///
+  /// Only an `Invalid field` error naming a key that is actually in [values]
+  /// is retried; anything else is rethrown untouched, as is the error once
+  /// [maxDrops] keys have been removed.
+  static Future<T> callDroppingInvalidFields<T>(
+    Map<String, dynamic> values,
+    Future<T> Function(Map<String, dynamic> values) call, {
+    int maxDrops = 12,
+  }) async {
+    final payload = Map<String, dynamic>.from(values);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await call(payload);
+      } catch (e) {
+        final match = RegExp(
+          r"Invalid field '([^']+)'",
+        ).firstMatch(e.toString());
+        final field = match?.group(1);
+        if (field == null ||
+            !payload.containsKey(field) ||
+            attempt >= maxDrops) {
+          rethrow;
+        }
+        payload.remove(field);
+      }
+    }
+  }
+
   /// Forgets every probed model. Call on logout/account switch — the next
   /// session may be a different database, or a different Odoo series.
   static void reset() {

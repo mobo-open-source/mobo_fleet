@@ -1,16 +1,28 @@
-import 'dart:developer';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
+import 'package:mobo_projects/features/activity/amount_input.dart';
+import 'package:mobo_projects/features/add_contracts/fetched_fleet_drivers.dart'
+    show FetchedFleetDrivers;
+import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
+import 'package:mobo_projects/core/utils/page_cursor.dart';
 import 'package:mobo_projects/core/utils/remote_search.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
-import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
 import 'package:mobo_projects/models/model_service_type_list.dart';
+import 'package:mobo_projects/core/services/odoo_field_support.dart';
 import 'package:mobo_projects/models/model_vehicles_list.dart';
 import 'package:mobo_projects/models/model_vendors_list.dart';
 import 'package:mobo_projects/models/model_add_log_drivers_list.dart';
 import 'package:mobo_projects/core/services/fleet_capabilities.dart';
+import 'package:mobo_projects/core/services/fleet_fuel_types.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
-class AddServiceFuelLogProvider extends ChangeNotifier {
+/// State of the service and fuel form: its fields, pickers and saving.
+class AddServiceFuelLogProvider extends ChangeNotifier with PagedLoading {
+  /// Why the last action failed, ready to show. Null when nothing needs to be
+  /// said, such as after the user switched account while it was running.
+  String? saveErrorMessage;
+
   String _driverSearch = "";
   String _vehicleSearch = "";
   String _serviceTypeSearch = "";
@@ -37,6 +49,18 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   /// field left empty" on submit.
   bool vehicleListError = false;
   bool serviceListError = false;
+
+  /// Paging for the four dropdowns: each fetch returns one page of 20, and a
+  /// scroll to the end of the list asks for the next (see [PageCursor]).
+  final PageCursor _vehiclePage = PageCursor();
+  final PageCursor _servicePage = PageCursor();
+  final PageCursor _vendorPage = PageCursor();
+  final PageCursor _driverPage = PageCursor();
+
+  bool get isVehicleLoadingMore => _vehiclePage.loadingMore;
+  bool get isServiceLoadingMore => _servicePage.loadingMore;
+  bool get isVendorLoadingMore => _vendorPage.loadingMore;
+  bool get isDriverLoadingMore => _driverPage.loadingMore;
   bool vendorListError = false;
   bool driverListError = false;
 
@@ -73,17 +97,24 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   int? _prefilledServiceTypeId;
   int? _prefilledVendorId;
   int? _prefilledDriverId;
-  int? _prefilledPurchaserEmployeeId;
 
-  /// The exact text each field was prefilled with in [fetchServiceLogDetails]
-  /// — i.e. Odoo's own `display_name` for the record, which doesn't
-  /// necessarily match the picker's own `"<model> / <plate>"`-style display
-  /// format. [validateTypedVehicle]/[validateTypedService] compare against
-  /// these (rather than re-matching the picker list) to tell "untouched
-  /// prefilled value" apart from "user typed something that isn't a real
-  /// option", so a valid prefilled record is never wrongly rejected.
-  String? _prefilledVehicleText;
-  String? _prefilledServiceTypeText;
+  /// The values the open log had when it was loaded, so that an update sends
+  /// only what the user changed. Odoo adds an odometer reading every time it
+  /// is sent one, even the same one.
+  Map<String, dynamic> _loadedValues = {};
+  double _loadedOdometer = 0;
+
+  /// The text that goes with the current vehicle, service type, driver and
+  /// vendor. Text that differs from it was typed without picking anything
+  /// from the list.
+  String _vehicleText = '';
+  String _serviceTypeText = '';
+  String _driverText = '';
+  String _vendorText = '';
+
+  /// Changes whenever the form starts over, so an answer still on its way for
+  /// the previous log is dropped.
+  int _formToken = 0;
 
   VehicleItem? selectedVehicle;
   ModelVehicleList? modelVehicleList;
@@ -94,6 +125,8 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   ServiceTypeItem? selectedServiceType;
   ModelServiceTypeList? modelServiceTypeList;
 
+  /// The driver as an employee, which Odoo keeps next to the driver when its
+  /// employees module is installed.
   int? purchaserEmployeeId;
 
   DriverItem? selectedDriver;
@@ -109,17 +142,12 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   final TextEditingController notesController = TextEditingController();
   final TextEditingController costController = TextEditingController();
 
-  DateTime initialDate = DateTime.now();
-
   bool get canSave =>
       (selectedVehicle != null || _prefilledVehicleId != null) &&
       (selectedServiceType != null || _prefilledServiceTypeId != null);
 
   /// Whether there's a usable vehicle to save — either freshly picked from
-  /// the dropdown, or still the untouched value loaded from the record
-  /// (`validateTypedVehicle`'s "trust guard" doesn't repopulate
-  /// [selectedVehicle], so callers must check this instead of that field
-  /// directly after validating).
+  /// the dropdown, or still the untouched value loaded from the record.
   bool get hasVehicleSelection =>
       selectedVehicle != null || _prefilledVehicleId != null;
 
@@ -127,7 +155,9 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   bool get hasServiceTypeSelection =>
       selectedServiceType != null || _prefilledServiceTypeId != null;
 
-  ///Filters search
+  /// The chosen service type, picked or loaded from the record.
+  int? get serviceTypeId => selectedServiceType?.id ?? _prefilledServiceTypeId;
+
   List<VehicleItem> get filteredVehicles =>
       modelVehicleList?.records ?? const [];
 
@@ -138,16 +168,16 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
   List<DriverItem> get filteredDrivers => modelDriversList?.records ?? const [];
 
-  ///Toggle List
+  /// Opens or closes the vehicle list.
   Future<void> toggleVehicleList(BuildContext context) async {
     final opening = !showVehicleList;
 
-    ///  validate when closing dropdown
+    /// Closing the list leaves a real choice in the field, or nothing.
     if (!opening) {
       validateTypedVehicle(context);
     }
 
-    showVehicleList = !showVehicleList;
+    showVehicleList = opening;
     _vehicleRemote.cancelPending();
     _vehicleSearch = "";
     notifyListeners();
@@ -158,12 +188,12 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   Future<void> toggleServiceList(BuildContext context) async {
     final opening = !showServiceList;
 
-    ///  validate when closing dropdown
+    /// Closing the list leaves a real choice in the field, or nothing.
     if (!opening) {
       validateTypedService(context);
     }
 
-    showServiceList = !showServiceList;
+    showServiceList = opening;
     _serviceRemote.cancelPending();
     _serviceTypeSearch = "";
     notifyListeners();
@@ -191,7 +221,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     if (opening) await fetchDriversList();
   }
 
-  /// Update Search
+  /// Searches the vehicles as the user types.
   void updateVehicleSearch(String value) {
     _vehicleSearch = value;
 
@@ -201,6 +231,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         (selectedVehicle != null || _prefilledVehicleId != null)) {
       selectedVehicle = null;
       _prefilledVehicleId = null;
+      _vehicleText = '';
       notifyListeners();
     }
     _vehicleRemote.schedule(() => fetchVehiclesList(query: _vehicleSearch));
@@ -212,6 +243,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         (selectedServiceType != null || _prefilledServiceTypeId != null)) {
       selectedServiceType = null;
       _prefilledServiceTypeId = null;
+      _serviceTypeText = '';
       notifyListeners();
     }
     _serviceRemote.schedule(() => fetchServiceList(query: _serviceTypeSearch));
@@ -223,6 +255,7 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         (selectedVendor != null || _prefilledVendorId != null)) {
       selectedVendor = null;
       _prefilledVendorId = null;
+      _vendorText = '';
       notifyListeners();
     }
     _vendorRemote.schedule(() => fetchVendorsList(query: _vendorSearch));
@@ -232,19 +265,43 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     _driverSearch = value;
     if (value.trim().isEmpty &&
         (selectedDriver != null || _prefilledDriverId != null)) {
-      selectedDriver = null;
-      _prefilledDriverId = null;
-      _prefilledPurchaserEmployeeId = null;
+      _clearDriver();
       notifyListeners();
     }
     _driverRemote.schedule(() => fetchDriversList(query: _driverSearch));
   }
 
-  ///Select Vehicle from dropdown
+  void _clearDriver() {
+    selectedDriver = null;
+    _prefilledDriverId = null;
+    purchaserEmployeeId = null;
+    _driverText = '';
+    if (driverController.text.isNotEmpty) driverController.clear();
+  }
+
+  /// Pre-selects [vehicleId] on a new log opened from a vehicle's own screen.
+  Future<void> prefillVehicle(int vehicleId) async {
+    final token = _formToken;
+    try {
+      final result = await FetchFleetManager.fetchVehicles(
+        vehicleId: vehicleId,
+        limit: 1,
+      );
+      if (token != _formToken || hasVehicleSelection) return;
+      if (result.records.isNotEmpty) selectVehicle(result.records.first);
+    } catch (_) {
+      // The field stays empty and the user picks the vehicle.
+    }
+  }
+
+  static String _vehicleLabel(VehicleItem vehicle) =>
+      "${vehicle.model.name} / ${vehicle.licensePlate}";
+
+  /// Takes [vehicle] for the log, together with its current driver.
   void selectVehicle(VehicleItem vehicle) {
     selectedVehicle = vehicle;
-    vehicleController.text = "${vehicle.model.name} / ${vehicle.licensePlate}";
-    purchaserEmployeeId = vehicle.driverEmployee.id;
+    _vehicleText = _vehicleLabel(vehicle);
+    vehicleController.text = _vehicleText;
     _vehicleSearch = "";
     showVehicleList = false;
     vehicleError = false;
@@ -252,18 +309,18 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Select Vendor
   void selectVendor(VendorItem vendor) {
     selectedVendor = vendor;
-    vendorController.text = "${vendor.name}";
+    _vendorText = vendor.name;
+    vendorController.text = vendor.name;
     _vendorSearch = "";
     showVendorsList = false;
     notifyListeners();
   }
 
-  /// Select Service Type
   void selectServiceType(ServiceTypeItem serviceType) {
     selectedServiceType = serviceType;
+    _serviceTypeText = serviceType.name;
     serviceTypeController.text = serviceType.name;
     _serviceTypeSearch = "";
     showServiceList = false;
@@ -281,18 +338,19 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
   /// doesn't filter by category, so the new type stays visible either way.
   static const String serviceCategory = 'service';
 
-  /// Creates a new `fleet.service.type` and immediately selects it — this
-  /// picker was search-only until now.
+  /// Creates a new `fleet.service.type` and immediately selects it. When Odoo
+  /// refuses it, [saveErrorMessage] says why.
   Future<bool> createAndSelectServiceType(String name) async {
     if (isCreatingServiceType) return false;
     final trimmed = name.trim();
     if (trimmed.isEmpty) return false;
 
+    final token = _formToken;
+    saveErrorMessage = null;
     isCreatingServiceType = true;
     notifyListeners();
     try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final dynamic created = await odooClient({
+      final dynamic created = await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.service.type',
         'method': 'create',
         'args': [
@@ -313,9 +371,12 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         length: records.length,
         records: records,
       );
-      selectServiceType(newType);
+      if (token == _formToken) selectServiceType(newType);
       return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isCreatingServiceType = false;
@@ -323,9 +384,19 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Select Driver
+  /// Takes [driver] for the log. The employee linked to the previous driver
+  /// goes with it, unless this is still the same person.
   void selectDriver(DriverItem driver) {
+    if (selectedVehicle?.driver.id == driver.id) {
+      purchaserEmployeeId = selectedVehicle?.driverEmployee.id;
+    } else if (_loadedValues['purchaser_id'] == driver.id) {
+      final employee = _loadedValues['purchaser_employee_id'];
+      purchaserEmployeeId = employee is int ? employee : null;
+    } else {
+      purchaserEmployeeId = null;
+    }
     selectedDriver = driver;
+    _driverText = driver.name;
     driverController.text = driver.name;
     _driverSearch = "";
     showDriversList = false;
@@ -341,60 +412,72 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     return !(vehicleError || serviceError);
   }
 
-  /// Fetch Vehicles List
+  /// One page of vehicles for [term], starting at [offset].
+  Future<List<dynamic>> _vehiclesPage(String term, int offset) async {
+    final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
+
+    /// Dropped to what this server defines rather than assumed, so one
+    /// field a given Odoo series or module set lacks can't empty the whole
+    /// picker (Odoo fails the entire read on the first unknown name).
+    final List<String> fields =
+        await OdooFieldSupport.filterFields('fleet.vehicle', [
+          'id',
+          'active',
+          'license_plate',
+          'model_id',
+          'category_id',
+          'manager_id',
+          'driver_id',
+          if (hasHrFleet) 'driver_employee_id',
+          'future_driver_id',
+          if (hasHrFleet) 'future_driver_employee_id',
+          'log_drivers',
+          'vin_sn',
+          'co2',
+          'acquisition_date',
+          'tag_ids',
+          'state_id',
+          'contract_renewal_due_soon',
+          'contract_renewal_overdue',
+          'contract_state',
+          'company_id',
+        ]);
+
+    return await OdooSessionManager.callKwWithCompany({
+      'model': 'fleet.vehicle',
+      'method': 'search_read',
+      'args': [
+        if (term.isNotEmpty)
+          [
+            '|',
+            ['license_plate', 'ilike', term],
+            ['model_id', 'ilike', term],
+          ],
+      ],
+      'kwargs': {
+        'limit': _vehiclePage.pageSize,
+        'offset': offset,
+        'fields': fields,
+      },
+    });
+  }
+
+  /// First page of vehicles matching [query], for the vehicle list.
   Future<void> fetchVehiclesList({String query = ''}) async {
     final token = _vehicleRemote.begin();
     final term = query.trim();
 
     try {
       isVehicleLoading = true;
+      _vehiclePage.loadingMore = false;
       vehicleListError = false;
       notifyListeners();
 
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-
-      final List<dynamic> response = await odooClient({
-        'model': 'fleet.vehicle',
-        'method': 'search_read',
-        'args': [
-          if (term.isNotEmpty)
-            [
-              '|',
-              ['license_plate', 'ilike', term],
-              ['model_id', 'ilike', term],
-            ],
-        ],
-        'kwargs': {
-          'limit': 20,
-          'fields': [
-            'id',
-            'active',
-            'license_plate',
-            'model_id',
-            'category_id',
-            'manager_id',
-            'driver_id',
-            if (hasHrFleet) 'driver_employee_id',
-            'future_driver_id',
-            if (hasHrFleet) 'future_driver_employee_id',
-            'log_drivers',
-            'vin_sn',
-            'co2',
-            'acquisition_date',
-            'tag_ids',
-            'state_id',
-            'contract_renewal_due_soon',
-            'contract_renewal_overdue',
-            'contract_state',
-            'company_id',
-          ],
-        },
-      });
-
+      final response = await _vehiclesPage(term, 0);
       if (!_vehicleRemote.isLatest(token)) return;
       modelVehicleList = ModelVehicleList.fromJson(response);
-    } catch (e) {
+      _vehiclePage.startedWith(term, response.length);
+    } catch (_) {
       if (!_vehicleRemote.isLatest(token)) return;
       vehicleListError = true;
     } finally {
@@ -405,31 +488,34 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Fetch Service List
+  /// First page of service types matching [query].
   Future<void> fetchServiceList({String query = ''}) async {
     final token = _serviceRemote.begin();
     final term = query.trim();
     try {
       isServiceLoading = true;
+      _servicePage.loadingMore = false;
       serviceListError = false;
       notifyListeners();
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final List<dynamic> response = await odooClient({
-        'model': 'fleet.service.type',
-        'method': 'search_read',
-        'args': [
-          if (term.isNotEmpty)
-            [
-              ['name', 'ilike', term],
-            ],
-        ],
-        'kwargs': {
-          'limit': 20,
-          'fields': ['id', 'name', 'category'],
+      final List<dynamic> response = await OdooSessionManager.callKwWithCompany(
+        {
+          'model': 'fleet.service.type',
+          'method': 'search_read',
+          'args': [
+            if (term.isNotEmpty)
+              [
+                ['name', 'ilike', term],
+              ],
+          ],
+          'kwargs': {
+            'limit': _servicePage.pageSize,
+            'fields': ['id', 'name', 'category'],
+          },
         },
-      });
+      );
       if (!_serviceRemote.isLatest(token)) return;
       modelServiceTypeList = ModelServiceTypeList.fromJson(response);
+      _servicePage.startedWith(term, response.length);
     } catch (e) {
       if (!_serviceRemote.isLatest(token)) return;
       serviceListError = true;
@@ -441,42 +527,147 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Fetch Vendors List
+  Future<void> loadMoreServiceTypes() => loadMorePage<dynamic>(
+    page: _servicePage,
+    remote: _serviceRemote,
+    searching: isServiceLoading,
+    fetchPage: (term, offset) async {
+      final List<dynamic> response = await OdooSessionManager.callKwWithCompany(
+        {
+          'model': 'fleet.service.type',
+          'method': 'search_read',
+          'args': [
+            if (term.isNotEmpty)
+              [
+                ['name', 'ilike', term],
+              ],
+          ],
+          'kwargs': {
+            'limit': _servicePage.pageSize,
+            'offset': offset,
+            'fields': ['id', 'name', 'category'],
+          },
+        },
+      );
+      return response;
+    },
+    append: (response) {
+      /// A type created from this form was appended locally, so it can also
+      /// turn up in a later page — skip anything already in the list.
+      final loaded = modelServiceTypeList?.records ?? const <ServiceTypeItem>[];
+      final known = loaded.map((t) => t.id).toSet();
+      final next = ModelServiceTypeList.fromJson(
+        response,
+      ).records.where((t) => !known.contains(t.id));
+      final records = [...loaded, ...next];
+      modelServiceTypeList = ModelServiceTypeList(
+        length: records.length,
+        records: records,
+      );
+    },
+  );
+
+  Future<void> loadMoreVehicles() => loadMorePage<dynamic>(
+    page: _vehiclePage,
+    remote: _vehicleRemote,
+    searching: isVehicleLoading,
+    fetchPage: _vehiclesPage,
+    append: (response) {
+      final loaded = modelVehicleList?.records ?? const <VehicleItem>[];
+      final known = loaded.map((v) => v.id).toSet();
+      final next = ModelVehicleList.fromJson(
+        response,
+      ).records.where((v) => !known.contains(v.id));
+      final records = [...loaded, ...next];
+      modelVehicleList = ModelVehicleList(
+        length: records.length,
+        records: records,
+      );
+    },
+  );
+
+  Future<void> loadMoreVendors() => loadMorePage<dynamic>(
+    page: _vendorPage,
+    remote: _vendorRemote,
+    searching: isVendorLoading,
+    fetchPage: _vendorsPage,
+    append: (response) {
+      final loaded = modelVendorsList?.records ?? const <VendorItem>[];
+      final known = loaded.map((v) => v.id).toSet();
+      final next = ModelVendorsList.fromJson(
+        response,
+      ).records.where((v) => !known.contains(v.id));
+      final records = [...loaded, ...next];
+      modelVendorsList = ModelVendorsList(
+        length: records.length,
+        records: records,
+      );
+    },
+  );
+
+  Future<void> loadMoreDrivers() => loadMorePage<dynamic>(
+    page: _driverPage,
+    remote: _driverRemote,
+    searching: isDriverLoading,
+    fetchPage: _driversPage,
+    append: (response) {
+      final loaded = modelDriversList?.records ?? const <DriverItem>[];
+      final known = loaded.map((d) => d.id).toSet();
+      final next = ModelAddLogDriversList.fromJson(
+        response,
+      ).records.where((d) => !known.contains(d.id));
+      final records = [...loaded, ...next];
+      modelDriversList = ModelAddLogDriversList(
+        length: records.length,
+        records: records,
+      );
+    },
+  );
+
+  /// One page of vendors for [term], starting at [offset].
+  Future<List<dynamic>> _vendorsPage(String term, int offset) async {
+    final nameField = await FetchedFleetDrivers.nameField();
+    return await OdooSessionManager.callKwWithCompany({
+      'model': 'res.partner',
+      'method': 'search_read',
+      'args': [
+        if (term.isNotEmpty)
+          [
+            '|',
+            [nameField, 'ilike', term],
+            ['phone', 'ilike', term],
+          ],
+      ],
+      'kwargs': {
+        'limit': _vendorPage.pageSize,
+        'offset': offset,
+        'fields': [
+          'id',
+          'avatar_128',
+          'write_date',
+          nameField,
+          'vat',
+          'email',
+          'phone',
+          'user_id',
+        ],
+      },
+    });
+  }
+
+  /// First page of vendors matching [query].
   Future<void> fetchVendorsList({String query = ''}) async {
     final token = _vendorRemote.begin();
     final term = query.trim();
     try {
       isVendorLoading = true;
+      _vendorPage.loadingMore = false;
       vendorListError = false;
       notifyListeners();
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final List<dynamic> response = await odooClient({
-        'model': 'res.partner',
-        'method': 'search_read',
-        'args': [
-          if (term.isNotEmpty)
-            [
-              '|',
-              ['complete_name', 'ilike', term],
-              ['phone', 'ilike', term],
-            ],
-        ],
-        'kwargs': {
-          'limit': 20,
-          'fields': [
-            'id',
-            'avatar_128',
-            'write_date',
-            'complete_name',
-            'vat',
-            'email',
-            'phone',
-            'user_id',
-          ],
-        },
-      });
+      final response = await _vendorsPage(term, 0);
       if (!_vendorRemote.isLatest(token)) return;
       modelVendorsList = ModelVendorsList.fromJson(response);
+      _vendorPage.startedWith(term, response.length);
     } catch (e) {
       if (!_vendorRemote.isLatest(token)) return;
       vendorListError = true;
@@ -488,33 +679,40 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Fetch Drivers List
+  /// One page of drivers for [term], starting at [offset].
+  Future<List<dynamic>> _driversPage(String term, int offset) async {
+    return await OdooSessionManager.callKwWithCompany({
+      'model': 'res.partner',
+      'method': 'search_read',
+      'args': [
+        if (term.isNotEmpty)
+          [
+            '|',
+            ['name', 'ilike', term],
+            ['phone', 'ilike', term],
+          ],
+      ],
+      'kwargs': {
+        'limit': _driverPage.pageSize,
+        'offset': offset,
+        'fields': ['id', 'name', 'phone', 'email', 'avatar_128'],
+      },
+    });
+  }
+
+  /// First page of drivers matching [query].
   Future<void> fetchDriversList({String query = ''}) async {
     final token = _driverRemote.begin();
     final term = query.trim();
     try {
       isDriverLoading = true;
+      _driverPage.loadingMore = false;
       driverListError = false;
       notifyListeners();
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final List<dynamic> response = await odooClient({
-        'model': 'res.partner',
-        'method': 'search_read',
-        'args': [
-          if (term.isNotEmpty)
-            [
-              '|',
-              ['name', 'ilike', term],
-              ['phone', 'ilike', term],
-            ],
-        ],
-        'kwargs': {
-          'limit': 20,
-          'fields': ['id', 'name', 'phone', 'email', 'avatar_128'],
-        },
-      });
+      final response = await _driversPage(term, 0);
       if (!_driverRemote.isLatest(token)) return;
       modelDriversList = ModelAddLogDriversList.fromJson(response);
+      _driverPage.startedWith(term, response.length);
     } catch (e) {
       if (!_driverRemote.isLatest(token)) return;
       driverListError = true;
@@ -526,132 +724,173 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Sets the log date from [MoboDateField]'s `onChanged`, writing
-  /// `dateController.text` in the exact same `yyyy-MM-dd` format
-  /// [chooseDate] always has — what `createServiceLog`/`updateServiceLog`
-  /// send straight to Odoo as the `date` field. `null` (a cleared field)
-  /// empties the controller.
+  /// Sets the log date from the date field, as the `yyyy-MM-dd` text Odoo
+  /// expects. `null` (a cleared field) empties it.
   void setSelectedDate(DateTime? date) {
     if (date == null) {
       dateController.clear();
     } else {
-      initialDate = date;
-      dateController.text =
-          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
+      dateController.text = _formatDate(date);
     }
     notifyListeners();
   }
 
-  /// Date Picker
-  Future<void> chooseDate(BuildContext context) async {
-    final DateTime today = DateTime.now();
-    final DateTime safeInitialDate = initialDate.isBefore(today)
-        ? today
-        : initialDate;
-    final DateTime? pickedDate = await MoboDatePicker.show(
-      context: context,
-      initialDate: safeInitialDate,
-      firstDate: today,
-      lastDate: DateTime(2100),
-    );
-    if (pickedDate != null) {
-      initialDate = pickedDate;
-      dateController.text =
-          "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}";
-      notifyListeners();
-    }
-  }
+  static String _formatDate(DateTime date) =>
+      "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
 
   /// Loads an existing fuel/service log into the form so it can be edited.
   /// Many2one fields come back from `read` as `[id, display_name]` (or
   /// `false` when unset) — kept as raw ids/text here rather than requiring
   /// the picker lists to already be loaded and matched by id.
   Future<void> fetchServiceLogDetails(int id) async {
-    if (isLoadingDetails) return;
+    final token = ++_formToken;
+    isLoadingDetails = true;
+    loadDetailsError = false;
+    notifyListeners();
     try {
-      isLoadingDetails = true;
-      loadDetailsError = false;
-      notifyListeners();
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
       final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
       final dateField = await OdooSessionManager.fleetServiceDateField();
-      final List<dynamic> response = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'read',
-        'args': [
-          [id],
-        ],
-        'kwargs': {
-          'fields': [
-            dateField,
-            'description',
-            'service_type_id',
-            'vehicle_id',
-            'odometer',
-            'purchaser_id',
-            if (hasHrFleet) 'purchaser_employee_id',
-            'vendor_id',
-            'notes',
-            'amount',
-            'state',
+      final List<dynamic> response = await OdooSessionManager.callKwWithCompany(
+        {
+          'model': 'fleet.vehicle.log.services',
+          'method': 'read',
+          'args': [
+            [id],
           ],
+          'kwargs': {
+            'fields': [
+              dateField,
+              'description',
+              'service_type_id',
+              'vehicle_id',
+              'odometer',
+              'purchaser_id',
+              if (hasHrFleet) 'purchaser_employee_id',
+              'vendor_id',
+              'notes',
+              'amount',
+              'state',
+            ],
+          },
         },
-      });
+      );
+      if (token != _formToken) return;
 
       if (response.isEmpty) {
         loadDetailsError = true;
         return;
       }
 
-      final record = response.first as Map<String, dynamic>;
+      _fillForm(response.first as Map<String, dynamic>, dateField);
+      _loadedValues = _formValues(dateField: dateField, hasHrFleet: hasHrFleet);
       logId = id;
-      serviceState = record['state'] is String ? record['state'] : null;
-
-      dateController.text = record[dateField]?.toString() ?? '';
-      descriptionController.text = record['description'] is String
-          ? record['description']
-          : '';
-      odometerController.text = record['odometer']?.toString() ?? '';
-      notesController.text = record['notes'] is String ? record['notes'] : '';
-      costController.text = record['amount']?.toString() ?? '';
-
-      final vehicle = record['vehicle_id'];
-      if (vehicle is List && vehicle.length > 1) {
-        _prefilledVehicleId = vehicle[0] as int;
-        vehicleController.text = vehicle[1].toString();
-        _prefilledVehicleText = vehicleController.text;
-      }
-
-      final serviceType = record['service_type_id'];
-      if (serviceType is List && serviceType.length > 1) {
-        _prefilledServiceTypeId = serviceType[0] as int;
-        serviceTypeController.text = serviceType[1].toString();
-        _prefilledServiceTypeText = serviceTypeController.text;
-      }
-
-      final vendor = record['vendor_id'];
-      if (vendor is List && vendor.length > 1) {
-        _prefilledVendorId = vendor[0] as int;
-        vendorController.text = vendor[1].toString();
-      }
-
-      final purchaser = record['purchaser_id'];
-      if (purchaser is List && purchaser.length > 1) {
-        _prefilledDriverId = purchaser[0] as int;
-        driverController.text = purchaser[1].toString();
-      }
-
-      final purchaserEmployee = record['purchaser_employee_id'];
-      if (purchaserEmployee is List && purchaserEmployee.length > 1) {
-        _prefilledPurchaserEmployeeId = purchaserEmployee[0] as int;
-      }
-    } catch (e) {
-      loadDetailsError = true;
+    } on AccountChangedException {
+      // The answer belongs to the previous account.
+    } catch (_) {
+      if (token == _formToken) loadDetailsError = true;
     } finally {
-      isLoadingDetails = false;
-      notifyListeners();
+      if (token == _formToken) {
+        isLoadingDetails = false;
+        notifyListeners();
+      }
     }
+  }
+
+  void _fillForm(Map<String, dynamic> record, String dateField) {
+    String text(String field) =>
+        record[field] is String ? record[field] as String : '';
+    (int, String)? link(String field) {
+      final value = record[field];
+      return value is List && value.length > 1
+          ? (value[0] as int, value[1].toString())
+          : null;
+    }
+
+    serviceState = record['state'] is String ? record['state'] : null;
+    dateController.text = text(dateField);
+    descriptionController.text = text('description');
+    notesController.text = text('notes');
+    costController.text = record['amount']?.toString() ?? '';
+    odometerController.text = record['odometer']?.toString() ?? '';
+    _loadedOdometer = AmountInput.parse(odometerController.text) ?? 0;
+
+    final vehicle = link('vehicle_id');
+    _prefilledVehicleId = vehicle?.$1;
+    _vehicleText = vehicle?.$2 ?? '';
+    vehicleController.text = _vehicleText;
+
+    final serviceType = link('service_type_id');
+    _prefilledServiceTypeId = serviceType?.$1;
+    _serviceTypeText = serviceType?.$2 ?? '';
+    serviceTypeController.text = _serviceTypeText;
+
+    final vendor = link('vendor_id');
+    _prefilledVendorId = vendor?.$1;
+    _vendorText = vendor?.$2 ?? '';
+    vendorController.text = _vendorText;
+
+    final purchaser = link('purchaser_id');
+    _prefilledDriverId = purchaser?.$1;
+    _driverText = purchaser?.$2 ?? '';
+    driverController.text = _driverText;
+    purchaserEmployeeId = link('purchaser_employee_id')?.$1;
+  }
+
+  /// The form as Odoo field values, without the odometer reading, which has
+  /// rules of its own (see [_newOdometerReading]). Call [_formProblem] first:
+  /// an amount that can't be read is not reported here.
+  Map<String, dynamic> _formValues({
+    required String dateField,
+    required bool hasHrFleet,
+  }) {
+    dynamic orFalse(String text) => text.trim().isEmpty ? false : text;
+
+    return {
+      dateField: orFalse(dateController.text),
+      'description': orFalse(descriptionController.text),
+      'service_type_id': serviceTypeId ?? false,
+      'vehicle_id': selectedVehicle?.id ?? _prefilledVehicleId ?? false,
+      'purchaser_id': selectedDriver?.id ?? _prefilledDriverId ?? false,
+      if (hasHrFleet) 'purchaser_employee_id': purchaserEmployeeId ?? false,
+      'vendor_id': selectedVendor?.id ?? _prefilledVendorId ?? false,
+      'notes': orFalse(notesController.text),
+      'amount': AmountInput.parse(costController.text) ?? 0.0,
+    };
+  }
+
+  /// What the user has to correct before the form can be saved, or null.
+  String? _formProblem() {
+    bool notPicked(TextEditingController controller, String chosen) =>
+        controller.text.trim().isNotEmpty &&
+        controller.text.trim() != chosen.trim();
+
+    if (notPicked(driverController, _driverText)) {
+      return 'Driver: please choose it from the list, or clear the field.';
+    }
+    if (notPicked(vendorController, _vendorText)) {
+      return 'Vendor: please choose it from the list, or clear the field.';
+    }
+
+    final unreadable =
+        AmountInput.problem('Odometer Value', odometerController.text) ??
+        AmountInput.problem('Cost', costController.text);
+    if (unreadable != null) return unreadable;
+
+    final odometer = AmountInput.parse(odometerController.text) ?? 0;
+    if (odometer < 0) return "Odometer Value: it can't be below 0.";
+    if (odometer == 0 && _loadedOdometer > 0) {
+      return "Odometer Value: Odoo doesn't allow a reading to be removed. "
+          'Please type the correct value.';
+    }
+    return null;
+  }
+
+  /// The reading to send to Odoo, or null when there is none or it is still
+  /// the one that was loaded: Odoo logs a new reading for every value it is
+  /// sent, and refuses an empty one.
+  double? _newOdometerReading() {
+    final value = AmountInput.parse(odometerController.text) ?? 0;
+    return value > 0 && value != _loadedOdometer ? value : null;
   }
 
   /// Loads the `state` field's own selection list (value/label pairs) once,
@@ -663,11 +902,12 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       isStateOptionsLoading = true;
       notifyListeners();
 
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final response = await odooClient({
+      final response = await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.vehicle.log.services',
         'method': 'fields_get',
-        'args': [],
+        'args': [
+          ['state'],
+        ],
         'kwargs': {
           'attributes': ['selection'],
         },
@@ -688,17 +928,18 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
 
   /// Moves the service/fuel log being edited to a different `state` — the
   /// mobile equivalent of clicking a stage on Odoo's own statusbar widget.
+  /// When Odoo refuses it, [saveErrorMessage] says why.
   Future<bool> updateServiceState(String newState) async {
     if (logId == null || isStateUpdating || newState == serviceState) {
       return false;
     }
 
+    final token = _formToken;
+    saveErrorMessage = null;
+    isStateUpdating = true;
+    notifyListeners();
     try {
-      isStateUpdating = true;
-      notifyListeners();
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool updated = await odooClient({
+      await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.vehicle.log.services',
         'method': 'write',
         'args': [
@@ -708,9 +949,12 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      if (updated) serviceState = newState;
-      return updated;
+      if (token == _formToken) serviceState = newState;
+      return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isStateUpdating = false;
@@ -718,58 +962,68 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> updateServiceLog() async {
-    if (isSaveLoading || logId == null) return false;
-    if (!validateRequiredFields()) {
+  /// Whether the chosen service type counts as fuel, which decides the tab the
+  /// log is listed in. False when that can't be found out.
+  Future<bool> isFuelLog() async {
+    try {
+      return (await FleetFuelTypes.ids()).contains(serviceTypeId);
+    } catch (_) {
       return false;
     }
+  }
+
+  /// Saves what the user changed on the open log. Returns false when the form
+  /// needs a correction or Odoo refused it; [saveErrorMessage] says why, and
+  /// the form keeps what was typed.
+  Future<bool> updateServiceLog() async {
+    if (isSaveLoading || logId == null) return false;
+    if (!validateRequiredFields()) return false;
+    saveErrorMessage = _formProblem();
+    if (saveErrorMessage != null) {
+      notifyListeners();
+      return false;
+    }
+
     isSaveLoading = true;
     notifyListeners();
     try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-      final dateField = await OdooSessionManager.fleetServiceDateField();
-      final Map<String, dynamic> values = {
-        dateField: dateController.text.isNotEmpty
-            ? dateController.text
-            : DateTime.now().toIso8601String().split('T').first,
-        'description': descriptionController.text.isEmpty
-            ? false
-            : descriptionController.text,
-        'service_type_id': selectedServiceType?.id ?? _prefilledServiceTypeId,
-        'vehicle_id': selectedVehicle?.id ?? _prefilledVehicleId,
-        'purchaser_id': selectedDriver?.id ?? _prefilledDriverId ?? false,
-        if (hasHrFleet)
-          'purchaser_employee_id':
-              purchaserEmployeeId ?? _prefilledPurchaserEmployeeId ?? false,
-        'vendor_id': selectedVendor?.id ?? _prefilledVendorId ?? false,
-        'notes': notesController.text.isEmpty ? false : notesController.text,
-        'amount': double.tryParse(costController.text) ?? 0.0,
-      };
+      final values = _formValues(
+        dateField: await OdooSessionManager.fleetServiceDateField(),
+        hasHrFleet: _loadedValues.containsKey('purchaser_employee_id'),
+      );
+      final changes = Map.of(values)
+        ..removeWhere((field, value) => value == _loadedValues[field]);
 
-      // `odometer` is a computed field whose Odoo-side inverse method
-      // raises "Emptying the odometer value of a vehicle is not allowed"
-      // whenever it's written as 0/empty — so a blank/zero value here must
-      // be left out of the payload entirely rather than sent as 0.0, or
-      // every update to a log created without an odometer reading fails.
-      final double? odometerValue = double.tryParse(odometerController.text);
-      if (odometerValue != null && odometerValue > 0) {
-        values['odometer'] = odometerValue;
+      /// Odoo fills the driver in again from the vehicle when either changes,
+      /// unless it is told who drove.
+      const driverFields = ['purchaser_id', 'purchaser_employee_id'];
+      if (changes.containsKey('vehicle_id') ||
+          driverFields.any(changes.containsKey)) {
+        for (final field in driverFields) {
+          if (values.containsKey(field)) changes[field] = values[field];
+        }
       }
 
-      final bool updated = await odooClient({
-        'model': 'fleet.vehicle.log.services',
-        'method': 'write',
-        'args': [
-          [logId],
-          values,
-        ],
-        'kwargs': {},
-      });
-      if (updated) resetFieldForm();
-      return updated;
+      final odometer = _newOdometerReading();
+      if (odometer != null) changes['odometer'] = odometer;
+
+      if (changes.isNotEmpty) {
+        await OdooSessionManager.callKwWithCompany({
+          'model': 'fleet.vehicle.log.services',
+          'method': 'write',
+          'args': [
+            [logId],
+            changes,
+          ],
+          'kwargs': {},
+        });
+      }
+      resetFieldForm();
+      return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
-      log('updateServiceLog failed: $e', name: 'AddServiceFuelLogProvider');
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isSaveLoading = false;
@@ -777,46 +1031,35 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Create Service Log
+  /// Creates the log. Returns false when the form needs a correction or Odoo
+  /// refused it; [saveErrorMessage] says why, and the form keeps what was
+  /// typed.
   Future<bool> createServiceLog() async {
     if (isSaveLoading) return false;
-    if (!validateRequiredFields()) {
+    if (!validateRequiredFields()) return false;
+    saveErrorMessage = _formProblem();
+    if (saveErrorMessage != null) {
+      notifyListeners();
       return false;
     }
+
     isSaveLoading = true;
     notifyListeners();
     try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
       final dateField = await OdooSessionManager.fleetServiceDateField();
-      final Map<String, dynamic> values = {
-        dateField: dateController.text.isNotEmpty
-            ? dateController.text
-            : DateTime.now().toIso8601String().split('T').first,
-        'description': descriptionController.text.isEmpty
-            ? false
-            : descriptionController.text,
-        'service_type_id': selectedServiceType?.id,
-        'vehicle_id': selectedVehicle?.id,
-        'purchaser_id': selectedDriver?.id ?? false,
-        if (hasHrFleet) 'purchaser_employee_id': purchaserEmployeeId ?? false,
-        'vendor_id': selectedVendor?.id ?? false,
-        'notes': notesController.text.isEmpty ? false : notesController.text,
-        'amount': double.tryParse(costController.text) ?? 0.0,
-        'state': 'new',
-      };
-
-      // Same rule as [updateServiceLog]: `odometer` is a computed field whose
-      // Odoo-side inverse raises "Emptying the odometer value of a vehicle is
-      // not allowed" for a 0/empty value, so a blank reading has to be left
-      // out of the payload rather than sent as 0.0 — otherwise every log
-      // created without an odometer reading fails.
-      final double? odometerValue = double.tryParse(odometerController.text);
-      if (odometerValue != null && odometerValue > 0) {
-        values['odometer'] = odometerValue;
+      final values = _formValues(
+        dateField: dateField,
+        hasHrFleet: await FleetCapabilities.hasHrFleet(),
+      );
+      if (values[dateField] == false) {
+        values[dateField] = _formatDate(DateTime.now());
       }
+      values['state'] = 'new';
 
-      await odooClient({
+      final odometer = _newOdometerReading();
+      if (odometer != null) values['odometer'] = odometer;
+
+      await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.vehicle.log.services',
         'method': 'create',
         'args': [values],
@@ -824,12 +1067,10 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
       });
       resetFieldForm();
       return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
-      log('createServiceLog failed: $e', name: 'AddServiceFuelLogProvider');
-
-      // Deliberately *not* resetting the form here: a failed create leaves
-      // the user's input on screen so they can correct and retry, instead of
-      // silently discarding everything they typed.
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isSaveLoading = false;
@@ -837,120 +1078,101 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     }
   }
 
-  /// Auto select Driver when Vehicle selected
+  /// Takes over the driver of [vehicle], or nobody when it has none.
   void autoSelectDriverFromVehicle(VehicleItem vehicle) {
+    _clearDriver();
+    purchaserEmployeeId = vehicle.driverEmployee.id;
     final driverId = vehicle.driver.id;
     if (driverId == null) return;
 
-    /// The driver list is now a server-side search result (first 20 matches),
-    /// so the vehicle's driver may not be in it — fall back to the vehicle's
-    /// own driver reference instead of clearing the field.
-    final matched = modelDriversList?.records
-        .where((driver) => driver.id == driverId)
-        .firstOrNull;
+    /// The driver list is a server-side search result (first 20 matches), so
+    /// the vehicle's driver may not be in it — fall back to the vehicle's own
+    /// driver reference.
     selectedDriver =
-        matched ??
+        modelDriversList?.records
+            .where((driver) => driver.id == driverId)
+            .firstOrNull ??
         DriverItem(
           id: driverId,
           name: vehicle.driver.name,
           phone: "-",
           email: "-",
         );
-    driverController.text = selectedDriver!.name;
+    _driverText = selectedDriver!.name;
+    driverController.text = _driverText;
     _driverSearch = "";
     showDriversList = false;
   }
 
-  /// Validate Vehicle
+  /// Checks that the text in the vehicle field is the chosen vehicle. Text
+  /// typed in full counts as a choice when exactly one listed vehicle has it;
+  /// anything else is cleared with a message.
   void validateTypedVehicle(BuildContext context) {
-    final rawText = vehicleController.text.trim();
-    if (rawText.isEmpty) return;
-
-    // Untouched prefilled value (edit mode) — trust the id already loaded
-    // from the record instead of requiring Odoo's own `display_name` to
-    // round-trip through the picker's own "<model> / <plate>" format, which
-    // it usually won't match even though the selection is perfectly valid.
-    if (selectedVehicle == null &&
-        _prefilledVehicleId != null &&
-        rawText == _prefilledVehicleText) {
+    final typed = vehicleController.text.trim();
+    if (typed.isEmpty) return;
+    if (hasVehicleSelection && typed == _vehicleText.trim()) {
       vehicleError = false;
       return;
     }
 
-    final typedText = rawText.toLowerCase();
-    final VehicleItem? matchedVehicle = modelVehicleList?.records
-        .where(
-          (v) =>
-              "${v.model.name} / ${v.licensePlate}".toLowerCase() == typedText,
-        )
-        .cast<VehicleItem?>()
-        .firstOrNull;
-    if (matchedVehicle == null) {
-      _prefilledVehicleId = null;
-      selectedVehicle = null;
-      vehicleController.clear();
-      vehicleError = true;
-      notifyListeners();
-      try {
-        final rootContext = Navigator.of(context, rootNavigator: true).context;
-        CustomSnackbar.showError(
-          rootContext,
-          "Selected vehicle is not present",
-        );
-      } catch (_) {
-        // A missing Navigator ancestor shouldn't stop the field itself from
-        // being cleared/flagged above — the inline "Vehicle is required"
-        // text still tells the user what happened.
-      }
+    final matches = filteredVehicles
+        .where((v) => _vehicleLabel(v).toLowerCase() == typed.toLowerCase())
+        .toList();
+    if (matches.length == 1) {
+      selectVehicle(matches.single);
       return;
     }
-    selectedVehicle = matchedVehicle;
-    purchaserEmployeeId = matchedVehicle.driverEmployee.id;
-    vehicleError = false;
+
+    _prefilledVehicleId = null;
+    selectedVehicle = null;
+    _vehicleText = '';
+    vehicleController.clear();
+    vehicleError = true;
+    notifyListeners();
+    _showNotPresent(context, "Selected vehicle is not present");
   }
 
-  /// Validate Service
+  /// Checks that the text in the service type field is the chosen type, like
+  /// [validateTypedVehicle].
   void validateTypedService(BuildContext context) {
-    final rawText = serviceTypeController.text.trim();
-    if (rawText.isEmpty) return;
-
-    // Untouched prefilled value (edit mode) — trust the id already loaded
-    // from the record rather than re-matching it against the picker list.
-    if (selectedServiceType == null &&
-        _prefilledServiceTypeId != null &&
-        rawText == _prefilledServiceTypeText) {
+    final typed = serviceTypeController.text.trim();
+    if (typed.isEmpty) return;
+    if (hasServiceTypeSelection && typed == _serviceTypeText.trim()) {
       serviceError = false;
       return;
     }
 
-    final typedText = rawText.toLowerCase();
-    final ServiceTypeItem? matchedService = modelServiceTypeList?.records
-        .where((s) => s.name.toLowerCase() == typedText)
-        .cast<ServiceTypeItem?>()
-        .firstOrNull;
-    if (matchedService == null) {
-      _prefilledServiceTypeId = null;
-      selectedServiceType = null;
-      serviceTypeController.clear();
-      serviceError = true;
-      notifyListeners();
-      try {
-        final rootContext = Navigator.of(context, rootNavigator: true).context;
-        CustomSnackbar.showError(
-          rootContext,
-          "Selected service type is not present",
-        );
-      } catch (_) {
-        // See validateTypedVehicle — the field is already cleared/flagged.
-      }
+    final matches = filteredServiceTypes
+        .where((s) => s.name.trim().toLowerCase() == typed.toLowerCase())
+        .toList();
+    if (matches.length == 1) {
+      selectServiceType(matches.single);
       return;
     }
-    selectedServiceType = matchedService;
-    serviceError = false;
+
+    _prefilledServiceTypeId = null;
+    selectedServiceType = null;
+    _serviceTypeText = '';
+    serviceTypeController.clear();
+    serviceError = true;
+    notifyListeners();
+    _showNotPresent(context, "Selected service type is not present");
   }
 
-  /// Reset FormField
+  void _showNotPresent(BuildContext context, String message) {
+    final navigator = Navigator.maybeOf(context, rootNavigator: true);
+
+    /// Without a navigator the red text under the field still says it.
+    if (navigator == null) return;
+    CustomSnackbar.showError(navigator.context, message);
+  }
+
+  /// Empties the form for the next log.
   void resetFieldForm() {
+    _formToken++;
+    isLoadingDetails = false;
+    _loadedValues = {};
+    _loadedOdometer = 0;
     descriptionController.clear();
     vehicleController.clear();
     driverController.clear();
@@ -978,9 +1200,10 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     _prefilledServiceTypeId = null;
     _prefilledVendorId = null;
     _prefilledDriverId = null;
-    _prefilledPurchaserEmployeeId = null;
-    _prefilledVehicleText = null;
-    _prefilledServiceTypeText = null;
+    _vehicleText = '';
+    _serviceTypeText = '';
+    _driverText = '';
+    _vendorText = '';
     notifyListeners();
   }
 
@@ -1002,17 +1225,38 @@ class AddServiceFuelLogProvider extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Clear on Logout
+  /// Forgets everything of the account being left.
   void clearOnLogout() {
     resetFieldForm();
+    stateOptions = [];
     modelVehicleList = null;
     modelVendorsList = null;
     modelServiceTypeList = null;
+    _vehiclePage.reset();
+    _servicePage.reset();
+    _vendorPage.reset();
+    _driverPage.reset();
     modelDriversList = null;
+
+    /// Lists still on their way belong to the account being left.
+    for (final remote in [
+      _vehicleRemote,
+      _serviceRemote,
+      _vendorRemote,
+      _driverRemote,
+    ]) {
+      remote
+        ..cancelPending()
+        ..begin();
+    }
     isVehicleLoading = false;
     isServiceLoading = false;
     isVendorLoading = false;
     isDriverLoading = false;
+    vehicleListError = false;
+    serviceListError = false;
+    vendorListError = false;
+    driverListError = false;
     isSaveLoading = false;
     _vehicleSearch = "";
     _serviceTypeSearch = "";

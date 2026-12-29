@@ -1,35 +1,112 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_projects/models/model_fleet_dashboard_data.dart';
-import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/services/fleet_fuel_types.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
+import 'package:mobo_projects/features/activity/activity_page_provider.dart';
+import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
+import 'package:mobo_projects/features/dashboard/contract_costs.dart';
+import 'package:mobo_projects/features/dashboard/data_scope.dart';
+import 'package:mobo_projects/features/dashboard/odoo_groups.dart';
+import 'package:mobo_projects/models/model_fleet_dashboard_data.dart';
+import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:provider/provider.dart';
 
+/// Loads the figures of the [DashboardPage] and keeps them up to date.
 class DashboardProvider extends ChangeNotifier {
-  bool isDashboardDataLoading = false;
-  bool _isDisposed = false;
-
   DashboardProvider() {
     OdooSessionManager.dataWriteSignal.addListener(_onDataWritten);
   }
 
-  Timer? _writeDebounce;
+  static const String _services = 'fleet.vehicle.log.services';
+  static const String _contracts = 'fleet.vehicle.log.contract';
+
+  /// Odoo's Costs Analysis report (`fleet.vehicle.cost.report`) only counts
+  /// logs of active vehicles, and ignores cancelled service logs. Every cost
+  /// figure here applies the same scope so the dashboard matches the report.
+  static const List<dynamic> _activeVehicle = [
+    ['vehicle_id.active', '=', true],
+  ];
+  static const List<dynamic> _countedServices = [
+    ['vehicle_id.active', '=', true],
+    ['state', '!=', 'cancelled'],
+  ];
+
+  /// How long to wait before each new try after a failed background refresh.
+  static const List<Duration> _retryDelays = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 45),
+  ];
+
+  /// The figures on screen, null until they are loaded.
+  ModelFleetDashboardData? modelFleetDashboardData;
+  bool isDashboardDataLoading = false;
+
+  /// Why the last load failed, null when it didn't. The figures from before
+  /// may still be there, so the page has to say that they are old.
+  String? loadError;
+
+  String userName = "";
+  String greetings = "";
+
+  /// The user's picture.
+  Uint8List? uint8list;
+
+  /// Cost Overview period toggle: false = this month, true = today.
+  bool showTodayCost = false;
+
+  bool _isDisposed = false;
+
+  /// The account and companies the figures on screen belong to.
+  String? _shownScope;
+
+  /// Raised by every load and by [clearDashboard], so that an older answer
+  /// can't replace a newer one or show up for the next account.
+  int _loadToken = 0;
+  int _userToken = 0;
+  Future<void>? _firstLoad;
+  Future<void>? _userLoad;
+
+  Timer? _refreshTimer;
   bool _silentRefreshing = false;
   bool _refreshAgain = false;
+  int _failedRefreshes = 0;
+
+  /// Notifies unless the provider is gone, for answers that arrive late.
+  void safeNotify() {
+    if (!_isDisposed) notifyListeners();
+  }
+
+  void setShowTodayCost(bool value) {
+    if (showTodayCost == value) return;
+    showTodayCost = value;
+    safeNotify();
+  }
 
   /// A fleet record or partner was just created/changed/deleted somewhere in
   /// the app: re-read the dashboard in the background (no shimmer, the current
   /// figures stay on screen until the new ones arrive). Debounced so a save
   /// that issues several writes triggers one refresh.
   void _onDataWritten() {
-    if (modelFleetDashboardData == null) return;
-    _writeDebounce?.cancel();
-    _writeDebounce = Timer(const Duration(milliseconds: 700), _silentRefresh);
+    /// Still on the first load: the in-flight read may have started before
+    /// this write, so remember to re-read once it lands.
+    if (modelFleetDashboardData == null) {
+      if (isDashboardDataLoading) _refreshAgain = true;
+      return;
+    }
+    _failedRefreshes = 0;
+    _refreshIn(const Duration(milliseconds: 700));
+  }
+
+  void _refreshIn(Duration delay) {
+    _refreshTimer?.cancel();
+    if (_isDisposed) return;
+    _refreshTimer = Timer(delay, _silentRefresh);
   }
 
   Future<void> _silentRefresh() async {
@@ -40,361 +117,328 @@ class DashboardProvider extends ChangeNotifier {
     }
     _silentRefreshing = true;
     try {
-      await fetchDashboardNewData(null, forceRefresh: true, silent: true);
+      await fetchDashboardNewData(forceRefresh: true, silent: true);
     } finally {
       _silentRefreshing = false;
-      if (_refreshAgain) {
-        _refreshAgain = false;
-        _writeDebounce?.cancel();
-        _writeDebounce = Timer(
-          const Duration(milliseconds: 300),
-          _silentRefresh,
-        );
-      }
+      _refreshIfWritten();
     }
   }
 
-  ModelFleetDashboardData? modelFleetDashboardData;
-
-  Uint8List? uint8list;
-
-  String userName = "";
-  String greetings = "";
-
-  final today = DateTime.now();
-
-  late final startOfMonth = DateTime(today.year, today.month, 1);
-  late final endOfMonth = DateTime(today.year, today.month + 1, 0);
-
-  String formatDate(DateTime d) =>
-      "${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";
-
-  void safeNotify() {
-    if (!_isDisposed) notifyListeners();
+  /// Reads the figures again when a record was saved while they were loading.
+  void _refreshIfWritten() {
+    if (!_refreshAgain || _silentRefreshing) return;
+    _refreshAgain = false;
+    if (modelFleetDashboardData == null) return;
+    _refreshIn(const Duration(milliseconds: 300));
   }
 
-  /// Cost Overview period toggle: false = this month, true = today.
-  bool showTodayCost = false;
-
-  void setShowTodayCost(bool value) {
-    if (showTodayCost == value) return;
-    showTodayCost = value;
-    safeNotify();
-  }
-
-  /// Every contract log, with just the fields the cost maths needs. Fetched
-  /// once per dashboard load and priced locally for each period, since the
-  /// recurring cost of a contract depends on how its start/expiry dates
-  /// overlap the period rather than on a single date to filter by.
-  Future<List<Map<String, dynamic>>> _fetchContracts() async {
-    final List logs = await _callKw({
-      'model': 'fleet.vehicle.log.contract',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': [],
-        'fields': [
-          'amount',
-          'date',
-          'start_date',
-          'expiration_date',
-          'cost_generated',
-          'cost_frequency',
-        ],
-      },
-    });
-    return logs.cast<Map<String, dynamic>>();
-  }
-
-  static DateTime? _parseDay(dynamic v) {
-    if (v is! String || v.length < 10) return null;
-    final d = DateTime.tryParse(v.substring(0, 10));
-    return d == null ? null : DateTime(d.year, d.month, d.day);
-  }
-
-  /// Contract cost falling in the inclusive [from]..[to] range, following the
-  /// same rules as Odoo's own Costs Analysis report so the two agree:
-  ///  * the one-off `amount`, dated by the cost `date` (or `start_date` when
-  ///    the optional cost date is blank);
-  ///  * `daily` recurring cost × the days the contract overlaps the range;
-  ///  * `monthly` recurring cost once for each month the contract spans;
-  ///  * `yearly` recurring cost in the month of the contract's anniversary.
-  /// Monthly and yearly costs are billed per month, so they only count when
-  /// [wholeMonth] is true — a single day (the Today view) gets one-off and
-  /// daily costs only.
-  num _contractCostInRange(
-    List<Map<String, dynamic>> contracts,
-    DateTime from,
-    DateTime to, {
-    required bool wholeMonth,
+  /// Loads the figures, unless they are there already or [forceRefresh] is
+  /// set. A [silent] load leaves the current figures on screen meanwhile.
+  ///
+  /// Doesn't throw: a failure ends up in [loadError].
+  Future<void> fetchDashboardNewData({
+    bool forceRefresh = false,
+    bool silent = false,
   }) {
-    final start0 = DateTime(from.year, from.month, from.day);
-    final end0 = DateTime(to.year, to.month, to.day);
-    final monthStart = DateTime(from.year, from.month, 1);
-    num total = 0;
+    if (forceRefresh) return _load(silent: silent);
+    if (modelFleetDashboardData != null) return Future.value();
 
-    for (final c in contracts) {
-      final amount = (c['amount'] as num?) ?? 0;
-      final recurring = (c['cost_generated'] as num?) ?? 0;
-      final date = _parseDay(c['date']);
-      final start = _parseDay(c['start_date']);
-      final expiry = _parseDay(c['expiration_date']);
-      final freq = c['cost_frequency'];
+    final running = _firstLoad;
+    if (running != null) return running;
+    final load = _load(silent: silent);
+    _firstLoad = load;
+    return load.whenComplete(() {
+      if (identical(_firstLoad, load)) _firstLoad = null;
+    });
+  }
 
-      final anchor = date ?? start;
-      if (anchor != null && !anchor.isBefore(start0) && !anchor.isAfter(end0)) {
-        total += amount;
+  Future<void> _load({required bool silent}) async {
+    final token = ++_loadToken;
+    bool isCurrent() => token == _loadToken && !_isDisposed;
+
+    if (!silent) {
+      isDashboardDataLoading = true;
+      loadError = null;
+      safeNotify();
+    }
+
+    try {
+      final scope = await currentDataScope();
+      if (!isCurrent()) return;
+      if (modelFleetDashboardData != null && scope != _shownScope) {
+        modelFleetDashboardData = null;
+        isDashboardDataLoading = true;
+        safeNotify();
       }
 
-      if (recurring == 0 || start == null || expiry == null) continue;
-
-      if (freq == 'daily') {
-        final overlapStart = start.isAfter(start0) ? start : start0;
-        final rangeEnd = end0.add(const Duration(days: 1));
-        final overlapEnd = expiry.isBefore(rangeEnd) ? expiry : rangeEnd;
-        final days = overlapEnd.difference(overlapStart).inDays;
-        if (days > 0) total += recurring * days;
-      } else if (wholeMonth &&
-          !monthStart.isBefore(DateTime(start.year, start.month, 1)) &&
-          !monthStart.isAfter(DateTime(expiry.year, expiry.month, 1))) {
-        if (freq == 'monthly') {
-          total += recurring;
-        } else if (freq == 'yearly' && (anchor ?? start).month == from.month) {
-          total += recurring;
-        }
+      final data = await _fetchFigures();
+      if (!isCurrent()) return;
+      modelFleetDashboardData = data;
+      _shownScope = scope;
+      loadError = null;
+      _failedRefreshes = 0;
+    } on AccountChangedException {
+      // The figures of the next account are loaded for themselves.
+    } catch (error) {
+      if (!isCurrent()) return;
+      loadError = OdooErrorText.message(error);
+      if (silent && _failedRefreshes < _retryDelays.length) {
+        _refreshIn(_retryDelays[_failedRefreshes++]);
+      }
+    } finally {
+      if (isCurrent()) {
+        isDashboardDataLoading = false;
+        safeNotify();
+        _refreshIfWritten();
       }
     }
-    return total;
   }
 
-  /// Total / fuel / service-and-repair / contract cost for the inclusive
-  /// [from]..[to] range. Fuel is whatever [fuelTypeIds] names; everything
-  /// else on `fleet.vehicle.log.services` counts as service and repair, the
-  /// same split the all-time figures use. Contract logs are a separate slice,
-  /// and [PeriodCost.fleet] is the sum of all three.
-  Future<PeriodCost> _periodCost(
-    String dateField,
-    DateTime from,
-    DateTime to,
-    List<int> fuelTypeIds,
-    List<Map<String, dynamic>> contracts, {
-    required bool wholeMonth,
-  }) async {
-    final List logs = await _callKw({
-      'model': 'fleet.vehicle.log.services',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': [
-          [dateField, '>=', formatDate(from)],
-          [dateField, '<=', formatDate(to)],
-        ],
-        'fields': ['amount', 'service_type_id'],
-      },
-    });
-    num services = 0, fuel = 0;
-    for (final log in logs) {
-      final amount = (log['amount'] as num?) ?? 0;
-      services += amount;
-      final type = log['service_type_id'];
-      if (type is List && type.isNotEmpty && fuelTypeIds.contains(type[0])) {
-        fuel += amount;
-      }
-    }
-    final num contract = _contractCostInRange(
-      contracts,
-      from,
-      to,
-      wholeMonth: wholeMonth,
-    );
-    return PeriodCost(
-      fleet: services + contract,
-      fuel: fuel,
-      service: services - fuel,
-      contract: contract,
-    );
-  }
-
-  /// Call Kw
-  Future<dynamic> _callKw(Map<String, dynamic> params) async {
-    return await OdooSessionManager.callKwWithCompany(params);
-  }
-
-  /// Greetings
-  void setGreetings() {
-    final hour = DateTime.now().hour;
-    greetings = hour < 12
-        ? "Morning"
-        : hour < 18
-        ? "Afternoon"
-        : "Evening";
-  }
-
-  /// Fetch user details
-  Future<void> fetchUserDetails(int userId) async {
-    final List users = await _callKw({
-      'model': 'res.users',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': [
-          ['id', '=', userId],
-        ],
-        'fields': ['name', 'image_1920'],
-      },
-    });
-
-    if (users.isNotEmpty) {
-      userName = users.first['name'] ?? "-";
-      final img = users.first['image_1920'];
-      if (img is String && img.isNotEmpty) {
-        uint8list = base64Decode(img);
-      } else {
-        uint8list = null;
-      }
-    }
-    safeNotify();
-  }
-
-  /// Dashboard Clear
-  void clearDashboard() {
-    modelFleetDashboardData = null;
-    userName = "";
-    uint8list = null;
-    greetings = "";
-    isDashboardDataLoading = false;
-    notifyListeners();
-  }
-
-  /// Count calling
-  Future<int> _count(String model, List domain) async {
-    return await _callKw({
-      'model': model,
-      'method': 'search_count',
-      'args': [domain],
-      'kwargs': {},
-    });
-  }
-
-  /// Distinct drivers currently assigned to a vehicle (not every contact).
-  Future<int> _countAssignedDrivers() async {
-    final List vehicles = await _callKw({
-      'model': 'fleet.vehicle',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': [
-          ['driver_id', '!=', false],
-        ],
-        'fields': ['driver_id'],
-      },
-    });
-    return vehicles
-        .map((v) => v['driver_id'])
-        .whereType<List>()
-        .map((d) => d.first)
-        .toSet()
-        .length;
-  }
-
-  /// Fetch total service and Repair amount
-  Future<num> _sumAmount(List domain) async {
-    final List logs = await _callKw({
-      'model': 'fleet.vehicle.log.services',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': domain,
-        'fields': ['amount'],
-      },
-    });
-    return logs.fold<num>(0, (s, e) => s + (e['amount'] ?? 0));
-  }
-
-  /// Sum of `fleet.vehicle.log.contract.amount` over [domain] (all-time when
-  /// omitted) — the third slice of the Cost Analysis category breakdown.
-  Future<num> _sumContractAmount({List<dynamic> domain = const []}) async {
-    final List logs = await _callKw({
-      'model': 'fleet.vehicle.log.contract',
-      'method': 'search_read',
-      'args': [],
-      'kwargs': {
-        'domain': domain,
-        'fields': ['amount'],
-      },
-    });
-    return logs.fold<num>(0, (s, e) => s + (e['amount'] ?? 0));
-  }
-
-  /// `YYYY-MM` — the same shape as the first seven characters of Odoo's
-  /// `YYYY-MM-DD` date strings, so a bucket key and a record's key are
-  /// directly comparable.
-  static String _monthKey(DateTime d) =>
-      "${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}";
-
-  /// Total fleet cost per calendar month for the last 6 months (this month
-  /// included), oldest first: service logs plus contract costs, priced by
-  /// [_contractCostInRange] (one-off and recurring).
-  Future<List<MonthlyCostPoint>> _fetchMonthlyCostTrend(
-    List<Map<String, dynamic>> contracts,
-  ) async {
-    final firstOfThisMonth = DateTime(today.year, today.month, 1);
-    final windowStart = DateTime(
-      firstOfThisMonth.year,
-      firstOfThisMonth.month - 5,
-      1,
-    );
+  Future<ModelFleetDashboardData> _fetchFigures() async {
+    final now = DateTime.now();
+    final firstOfMonth = DateTime(now.year, now.month, 1);
+    final endOfMonth = DateTime(now.year, now.month + 1, 0);
+    final firstOfTrend = DateTime(now.year, now.month - 5, 1);
     final dateField = await OdooSessionManager.fleetServiceDateField();
 
-    final List logs = await _callKw({
-      'model': 'fleet.vehicle.log.services',
+    final totalVehicles = await _count('fleet.vehicle', []);
+    final vehiclesInUse = await _count('fleet.vehicle', [
+      ['driver_id', '!=', false],
+    ]);
+
+    /// The drivers that have a vehicle now, not every contact.
+    final drivers = await OdooGroups.read('fleet.vehicle', [
+      ['driver_id', '!=', false],
+    ], groupBy: 'driver_id');
+
+    /// Fuel logs share the services model but belong to the Fuel tab, so
+    /// they are excluded here and from "Services due" — the Service tab
+    /// lists exactly what is counted, with no fuel rows.
+    final fuelTypeIds = await FleetFuelTypes.ids();
+    final nonFuel = <dynamic>[
+      if (fuelTypeIds.isNotEmpty) ['service_type_id', 'not in', fuelTypeIds],
+    ];
+    final vehiclesInService = await _count(_services, nonFuel);
+
+    final companies = await _companiesInOwnCurrency();
+    final inCurrency = <dynamic>[
+      if (companies != null)
+        [
+          'company_id',
+          'in',
+          [...companies, false],
+        ],
+    ];
+    final services = [..._countedServices, ...inCurrency];
+
+    final allTime = await _serviceCost(services, fuelTypeIds);
+    final today = await _serviceCost([
+      ...services,
+      [dateField, '=', _date(now)],
+    ], fuelTypeIds);
+    final month = await _serviceCost([
+      ...services,
+      [dateField, '>=', _date(firstOfMonth)],
+      [dateField, '<=', _date(endOfMonth)],
+    ], fuelTypeIds);
+    final servicesByMonth = await OdooGroups.read(
+      _services,
+      [
+        ...services,
+        [dateField, '>=', _date(firstOfTrend)],
+        [dateField, '<=', _date(endOfMonth)],
+      ],
+      groupBy: '$dateField:month',
+      sumField: 'amount',
+    );
+
+    final contracts = await _fetchContracts([
+      ..._activeVehicle,
+      ...inCurrency,
+      '|',
+      '&',
+      ['date', '>=', _date(firstOfTrend)],
+      ['date', '<=', _date(endOfMonth)],
+      '&',
+      ['start_date', '<=', _date(endOfMonth)],
+      ['expiration_date', '>=', _date(firstOfTrend)],
+    ]);
+    final monthCost = _periodCost(
+      month,
+      ContractCosts.inPeriod(
+        contracts,
+        firstOfMonth,
+        endOfMonth,
+        wholeMonth: true,
+      ),
+    );
+
+    final contractRenewal = await _count(_contracts, [
+      ['state', '=', 'expired'],
+    ]);
+    final serviceDues = await _count(_services, [
+      [
+        'state',
+        'in',
+        ['new', 'running'],
+      ],
+      [dateField, '<', _date(now)],
+      ...nonFuel,
+    ]);
+    final insuranceExpiry = await _count(_contracts, [
+      ['cost_subtype_id.name', 'ilike', ActivityPageProvider.insuranceTypeName],
+      ['expiration_date', '<', _date(now)],
+    ]);
+
+    return ModelFleetDashboardData(
+      quickStats: QuickStats(
+        totalVehicles: totalVehicles,
+        activeDrivers: drivers.length,
+        vehiclesInService: vehiclesInService,
+        vehiclesInUse: vehiclesInUse,
+      ),
+      costOverview: CostOverview(
+        monthlyFleetCost: monthCost.fleet,
+        fuelCost: allTime.fuel,
+        serviceAndRepairCost: allTime.service,
+        contractCost: await _contractCostAllTime(inCurrency, endOfMonth),
+        today: _periodCost(
+          today,
+          ContractCosts.inPeriod(contracts, now, now, wholeMonth: false),
+        ),
+        month: monthCost,
+        skipsCompanies: companies != null,
+      ),
+      upcoming: Upcoming(
+        contractRenewal: contractRenewal,
+        serviceDues: serviceDues,
+        insuranceExpiry: insuranceExpiry,
+      ),
+      monthlyCostTrend: _costTrend(firstOfTrend, servicesByMonth, contracts),
+    );
+  }
+
+  /// The selected companies that keep their books in the active company's
+  /// currency, or null when all of them do. Amounts in different currencies
+  /// can't be added up.
+  Future<List<int>?> _companiesInOwnCurrency() async {
+    final active = await OdooSessionManager.getSelectedCompanyId();
+    final selected = OdooSessionManager.orderedAllowedCompanyIds(
+      active,
+      await OdooSessionManager.getSelectedAllowedCompanyIds(),
+    );
+    if (selected.length < 2) return null;
+
+    final List<dynamic> rows = await _callKw({
+      'model': 'res.company',
       'method': 'search_read',
       'args': [],
       'kwargs': {
         'domain': [
-          [dateField, '>=', formatDate(windowStart)],
+          ['id', 'in', selected],
         ],
-        'fields': [dateField, 'amount'],
+        'fields': ['currency_id'],
       },
     });
-
-    /// Keyed by the bucket month's *own* year, not [windowStart]'s: a window
-    /// that crosses New Year (any run between January and May) rolls past
-    /// December, and pinning the year to the window's start made those buckets
-    /// read `2025-01` while the records key to `2026-01`, so the newest one or
-    /// two months silently summed to zero.
-    final Map<String, double> totalsByMonth = {
-      for (int i = 0; i < 6; i++)
-        _monthKey(DateTime(windowStart.year, windowStart.month + i, 1)): 0.0,
+    final currencies = {
+      for (final row in rows)
+        if (row['currency_id'] case [final int currency, ...])
+          row['id'] as int: currency,
     };
+    final own = currencies[active];
+    if (own == null) return null;
+    final same = [
+      for (final id in selected)
+        if (currencies[id] == own) id,
+    ];
+    return same.length == selected.length ? null : same;
+  }
 
-    void addToBucket(dynamic dateStr, dynamic amount) {
-      if (dateStr is! String || dateStr.length < 7) return;
-      final key = dateStr.substring(0, 7);
-      if (!totalsByMonth.containsKey(key)) return;
-      totalsByMonth[key] =
-          totalsByMonth[key]! + ((amount as num?)?.toDouble() ?? 0.0);
+  /// What the logs matching [domain] cost. Fuel is whatever [fuelTypeIds]
+  /// names; everything else counts as service and repair.
+  Future<({num fuel, num service})> _serviceCost(
+    List<dynamic> domain,
+    List<int> fuelTypeIds,
+  ) async {
+    final byType = await OdooGroups.read(
+      _services,
+      domain,
+      groupBy: 'service_type_id',
+      sumField: 'amount',
+    );
+    num fuel = 0, service = 0;
+    for (final type in byType) {
+      if (fuelTypeIds.contains(type.key)) {
+        fuel += type.sum;
+      } else {
+        service += type.sum;
+      }
     }
+    return (fuel: fuel, service: service);
+  }
 
-    for (final log in logs) {
-      addToBucket(log[dateField], log['amount']);
+  PeriodCost _periodCost(({num fuel, num service}) logs, num contract) =>
+      PeriodCost(
+        fleet: logs.fuel + logs.service + contract,
+        fuel: logs.fuel,
+        service: logs.service,
+        contract: contract,
+      );
+
+  Future<List<Map<String, dynamic>>> _fetchContracts(
+    List<dynamic> domain,
+  ) async {
+    final List<dynamic> rows = await _callKw({
+      'model': _contracts,
+      'method': 'search_read',
+      'args': [],
+      'kwargs': {'domain': domain, 'fields': ContractCosts.fields},
+    });
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  /// What contracts cost so far: the total of Odoo's Costs Analysis report, or
+  /// the same sum worked out up to [until] for a user who may not read it
+  /// (only fleet administrators may).
+  Future<num> _contractCostAllTime(
+    List<dynamic> inCurrency,
+    DateTime until,
+  ) async {
+    try {
+      return await OdooGroups.sum('fleet.vehicle.cost.report', [
+        ['cost_type', '=', 'contract'],
+        ...inCurrency,
+      ], 'cost');
+    } on OdooSessionExpiredException {
+      rethrow;
+    } on OdooException {
+      final domain = [..._activeVehicle, ...inCurrency];
+      final oneOff = await OdooGroups.sum(_contracts, [
+        ...domain,
+        ['date', '<=', _date(until)],
+      ], 'amount');
+      final recurring = await _fetchContracts([
+        ...domain,
+        [
+          'cost_frequency',
+          'in',
+          ['daily', 'monthly', 'yearly'],
+        ],
+        ['cost_generated', '!=', 0],
+        ['start_date', '<=', _date(until)],
+      ]);
+      return oneOff + ContractCosts.recurringUntil(recurring, until);
     }
+  }
 
-    for (final key in totalsByMonth.keys.toList()) {
-      final parts = key.split('-');
-      final monthStart = DateTime(int.parse(parts[0]), int.parse(parts[1]), 1);
-      final monthEnd = DateTime(monthStart.year, monthStart.month + 1, 0);
-      totalsByMonth[key] =
-          totalsByMonth[key]! +
-          _contractCostInRange(
-            contracts,
-            monthStart,
-            monthEnd,
-            wholeMonth: true,
-          ).toDouble();
-    }
-
-    const monthAbbrev = [
+  /// The cost of each of the 6 months from [first] on, oldest first: service
+  /// logs plus contracts.
+  List<MonthlyCostPoint> _costTrend(
+    DateTime first,
+    List<OdooGroup> servicesByMonth,
+    List<Map<String, dynamic>> contracts,
+  ) {
+    const names = [
       'Jan',
       'Feb',
       'Mar',
@@ -408,148 +452,101 @@ class DashboardProvider extends ChangeNotifier {
       'Nov',
       'Dec',
     ];
-
-    return totalsByMonth.entries.map((entry) {
-      final month = int.parse(entry.key.split('-').last);
-      return MonthlyCostPoint(
-        monthLabel: monthAbbrev[month - 1],
-        amount: entry.value,
-      );
-    }).toList();
-  }
-
-  /// Fetch Dashboard Data
-  Future<void> fetchDashboardNewData(
-    BuildContext? context, {
-    bool forceRefresh = false,
-    bool silent = false,
-  }) async {
-    if (modelFleetDashboardData != null && !forceRefresh) return;
-
-    if (!silent) {
-      isDashboardDataLoading = true;
-      safeNotify();
-    }
-
-    try {
-      final dateField = await OdooSessionManager.fleetServiceDateField();
-
-      final int totalVehicles = await _count('fleet.vehicle', []);
-
-      final int activeDrivers = await _countAssignedDrivers();
-
-      /// Fuel logs share the services model but belong to the Fuel tab, so
-      /// they are excluded here and from "Services due" — the Service tab
-      /// lists exactly what is counted, with no fuel rows.
-      final List<int> fuelTypeIds = await FleetFuelTypes.ids();
-      final List<dynamic> nonFuel = fuelTypeIds.isEmpty
-          ? []
-          : [
-              ['service_type_id', 'not in', fuelTypeIds],
-            ];
-
-      final int vehiclesInService = await _count(
-        'fleet.vehicle.log.services',
-        nonFuel,
-      );
-
-      final int vehiclesInUse = await _count('fleet.vehicle', [
-        ['active', '=', true],
-        ['driver_id', '!=', false],
-      ]);
-
-      /// Fuel is identified by service-type id, not by name: no stock type is
-      /// literally called "Fuel", so the old `['service_type_id.name','=','Fuel']`
-      /// matched nothing and this figure was permanently 0. See [FleetFuelTypes].
-      /// With nothing configured as fuel the total is 0 by definition — don't
-      /// send Odoo an empty `in` list to find that out.
-      final num fuelCost = fuelTypeIds.isEmpty
-          ? 0
-          : await _sumAmount([
-              ['service_type_id', 'in', fuelTypeIds],
-            ]);
-
-      /// Fuel logs are rows in this same model, so they have to come out of
-      /// the Service & Repair slice — otherwise the two figures overlap and
-      /// the cost breakdown sums to more than the fleet actually spent.
-      final num serviceAndRepairCost = fuelTypeIds.isEmpty
-          ? await _sumAmount([])
-          : await _sumAmount([
-              ['service_type_id', 'not in', fuelTypeIds],
-            ]);
-
-      final num contractCost = await _sumContractAmount();
-
-      final now = DateTime.now();
-      final contracts = await _fetchContracts();
-      final todayCost = await _periodCost(
-        dateField,
-        now,
-        now,
-        fuelTypeIds,
+    return List.generate(6, (i) {
+      final month = DateTime(first.year, first.month + i, 1);
+      final services = servicesByMonth
+          .where((group) => group.key == _date(month))
+          .fold<num>(0, (total, group) => total + group.sum);
+      final contract = ContractCosts.inPeriod(
         contracts,
-        wholeMonth: false,
-      );
-      final monthCost = await _periodCost(
-        dateField,
-        DateTime(now.year, now.month, 1),
-        DateTime(now.year, now.month + 1, 0),
-        fuelTypeIds,
-        contracts,
+        month,
+        DateTime(month.year, month.month + 1, 0),
         wholeMonth: true,
       );
-
-      final List<MonthlyCostPoint> monthlyCostTrend =
-          await _fetchMonthlyCostTrend(contracts);
-
-      final int contractRenewal = await _count('fleet.vehicle.log.contract', [
-        ['state', '=', 'expired'],
-      ]);
-
-      final int serviceDues = await _count('fleet.vehicle.log.services', [
-        [
-          'state',
-          'in',
-          ['new', 'running'],
-        ],
-        ...nonFuel,
-      ]);
-
-      final int insuranceExpiry = await _count('fleet.vehicle.log.contract', [
-        ['cost_subtype_id.name', '=', 'Insurance'],
-        ['expiration_date', '<', formatDate(DateTime.now())],
-      ]);
-
-      modelFleetDashboardData = ModelFleetDashboardData(
-        quickStats: QuickStats(
-          totalVehicles: totalVehicles,
-          activeDrivers: activeDrivers,
-          vehiclesInService: vehiclesInService,
-          vehiclesInUse: vehiclesInUse,
-        ),
-        costOverview: CostOverview(
-          monthlyFleetCost: monthCost.fleet,
-          fuelCost: fuelCost,
-          serviceAndRepairCost: serviceAndRepairCost,
-          contractCost: contractCost,
-          today: todayCost,
-          month: monthCost,
-        ),
-        upcoming: Upcoming(
-          contractRenewal: contractRenewal,
-          serviceDues: serviceDues,
-          insuranceExpiry: insuranceExpiry,
-        ),
-        monthlyCostTrend: monthlyCostTrend,
+      return MonthlyCostPoint(
+        monthLabel: names[month.month - 1],
+        amount: (services + contract).toDouble(),
       );
-    } catch (e) {
-    } finally {
-      if (!silent) isDashboardDataLoading = false;
-      safeNotify();
-    }
+    });
   }
 
-  /// Refresh Dashboard
+  /// [day] the way Odoo writes dates.
+  static String _date(DateTime day) =>
+      "${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}";
+
+  Future<dynamic> _callKw(Map<String, dynamic> params) =>
+      OdooSessionManager.callKwWithCompany(params);
+
+  Future<int> _count(String model, List<dynamic> domain) async =>
+      await _callKw({
+        'model': model,
+        'method': 'search_count',
+        'args': [domain],
+        'kwargs': {},
+      });
+
+  void _setGreetings() {
+    final hour = DateTime.now().hour;
+    greetings = hour < 12
+        ? "Morning"
+        : hour < 18
+        ? "Afternoon"
+        : "Evening";
+  }
+
+  /// Loads the name and picture of the greeting. Without an answer the name
+  /// from the sign-in is used.
+  Future<void> loadUser() {
+    final running = _userLoad;
+    if (running != null) return running;
+    final load = _fetchUser();
+    _userLoad = load;
+    return load.whenComplete(() {
+      if (identical(_userLoad, load)) _userLoad = null;
+    });
+  }
+
+  Future<void> _fetchUser() async {
+    final token = ++_userToken;
+    bool isCurrent() => token == _userToken && !_isDisposed;
+
+    final session = await OdooSessionManager.getCurrentSession();
+    if (session == null || !isCurrent()) return;
+    try {
+      final List<dynamic> users = await _callKw({
+        'model': 'res.users',
+        'method': 'search_read',
+        'args': [],
+        'kwargs': {
+          'domain': [
+            ['id', '=', session.userId],
+          ],
+          'fields': ['name', 'image_1920'],
+        },
+      });
+      if (!isCurrent()) return;
+      final user = users.isEmpty ? null : users.first as Map;
+      final name = user?['name'];
+      final image = user?['image_1920'];
+      if (name is String) userName = name;
+      uint8list = image is String && image.isNotEmpty
+          ? base64Decode(image)
+          : null;
+    } on AccountChangedException {
+      return;
+    } catch (_) {
+      // Only the greeting: the figures report a lost connection themselves.
+    }
+    if (!isCurrent()) return;
+    if (userName.isEmpty) {
+      final known = session.odooSession.userName;
+      userName = known.isEmpty ? session.userLogin : known;
+    }
+    _setGreetings();
+    safeNotify();
+  }
+
+  /// Checks the user's rights again and reloads everything on the dashboard.
   Future<void> refreshDashboard(BuildContext context) async {
     final fleetPerm = context.read<FleetPermissionProvider>();
     await fleetPerm.refreshFleetPermission();
@@ -557,50 +554,40 @@ class DashboardProvider extends ChangeNotifier {
       clearDashboard();
       return;
     }
-    clearDashboard();
-    await fetchDashboardNewData(context, forceRefresh: true);
-    final session = await OdooSessionManager.getCurrentSession();
-    if (session?.userId != null) {
-      await fetchUserDetails(session!.userId!);
-      setGreetings();
-    }
-    safeNotify();
+    await fetchDashboardNewData(forceRefresh: true);
+    await loadUser();
   }
 
-  /// Clear on Logout
+  /// Forgets everything on screen and every answer still on its way.
   ///
-  /// Also runs on every account switch (see `ClearProviders.clearAllProviders`),
-  /// not just a real sign-out. `userName` must land on `""`, matching
-  /// `clearDashboard()` — `buildWelcomeCard`'s shimmer is gated on
-  /// `userName.isEmpty` while the incoming account's own name/avatar are
-  /// still loading; a non-empty placeholder here (this used to be `"-"`)
-  /// made that check pass early, so the greeting card rendered
-  /// `"Good !"` next to a bare "?" avatar for a moment instead of shimmering.
-  void clearOnLogout() {
+  /// The name must end up empty: the greeting card shimmers until there is
+  /// one, instead of showing "Good !" while the next account's is loading.
+  void clearDashboard() {
+    _loadToken++;
+    _userToken++;
+    _firstLoad = null;
+    _userLoad = null;
+    _refreshTimer?.cancel();
+    _refreshAgain = false;
+    _failedRefreshes = 0;
+    _shownScope = null;
     modelFleetDashboardData = null;
+    loadError = null;
+    isDashboardDataLoading = false;
     userName = "";
     uint8list = null;
     greetings = "";
-    isDashboardDataLoading = false;
-    notifyListeners();
+    safeNotify();
   }
 
-  /// Icon handle for user profile
-  Widget iconHandle({required Color color}) {
-    return HugeIcon(
-      icon: HugeIcons.strokeRoundedUserCircle02,
-      size: 35,
-      color: color,
-    );
-  }
+  /// Also runs on every account switch, not just a real sign-out.
+  void clearOnLogout() => clearDashboard();
 
-  /// Dispose
   @override
   void dispose() {
     _isDisposed = true;
-    _writeDebounce?.cancel();
+    _refreshTimer?.cancel();
     OdooSessionManager.dataWriteSignal.removeListener(_onDataWritten);
     super.dispose();
-    clearDashboard();
   }
 }

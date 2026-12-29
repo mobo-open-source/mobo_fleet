@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// §6 — the required-field marker: a red bold `" *"` appended to the label.
+/// The required-field marker: a red bold `" *"` appended to the label.
 ///
 /// Only colour and weight are set, so the marker inherits the label's font
 /// size and family and stays visually attached to it.
@@ -11,7 +11,7 @@ const TextSpan kRequiredMarker = TextSpan(
   style: TextStyle(color: StatusColors.red, fontWeight: FontWeight.bold),
 );
 
-/// Builds a field label, appending the §6 required marker when [isRequired].
+/// Builds a field label, appending the required marker when [isRequired].
 ///
 /// Returns a plain [Text] when the field is optional, so nothing changes for
 /// the labels that already read correctly.
@@ -49,15 +49,15 @@ Text buildFieldLabel(
   );
 }
 
-/// A field label widget for new form code (§2 label typography, §6 marker).
+/// A field label widget for new form code (label typography and marker).
 class FieldLabel extends StatelessWidget {
   final String text;
   final bool isRequired;
 
-  /// §2 — 16 is the field-label size; pass 14 for a secondary label.
+  /// 16 is the field-label size; pass 14 for a secondary label.
   final double fontSize;
 
-  /// §2 — bold when emphasised, normal otherwise.
+  /// Bold when emphasised, normal otherwise.
   final FontWeight fontWeight;
   final Color? color;
 

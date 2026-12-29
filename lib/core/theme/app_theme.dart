@@ -3,17 +3,17 @@ import 'package:google_fonts/google_fonts.dart';
 
 /// Mobo design tokens and app themes.
 ///
-/// Single source of truth for the palette (CLAUDE.md §1), typography (§2),
-/// shadows (§3) and the radius scale (§4). Never hard-code a raw Material
+/// Single source of truth for the palette, typography,
+/// shadows and the radius scale. Never hard-code a raw Material
 /// colour in a widget — reach for a token here or in [StatusColors].
 class AppTheme {
   const AppTheme._();
 
-  /// §1 — Brand
+  /// Brand
   static const Color primaryColor = Color(0xFFC03355);
   static const Color secondaryColor = Color(0xFFFFFFFF);
 
-  /// §1 — Neutrals
+  /// Neutrals
   static const Color dark = Color(0xFF101010);
   static const Color white = Color(0xFFFFFFFF);
   static const Color lightGrey = Color(0xFFF3F3F3);
@@ -26,26 +26,26 @@ class AppTheme {
   /// Reference shadow colour constant — black @ ~10%.
   static const Color shadow = Color(0x1A000000);
 
-  /// §1 — Dark theme surfaces
+  /// Dark theme surfaces
   static const Color darkScaffoldBackground = Color(0xFF212121);
   static const Color darkSurface = Color(0xFF1E1E1E);
   static const Color darkPopupSurface = Color(0xFF2C2C2C);
 
-  /// §6 — Filled input surface (light). Dark uses [inputFillDark].
+  /// Filled input surface (light). Dark uses [inputFillDark].
   static const Color inputFillLight = Color(0xFFF2F4F6);
   static const Color inputFillDark = Color(0xFF2C2C2C);
 
-  /// §7 popup search box fill (light).
+  /// Popup search box fill (light).
   static const Color popupSearchFillLight = Color(0xFFF3F4F6);
 
-  /// §7/§10 — Pale primary tint behind tag chips and multi-select chips.
+  /// Pale primary tint behind tag chips and multi-select chips.
   static const Color primaryTint = Color(0xFFFCE7EE);
 
   /// Gold used by the star rating control. Named here rather than reaching for
-  /// `Colors.amber` in a widget (§1).
+  /// `Colors.amber` in a widget.
   static const Color ratingStar = Color(0xFFFFC107);
 
-  /// §6 — Search field surface (dark). Light is plain white.
+  /// Search field surface (dark). Light is plain white.
   static const Color searchFillDark = Color(0xFF2A2A2A);
 
   /// Convenience surface/fill helpers so widgets don't re-derive them.
@@ -63,7 +63,7 @@ class AppTheme {
       isDark ? Colors.white60 : Colors.black54;
   static Color valueColor(bool isDark) => isDark ? Colors.white : dark;
 
-  /// §2/§6 — form-field typography, matching the Sales app's fields.
+  /// Form-field typography, matching the Sales app's fields.
   ///
   /// Both sizes are stated explicitly rather than inherited: a `TextField`
   /// with no `style` falls back to the ambient text theme, which differs by
@@ -91,7 +91,7 @@ class AppTheme {
     color: isDark ? Colors.white70 : const Color(0xFF7F7F7F),
   );
 
-  /// §2 — Manrope app-wide, with each role's size/weight explicitly stated.
+  /// Manrope app-wide, with each role's size/weight explicitly stated.
   ///
   /// Previously this merged Manrope onto an empty `const TextTheme()`, which
   /// left every role's `fontSize`/`fontWeight` null — so any widget reading
@@ -190,11 +190,11 @@ class AppTheme {
     );
   }
 
-  /// §5 — Buttons are flat; depth only ever comes from an explicit BoxShadow.
+  /// Buttons are flat; depth only ever comes from an explicit BoxShadow.
   ///
   /// Note the height budget this creates: a `SizedBox(height: 48)` wrapper
-  /// plus vertical 12 padding leaves 24px for the child, which is why §5
-  /// specifies a 24px in-button loader.
+  /// plus vertical 12 padding leaves 24px for the child, hence
+  /// the 24px loader in buttons.
   static ElevatedButtonThemeData _elevatedButtonTheme() {
     return ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -203,7 +203,7 @@ class AppTheme {
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
 
-        /// §5's vertical 12. Horizontal 16 keeps Flutter's default side
+        /// Vertical 12; horizontal 16 keeps Flutter's default side
         /// padding for buttons that size to their content — a bare
         /// `symmetric(vertical: 12)` here would zero it app-wide.
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -220,7 +220,7 @@ class AppTheme {
         foregroundColor: primaryColor,
         side: const BorderSide(color: primaryColor, width: 1.5),
 
-        /// §5's vertical 12. Horizontal 16 keeps Flutter's default side
+        /// Vertical 12; horizontal 16 keeps Flutter's default side
         /// padding for buttons that size to their content — a bare
         /// `symmetric(vertical: 12)` here would zero it app-wide.
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -231,7 +231,7 @@ class AppTheme {
     );
   }
 
-  /// §6 — Filled input with a transparent resting border.
+  /// Filled input with a transparent resting border.
   static InputDecorationTheme _inputDecorationTheme(bool isDark) {
     return InputDecorationTheme(
       filled: true,
@@ -239,7 +239,6 @@ class AppTheme {
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       hintStyle: TextStyle(
         fontWeight: FontWeight.w400,
-        fontStyle: FontStyle.italic,
         color: hintColor(isDark),
       ),
       border: OutlineInputBorder(
@@ -265,7 +264,7 @@ class AppTheme {
     );
   }
 
-  /// §19 — Dialogs are fully rounded at 20, flat.
+  /// Dialogs are fully rounded at 20, flat.
   static DialogThemeData _dialogTheme(bool isDark) {
     return DialogThemeData(
       elevation: 0,
@@ -278,7 +277,7 @@ class AppTheme {
     );
   }
 
-  /// §19 — Bottom sheets are top-rounded only.
+  /// Bottom sheets are top-rounded only.
   static BottomSheetThemeData _bottomSheetTheme(bool isDark) {
     return BottomSheetThemeData(
       elevation: 0,
@@ -290,7 +289,7 @@ class AppTheme {
     );
   }
 
-  /// §7 — Checkboxes are square (radius 4) with a primary fill when checked
+  /// Checkboxes are square (radius 4) with a primary fill when checked
   /// and a 1.5px primary border when unchecked — never the native round one.
   static CheckboxThemeData _checkboxTheme(bool isDark) {
     return CheckboxThemeData(
@@ -318,7 +317,7 @@ class AppTheme {
     );
   }
 
-  /// §9 — Row-action popup menus.
+  /// Row-action popup menus.
   static PopupMenuThemeData _popupMenuTheme(bool isDark) {
     return PopupMenuThemeData(
       color: isDark ? darkPopupSurface : white,
@@ -398,14 +397,14 @@ class AppTheme {
     popupMenuTheme: _popupMenuTheme(true),
     checkboxTheme: _checkboxTheme(true),
 
-    /// §1 — fieldservice's `textDarkSub`; fleet has no named token for this
+    /// Fieldservice's `textDarkSub`; fleet has no named token for this
     /// dark-mode muted-text shade, so it's stated literally here.
     primaryTextTheme: _buildTextTheme(Colors.white, const Color(0xFF9CA3AF)),
     textTheme: _buildTextTheme(Colors.white, const Color(0xFF9CA3AF)),
   );
 }
 
-/// §4 — The radius scale. Default to [AppRadius.md] when unsure.
+/// The radius scale. Default to [AppRadius.md] when unsure.
 class AppRadius {
   const AppRadius._();
 
@@ -440,7 +439,7 @@ class AppRadius {
   static const double sheetTall = 28;
 }
 
-/// §3 — Depth comes only from these explicit shadows, never from Material
+/// Depth comes only from these explicit shadows, never from Material
 /// `elevation`.
 class AppShadows {
   const AppShadows._();
@@ -469,12 +468,30 @@ class AppShadows {
     spreadRadius: -3,
   );
 
+  /// Faded, diffused shadow for the vehicle and driver lists: a wide, very
+  /// light ambient layer plus a tight contact layer, so the card lifts off the
+  /// page gently instead of reading as a hard edge. Still no spread, and never
+  /// on buttons.
+  static List<BoxShadow> soft(bool isDark) => <BoxShadow>[
+    BoxShadow(
+      color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+      offset: const Offset(0, 10),
+      blurRadius: 28,
+      spreadRadius: -4,
+    ),
+    BoxShadow(
+      color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.04),
+      offset: const Offset(0, 2),
+      blurRadius: 8,
+    ),
+  ];
+
   static const List<BoxShadow> card = <BoxShadow>[cardShadow];
   static const List<BoxShadow> search = <BoxShadow>[searchShadow];
   static List<BoxShadow> panel(bool isDark) => <BoxShadow>[panelShadow(isDark)];
 }
 
-/// §1 — Status/semantic colours. Use these for every status or stage
+/// Status/semantic colours. Use these for every status or stage
 /// indicator instead of inventing new ones.
 class StatusColors {
   const StatusColors._();
@@ -497,25 +514,25 @@ class StatusColors {
   /// unknown/default fallback
   static const Color grey = Color(0xFF6B7280);
 
-  /// §16 — Info tint pair.
+  /// Info tint pair.
   static const Color infoIcon = Color(0xFF90CAF9);
   static Color get infoIconBackground => blue.withValues(alpha: 0.2);
   static const Color infoBackgroundDark = Color(0xFF2D3748);
   static const Color infoBackgroundLight = Color(0xFF4A5568);
 
-  /// §16 — Success tint pair.
+  /// Success tint pair.
   static const Color successIcon = Color(0xFF81C784);
   static Color get successIconBackground => green.withValues(alpha: 0.2);
   static const Color successBackgroundDark = Color(0xFF2D4A3D);
   static const Color successBackgroundLight = Color(0xFF4A6B5A);
 
-  /// §16 — Warning tint pair.
+  /// Warning tint pair.
   static const Color warningIcon = Color(0xFFFFB74D);
   static Color get warningIconBackground => orange.withValues(alpha: 0.2);
   static const Color warningBackgroundDark = Color(0xFF4A3D2D);
   static const Color warningBackgroundLight = Color(0xFF6B5A4A);
 
-  /// §16 — Error tint pair.
+  /// Error tint pair.
   static const Color errorIcon = Color(0xFFE57373);
   static Color get errorIconBackground => red.withValues(alpha: 0.2);
   static const Color errorBackgroundDark = Color(0xFF4A2D2D);
@@ -588,7 +605,7 @@ class StatusColors {
     }
   }
 
-  /// §10 — The canonical status badge. No border; the tint carries the state.
+  /// The canonical status badge. No border; the tint carries the state.
   static Widget buildStatusBadge(
     String? state, {
     bool isDark = false,
@@ -601,7 +618,7 @@ class StatusColors {
       decoration: BoxDecoration(
         color: isDark
             ? Colors.white.withValues(alpha: 0.15)
-            : statusColor.withValues(alpha: 0.12),
+            : statusColor.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(AppRadius.badge),
       ),
       child: Text(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Says that the device is offline or the server unreachable, with a retry button.
 class ConnectionStatusWidget extends StatelessWidget {
   final bool serverUnreachable;
   final VoidCallback? onRetry;

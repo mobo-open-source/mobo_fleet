@@ -1,5 +1,6 @@
 import 'package:mobo_projects/core/utils/app_date.dart';
 
+/// One period a driver had a vehicle, for the driver's page.
 class ModelDrivingHistoryVehicles {
   final int id;
   final int vehicleId;

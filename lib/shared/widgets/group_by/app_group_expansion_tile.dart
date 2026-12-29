@@ -3,7 +3,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
 /// Standardized group expansion tile — a card-shaped, collapsible section
-/// used by any grouped list (§12's "Grouped Section Header" family).
+/// used by any grouped list (the "Grouped Section Header" family).
 class AppGroupExpansionTile extends StatelessWidget {
   final String label;
   final int count;
@@ -120,8 +120,11 @@ class AppGroupExpansionTile extends StatelessWidget {
                     extraTrailing!,
                     const SizedBox(width: 8),
                   ],
-                  Icon(
-                    isExpanded ? Icons.expand_less : Icons.expand_more,
+                  HugeIcon(
+                    icon: isExpanded
+                        ? HugeIcons.strokeRoundedArrowUp01
+                        : HugeIcons.strokeRoundedArrowDown01,
+                    size: 20,
                     color: isDark ? Colors.grey[400] : Colors.grey[600],
                   ),
                 ],

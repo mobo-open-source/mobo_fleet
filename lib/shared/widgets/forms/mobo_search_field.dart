@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/app_theme.dart';
 
@@ -288,11 +287,10 @@ class _MoboSearchFieldState extends State<MoboSearchField> {
             width: _height,
             height: _height,
             child: Center(
-              child: SvgPicture.asset(
-                'assets/icons/new_filter.svg',
-                width: 18,
-                height: 18,
-                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+              child: Icon(
+                Icons.filter_alt_outlined,
+                size: 20,
+                color: iconColor,
               ),
             ),
           ),

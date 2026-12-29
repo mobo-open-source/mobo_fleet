@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'dart:async';
@@ -8,6 +7,7 @@ import 'dart:math' as math;
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// The frame shared by the sign-in screens.
 class LoginLayout extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -42,8 +42,8 @@ class LoginLayout extends StatelessWidget {
                   fit: BoxFit.cover,
                   colorFilter: ColorFilter.mode(
                     isDark
-                        ? Colors.black.withOpacity(1)
-                        : Colors.white.withOpacity(1),
+                        ? Colors.black.withValues(alpha: 1)
+                        : Colors.white.withValues(alpha: 1),
                     BlendMode.dstATop,
                   ),
                 ),
@@ -159,14 +159,14 @@ class LoginLayout extends StatelessWidget {
           width: 50,
           height: 50,
           fit: BoxFit.fitWidth,
-          color: Colors.white,
+          colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
         ),
         Text(
           'mobo fleet',
-          style: const TextStyle(
-            fontFamily: 'MyCustomFont',
+          style: GoogleFonts.manrope(
             color: Colors.white,
             fontSize: 28,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ],
@@ -177,7 +177,7 @@ class LoginLayout extends StatelessWidget {
   Widget _buildSignInHeader() {
     return Column(
       children: [
-        /// "Sign In" text — Manrope, matching the rest of the app (§2)
+        /// "Sign In" text — Manrope, matching the rest of the app
         Text(
           title,
           style: GoogleFonts.manrope(
@@ -269,11 +269,15 @@ class LoginTextField extends StatelessWidget {
         hintStyle: GoogleFonts.manrope(
           fontSize: 14,
           fontWeight: FontWeight.w400,
-          color: Colors.black.withOpacity(.4),
+          color: Colors.black.withValues(alpha: .4),
         ),
         prefixIcon: Padding(
           padding: const EdgeInsets.all(12.0),
-          child: HugeIcon(icon: prefixIcon, size: 20),
+          child: HugeIcon(
+            icon: prefixIcon,
+            size: 20,
+            color: enabled ? Colors.grey[600] : Colors.grey[400],
+          ),
         ),
         prefixIconColor: WidgetStateColor.resolveWith(
           (states) => states.contains(WidgetState.disabled)
@@ -399,14 +403,14 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
                 elevation: 12.0,
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
-                shadowColor: Colors.black.withOpacity(0.2),
+                shadowColor: Colors.black.withValues(alpha: 0.2),
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: isDark
-                          ? Colors.white.withOpacity(0.1)
-                          : Colors.black.withOpacity(0.1),
+                          ? Colors.white.withValues(alpha: 0.1)
+                          : Colors.black.withValues(alpha: 0.1),
                       width: 1,
                     ),
                   ),
@@ -526,14 +530,22 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
                                 _hideDropdown();
                               }
                             },
-                            child: Icon(
-                              _overlayEntry == null
-                                  ? Icons.keyboard_arrow_down
-                                  : Icons.keyboard_arrow_up,
-                              size: 20,
-                              color: isEnabled
-                                  ? Colors.black54
-                                  : Colors.black26,
+
+                            /// Factors of 1: size to the icon instead of
+                            /// stretching across the whole field (which pushed
+                            /// the arrow to the middle and hid the value).
+                            child: Center(
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: HugeIcon(
+                                icon: _overlayEntry == null
+                                    ? HugeIcons.strokeRoundedArrowDown01
+                                    : HugeIcons.strokeRoundedArrowUp01,
+                                size: 16,
+                                color: isEnabled
+                                    ? Colors.black54
+                                    : Colors.black26,
+                              ),
                             ),
                           ),
                     border: OutlineInputBorder(
@@ -556,7 +568,7 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
                       fontSize: 14,
                       fontWeight: FontWeight.w400,
                       color: (effectiveValue == null || effectiveValue.isEmpty)
-                          ? Colors.black.withOpacity(.4)
+                          ? Colors.black.withValues(alpha: .4)
                           : Colors.black,
                     ),
                   ),
@@ -578,8 +590,11 @@ class LoginErrorDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
+    /// A minimum, not a fixed height: one- and two-line messages render
+    /// exactly as before, while a longer one (the expired-database notice
+    /// wraps to three lines on a narrow phone) grows instead of overflowing.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 320),
         switchInCurve: Curves.easeOut,
@@ -596,9 +611,6 @@ class LoginErrorDisplay extends StatelessWidget {
                       child: Text(
                         error!,
 
-                        /// §2 — no fontFamily here: 'Montserrat' was never
-                        /// declared in pubspec, so it silently fell back to the
-                        /// platform font. Inheriting gives Manrope.
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
@@ -610,6 +622,39 @@ class LoginErrorDisplay extends StatelessWidget {
                 ),
               )
             : const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+/// Warns that the password travels unencrypted when [url] starts with
+/// `http://`. Takes no space otherwise.
+class LoginInsecureProtocolNote extends StatelessWidget {
+  final String url;
+
+  const LoginInsecureProtocolNote({super.key, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!url.startsWith('http://')) return const SizedBox.shrink();
+    return const Padding(
+      padding: EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(Icons.lock_open, color: Colors.white, size: 18),
+          SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'http:// is not encrypted: others on the network can read your '
+              'password. Use https:// if the server supports it.',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -723,7 +768,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     /// Wait for keyboard to close, then open dropdown
     await Future.delayed(const Duration(milliseconds: 250));
 
-    if (!mounted) return;
+    if (!context.mounted) return;
     _openProtocolMenu(context);
   }
 
@@ -788,17 +833,19 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
         hintStyle: GoogleFonts.manrope(
           fontSize: 14,
           fontWeight: FontWeight.w400,
-          color: Colors.black.withOpacity(.4),
+          color: Colors.black.withValues(alpha: .4),
         ),
         prefixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             /// Server icon
             Padding(
-              padding: const EdgeInsets.only(left: 12, right: 8),
+              /// Icon is 24 (was 20) and right padding 4 (was 8), so the
+              /// total width is unchanged and the protocol dropdown stays put.
+              padding: const EdgeInsets.only(left: 12, right: 4),
               child: Icon(
                 widget.prefixIcon,
-                size: 20,
+                size: 24,
                 color: widget.enabled ? Colors.black54 : Colors.black26,
               ),
             ),
@@ -808,7 +855,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
               decoration: BoxDecoration(
                 border: Border(
                   right: BorderSide(
-                    color: Colors.black.withOpacity(0.2),
+                    color: Colors.black.withValues(alpha: 0.2),
                     width: 1,
                   ),
                 ),
@@ -837,8 +884,8 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Icon(
-                            Icons.keyboard_arrow_down,
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowDown01,
                             size: 16,
                             color: widget.enabled
                                 ? Colors.black54
@@ -887,6 +934,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
   }
 }
 
+/// The main button of the sign-in screens, with a loading state.
 class LoginButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -910,7 +958,7 @@ class LoginButton extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: Colors.black.withOpacity(.2),
+          disabledBackgroundColor: Colors.black.withValues(alpha: .2),
           disabledForegroundColor: Colors.white,
           overlayColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,

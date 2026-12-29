@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Tells the user that the server doesn't have the Fleet app installed.
 class ModuleCheckDialog extends StatelessWidget {
   const ModuleCheckDialog({super.key});
 

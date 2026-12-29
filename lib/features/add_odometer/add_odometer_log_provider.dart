@@ -1,35 +1,52 @@
 import 'package:flutter/material.dart';
-import 'package:mobo_projects/core/designs/custom_designs.dart';
-import 'package:mobo_projects/core/widgets/mobo_date_picker.dart';
-
-import 'package:mobo_projects/models/model_vehicles_list.dart';
-import 'package:mobo_projects/features/activity/activity_page_provider.dart';
-import 'package:mobo_projects/core/services/fleet_capabilities.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
-import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
-import 'package:mobo_projects/shared/widgets/snackbars/custom_snackbar.dart';
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
+import 'package:mobo_projects/features/activity/amount_input.dart';
 import 'package:mobo_projects/features/add_contracts/fetched_fleet_drivers.dart'
-    as Drivers;
-import 'package:provider/provider.dart';
+    as drivers;
+import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
+import 'package:mobo_projects/models/model_vehicles_list.dart';
 
+/// State of the odometer form: its fields, pickers and saving.
 class AddOdometerLogProvider extends ChangeNotifier {
+  /// Why the last save failed, ready to show. Null when nothing needs to be
+  /// said, such as after the user switched account while it was running.
+  String? saveErrorMessage;
+
   final TextEditingController dateController = TextEditingController();
   final TextEditingController vehicleController = TextEditingController();
   final TextEditingController driverController = TextEditingController();
   final TextEditingController odometerController = TextEditingController();
-  final TextEditingController driverEmployeeController =
-      TextEditingController();
-
-  double? odometerValue;
-
-  DateTime _selectedDate = DateTime.now();
 
   VehicleItem? selectedVehicle;
-  Drivers.Record? selectedDriver;
+  drivers.Record? selectedDriver;
 
   int? selectedVehicleId;
   int? selectedDriverId;
-  int? selectedDriverEmployeeId;
+
+  /// The values the open log had when it was loaded, so that an update sends
+  /// only what the user changed.
+  Map<String, dynamic> _loadedValues = {};
+
+  /// Text of the current vehicle and driver. Text that differs from it was
+  /// typed without picking anything from the list.
+  String _vehicleLabel = '';
+  String _driverLabel = '';
+
+  /// Changes whenever the form starts over, so an answer still on its way for
+  /// the previous log is dropped.
+  int _formToken = 0;
+
+  /// Whether a reading keeps its own driver on this server, null while not
+  /// known.
+  ///
+  /// It does since Odoo 19. Before, the field only passes on the vehicle's
+  /// driver, and writing it would give the vehicle to somebody else.
+  bool? _logHasOwnDriver;
+
+  /// Whether the driver can be chosen here. Otherwise it is only shown.
+  bool get canChooseDriver => _logHasOwnDriver ?? false;
 
   /// Non-null while editing an existing `fleet.vehicle.odometer` record —
   /// null means the form is in create mode. Set by [fetchOdometerLogDetails]
@@ -48,36 +65,62 @@ class AddOdometerLogProvider extends ChangeNotifier {
   bool get isVehicleLoading => _isVehicleLoading;
   bool get isDriverLoading => _isDriverLoading;
 
-  bool get canSave {
-    return selectedVehicleId != null && dateController.text.isNotEmpty;
-  }
-
-  bool validateRequiredFields() {
-    return selectedVehicleId != null && dateController.text.isNotEmpty;
-  }
-
-  void setOdometerValue(String value) {
-    odometerValue = double.tryParse(value);
-    notifyListeners();
-  }
+  /// Whether the required fields are filled in. A log that already has no date
+  /// in Odoo can still be edited.
+  bool get canSave =>
+      selectedVehicleId != null &&
+      (isEditMode || dateController.text.isNotEmpty);
 
   AddOdometerLogProvider() {
     vehicleController.addListener(_onVehicleTextChanged);
+    driverController.addListener(_onDriverTextChanged);
   }
 
   void _onVehicleTextChanged() {
-    // If user clears the vehicle field manually
     if (vehicleController.text.trim().isEmpty) {
       selectedVehicle = null;
       selectedVehicleId = null;
-
-      //  REMOVE EMPLOYEE DRIVER IMMEDIATELY
-      driverEmployeeController.clear();
-
+      _vehicleLabel = '';
       notifyListeners();
     }
   }
 
+  void _onDriverTextChanged() {
+    if (driverController.text.trim().isEmpty) {
+      selectedDriver = null;
+      selectedDriverId = null;
+      _driverLabel = '';
+      notifyListeners();
+    }
+  }
+
+  /// Asks the server whether a reading has a driver of its own (see
+  /// [canChooseDriver]). Not known when the question fails, and asked again
+  /// the next time the form opens.
+  Future<void> checkDriverField() async {
+    if (_logHasOwnDriver != null) return;
+    try {
+      final result = await OdooSessionManager.callKwWithCompany({
+        'model': 'fleet.vehicle.odometer',
+        'method': 'fields_get',
+        'args': [
+          ['driver_id'],
+        ],
+        'kwargs': {
+          'attributes': ['store'],
+        },
+      });
+      final field = result is Map ? result['driver_id'] : null;
+      if (field is Map && field['store'] is bool) {
+        _logHasOwnDriver = field['store'] as bool;
+        notifyListeners();
+      }
+    } catch (_) {
+      // The driver stays read-only, which is safe on every version.
+    }
+  }
+
+  /// Vehicles matching [query], for the vehicle picker.
   Future<List<VehicleItem>> searchVehicles(String query) async {
     _isVehicleLoading = true;
     notifyListeners();
@@ -90,11 +133,34 @@ class AddOdometerLogProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<Drivers.Record>> searchDrivers(String query) async {
+  /// Next page of [searchVehicles] results, for when the dropdown is scrolled
+  /// to its end. No loading flags: those would disable the text field.
+  Future<List<VehicleItem>> searchVehiclesMore(String query, int offset) async {
+    final result = await FetchFleetManager.fetchVehicles(
+      query: query.trim(),
+      offset: offset,
+    );
+    return result.records;
+  }
+
+  /// Next page of [searchDrivers] results.
+  Future<List<drivers.Record>> searchDriversMore(
+    String query,
+    int offset,
+  ) async {
+    final result = await drivers.FetchedFleetDrivers.fetchDrivers(
+      query: query.trim(),
+      offset: offset,
+    );
+    return result.records;
+  }
+
+  /// Contacts matching [query], for the driver picker.
+  Future<List<drivers.Record>> searchDrivers(String query) async {
     _isDriverLoading = true;
     notifyListeners();
     try {
-      final result = await Drivers.FetchedFleetDrivers.fetchDrivers(
+      final result = await drivers.FetchedFleetDrivers.fetchDrivers(
         query: query.trim(),
       );
       return result.records;
@@ -105,101 +171,149 @@ class AddOdometerLogProvider extends ChangeNotifier {
   }
 
   /// Loads an existing odometer log into the form so it can be edited.
-  /// `vehicle_id`/`driver_id`/`driver_employee_id` come back from `read` as
-  /// `[id, display_name]` (or `false` when unset), so this needs no extra
-  /// round trip to resolve the picker labels.
+  /// `vehicle_id`/`driver_id` come back from `read` as `[id, display_name]`
+  /// (or `false` when unset), so this needs no extra round trip to resolve
+  /// the picker labels.
   Future<void> fetchOdometerLogDetails(int id) async {
-    if (isLoadingDetails) return;
+    final token = ++_formToken;
+    isLoadingDetails = true;
+    loadDetailsError = false;
+    notifyListeners();
     try {
-      isLoadingDetails = true;
-      loadDetailsError = false;
-      notifyListeners();
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-      final List<dynamic> response = await odooClient({
-        'model': 'fleet.vehicle.odometer',
-        'method': 'read',
-        'args': [
-          [id],
-        ],
-        'kwargs': {
-          'fields': [
-            'vehicle_id',
-            'date',
-            'value',
-            'driver_id',
-            if (hasHrFleet) 'driver_employee_id',
+      final List<dynamic> response = await OdooSessionManager.callKwWithCompany(
+        {
+          'model': 'fleet.vehicle.odometer',
+          'method': 'read',
+          'args': [
+            [id],
           ],
+          'kwargs': {
+            'fields': ['vehicle_id', 'date', 'value', 'driver_id'],
+          },
         },
-      });
+      );
+      if (token != _formToken) return;
 
       if (response.isEmpty) {
         loadDetailsError = true;
         return;
       }
 
-      final record = response.first as Map<String, dynamic>;
+      _fillForm(response.first as Map<String, dynamic>);
+      _loadedValues = _formValues();
       logId = id;
-
-      final vehicle = record['vehicle_id'];
-      if (vehicle is List && vehicle.length > 1) {
-        selectedVehicleId = vehicle[0] as int;
-        vehicleController.text = vehicle[1].toString();
-      }
-
-      dateController.text = record['date']?.toString() ?? '';
-      odometerController.text = record['value']?.toString() ?? '';
-      odometerValue = (record['value'] as num?)?.toDouble();
-
-      final driver = record['driver_id'];
-      if (driver is List && driver.length > 1) {
-        selectedDriverId = driver[0] as int;
-        driverController.text = driver[1].toString();
-      }
-
-      final driverEmployee = record['driver_employee_id'];
-      if (driverEmployee is List && driverEmployee.length > 1) {
-        selectedDriverEmployeeId = driverEmployee[0] as int;
-        driverEmployeeController.text = driverEmployee[1].toString();
-      }
-    } catch (e) {
-      loadDetailsError = true;
+    } on AccountChangedException {
+      // The answer belongs to the previous account.
+    } catch (_) {
+      if (token == _formToken) loadDetailsError = true;
     } finally {
-      isLoadingDetails = false;
-      notifyListeners();
+      if (token == _formToken) {
+        isLoadingDetails = false;
+        notifyListeners();
+      }
     }
   }
 
+  void _fillForm(Map<String, dynamic> record) {
+    final vehicle = record['vehicle_id'];
+    if (vehicle is List && vehicle.length > 1) {
+      selectedVehicleId = vehicle[0] as int;
+      _vehicleLabel = vehicle[1].toString();
+      vehicleController.text = _vehicleLabel;
+    }
+
+    dateController.text = record['date'] is String ? record['date'] : '';
+    odometerController.text = record['value']?.toString() ?? '';
+
+    final driver = record['driver_id'];
+    if (driver is List && driver.length > 1) {
+      selectedDriverId = driver[0] as int;
+      _driverLabel = driver[1].toString();
+      driverController.text = _driverLabel;
+    }
+  }
+
+  /// The form as Odoo field values. Call [_formProblem] first: a reading that
+  /// can't be read as a number is not reported here.
+  ///
+  /// `driver_employee_id` is left out: Odoo derives it from the driver.
+  Map<String, dynamic> _formValues() => {
+    'vehicle_id': selectedVehicleId ?? false,
+    'date': dateController.text.isEmpty ? false : dateController.text,
+    'value': AmountInput.parse(odometerController.text) ?? 0.0,
+    'driver_id': selectedDriverId ?? false,
+  };
+
+  /// What the user has to correct before the form can be saved, or null.
+  String? _formProblem() {
+    if (selectedVehicleId == null) return 'Please select a vehicle.';
+    if (!isEditMode && dateController.text.isEmpty) {
+      return 'Please select the date.';
+    }
+
+    bool notPicked(TextEditingController controller, String label) =>
+        controller.text.trim().isNotEmpty &&
+        controller.text.trim() != label.trim();
+    if (notPicked(vehicleController, _vehicleLabel)) {
+      return 'Vehicle: please choose it from the list.';
+    }
+    if (canChooseDriver && notPicked(driverController, _driverLabel)) {
+      return 'Driver: please choose it from the list, or clear the field.';
+    }
+
+    final unreadable = AmountInput.problem(
+      'Odometer Value',
+      odometerController.text,
+    );
+    if (unreadable != null) return unreadable;
+    if ((AmountInput.parse(odometerController.text) ?? 0) < 0) {
+      return "Odometer Value: it can't be below 0.";
+    }
+    return null;
+  }
+
+  /// Saves what the user changed on the open reading. Returns false when the
+  /// form needs a correction or Odoo refused it; [saveErrorMessage] says why,
+  /// and the form keeps what was typed.
   Future<bool> updateOdometerLog() async {
     if (isSaveLoading || logId == null) return false;
-    if (!validateRequiredFields()) {
+    saveErrorMessage = _formProblem();
+    if (saveErrorMessage != null) {
+      notifyListeners();
       return false;
     }
+
+    final values = _formValues();
+    final changes = Map.of(values)
+      ..removeWhere((field, value) => value == _loadedValues[field]);
+
+    /// Odoo may fill in the new vehicle's driver by itself, so the one shown
+    /// goes along with a new vehicle.
+    if (changes.containsKey('vehicle_id')) {
+      changes['driver_id'] = values['driver_id'];
+    }
+    if (!canChooseDriver) changes.remove('driver_id');
+
     isSaveLoading = true;
     notifyListeners();
     try {
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-      final payload = {
-        "vehicle_id": selectedVehicleId,
-        "date": dateController.text,
-        "value": odometerValue,
-        "driver_id": selectedDriverId,
-        if (hasHrFleet) "driver_employee_id": selectedDriverEmployeeId,
-      };
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final bool updated = await odooClient({
-        'model': 'fleet.vehicle.odometer',
-        'method': 'write',
-        'args': [
-          [logId],
-          payload,
-        ],
-        'kwargs': {},
-      });
-      if (updated) resetData();
-      return updated;
+      if (changes.isNotEmpty) {
+        await OdooSessionManager.callKwWithCompany({
+          'model': 'fleet.vehicle.odometer',
+          'method': 'write',
+          'args': [
+            [logId],
+            changes,
+          ],
+          'kwargs': {},
+        });
+      }
+      resetData();
+      return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isSaveLoading = false;
@@ -207,24 +321,25 @@ class AddOdometerLogProvider extends ChangeNotifier {
     }
   }
 
+  /// Creates the reading. Returns false when the form needs a correction or
+  /// Odoo refused it; [saveErrorMessage] says why, and the form keeps what was
+  /// typed.
   Future<bool> createOdometerLog() async {
     if (isSaveLoading) return false;
-    if (!validateRequiredFields()) {
+    saveErrorMessage = _formProblem();
+    if (saveErrorMessage != null) {
+      notifyListeners();
       return false;
     }
+
+    final payload = _formValues();
+    if (odometerController.text.trim().isEmpty) payload.remove('value');
+    if (!canChooseDriver) payload.remove('driver_id');
+
     isSaveLoading = true;
     notifyListeners();
     try {
-      final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
-      final payload = {
-        "vehicle_id": selectedVehicleId,
-        "date": dateController.text,
-        "value": odometerValue,
-        "driver_id": selectedDriverId,
-        if (hasHrFleet) "driver_employee_id": selectedDriverEmployeeId,
-      };
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      await odooClient({
+      await OdooSessionManager.callKwWithCompany({
         'model': 'fleet.vehicle.odometer',
         'method': 'create',
         'args': [payload],
@@ -232,7 +347,10 @@ class AddOdometerLogProvider extends ChangeNotifier {
       });
       resetData();
       return true;
+    } on AccountChangedException {
+      return false;
     } catch (e) {
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isSaveLoading = false;
@@ -240,158 +358,96 @@ class AddOdometerLogProvider extends ChangeNotifier {
     }
   }
 
+  /// Pre-selects [vehicleId] on a new log opened from a vehicle's own screen.
+  Future<void> prefillVehicle(int vehicleId) async {
+    final token = _formToken;
+    try {
+      final result = await FetchFleetManager.fetchVehicles(
+        vehicleId: vehicleId,
+        limit: 1,
+      );
+      if (token != _formToken || selectedVehicleId != null) return;
+      if (result.records.isNotEmpty) selectVehicle(result.records.first);
+    } catch (_) {
+      // The field stays empty and the user picks the vehicle.
+    }
+  }
+
+  /// Takes [vehicle] for the reading, together with its current driver, as
+  /// Odoo's own form does.
   void selectVehicle(VehicleItem vehicle) {
     selectedVehicle = vehicle;
     selectedVehicleId = vehicle.id;
+    _vehicleLabel = vehicle.model.name;
+    vehicleController.text = _vehicleLabel;
 
-    vehicleController.text = vehicle.model.name;
-
-    /// The log's driver follows the vehicle's current driver (`driver_id`, a
-    /// partner) — as Odoo's own form does. Only the employee driver used to
-    /// be copied, so the Driver field stayed empty. A vehicle with no driver
-    /// clears it instead of keeping the previous vehicle's driver.
-    final driverId = vehicle.driver.id;
-    if (driverId != null) {
-      selectedDriver = null;
-      selectedDriverId = driverId;
-      driverController.text = vehicle.driver.name;
-    } else {
-      selectedDriver = null;
-      selectedDriverId = null;
-      driverController.clear();
-    }
-
-    if (vehicle.driverEmployee.id != null) {
-      driverEmployeeController.text = vehicle.driverEmployee.name;
-      selectedDriverEmployeeId = vehicle.driverEmployee.id;
-    } else {
-      driverEmployeeController.text = "";
-      selectedDriverEmployeeId = null;
-    }
-
+    selectedDriver = null;
+    selectedDriverId = vehicle.driver.id;
+    _driverLabel = selectedDriverId == null ? '' : vehicle.driver.name;
+    driverController.text = _driverLabel;
     notifyListeners();
   }
 
-  void selectDriver(Drivers.Record driver) {
+  /// Takes [driver] for the reading.
+  void selectDriver(drivers.Record driver) {
     selectedDriver = driver;
     selectedDriverId = driver.id;
-    driverController.text = driver.completeName ?? "";
+    _driverLabel = driver.completeName ?? "-";
+    driverController.text = _driverLabel;
     notifyListeners();
   }
 
+  /// Empties the form for the next log.
   void resetData() {
-    clearVehicle();
-    clearDriver();
-
-    odometerController.clear();
-    dateController.clear();
-
-    odometerValue = null;
-    _selectedDate = DateTime.now();
-    logId = null;
-    loadDetailsError = false;
-
-    notifyListeners();
-  }
-
-  void clearOnLogout() {
-    dateController.clear();
-    vehicleController.clear();
-    driverController.clear();
-    odometerController.clear();
-    driverEmployeeController.clear();
+    _formToken++;
+    _loadedValues = {};
     selectedVehicle = null;
     selectedVehicleId = null;
+    _vehicleLabel = '';
+    vehicleController.clear();
     selectedDriver = null;
     selectedDriverId = null;
-    selectedDriverEmployeeId = null;
-    odometerValue = null;
-    _selectedDate = DateTime.now();
-    _isVehicleLoading = false;
-    _isDriverLoading = false;
-    isSaveLoading = false;
+    _driverLabel = '';
+    driverController.clear();
+    odometerController.clear();
+    dateController.clear();
     logId = null;
     isLoadingDetails = false;
     loadDetailsError = false;
-
+    saveErrorMessage = null;
     notifyListeners();
   }
 
-  void clearVehicle() {
-    selectedVehicle = null;
-    selectedVehicleId = null;
-    vehicleController.clear();
-    driverEmployeeController.clear();
-    notifyListeners();
+  /// Forgets everything of the account being left, including what its server
+  /// supports.
+  void clearOnLogout() {
+    _isVehicleLoading = false;
+    _isDriverLoading = false;
+    isSaveLoading = false;
+    _logHasOwnDriver = null;
+    resetData();
   }
 
-  void clearDriver() {
-    selectedDriver = null;
-    selectedDriverId = null;
-    driverController.clear();
-    notifyListeners();
-  }
-
-  bool validateVehicle(BuildContext context) {
-    if (selectedVehicleId == null) {
-      CustomSnackbar.showError(context, 'Please select a valid vehicle');
-      return false;
-    }
-    return true;
-  }
-
+  /// Starts a new log on today's date.
   void setTodayDateIfEmpty() {
-    if (dateController.text.isEmpty) {
-      final today = DateTime.now();
-      _selectedDate = today;
-      dateController.text =
-          "${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}";
-      notifyListeners();
-    }
+    if (dateController.text.isEmpty) setSelectedDate(DateTime.now());
   }
 
-  /// Sets the log date from [MoboDateField]'s `onChanged`, writing
-  /// `dateController.text` in the exact same `yyyy-MM-dd` format
-  /// [chooseDate]/[setTodayDateIfEmpty] always have — this is what
-  /// `createOdometerLog`/`updateOdometerLog` send straight to Odoo as the
-  /// `date` field. `null` (a cleared field) empties the controller.
+  /// Sets the log date from the date field, as the `yyyy-MM-dd` text Odoo
+  /// expects. `null` (a cleared field) empties it.
   void setSelectedDate(DateTime? date) {
-    if (date == null) {
-      dateController.clear();
-    } else {
-      _selectedDate = date;
-      dateController.text =
-          "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
-    }
+    dateController.text = date == null
+        ? ''
+        : "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
     notifyListeners();
-  }
-
-  Future<void> chooseDate(BuildContext context) async {
-    final DateTime today = DateTime.now();
-
-    final DateTime? pickedDate = await MoboDatePicker.show(
-      context: context,
-      initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-
-    if (pickedDate != null) {
-      _selectedDate = pickedDate;
-      dateController.text =
-          "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}";
-      notifyListeners();
-    }
   }
 
   @override
   void dispose() {
-    vehicleController.removeListener(_onVehicleTextChanged);
     dateController.dispose();
     vehicleController.dispose();
     driverController.dispose();
     odometerController.dispose();
-    driverEmployeeController.dispose();
     super.dispose();
   }
 }

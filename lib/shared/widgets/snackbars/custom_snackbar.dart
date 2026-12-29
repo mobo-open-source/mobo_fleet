@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
+/// The tone of a [CustomSnackbar].
 enum SnackbarType { info, success, warning, error }
 
+/// Short message shown at the bottom of the current screen.
 class CustomSnackbar {
   static void show({
     required BuildContext context,
@@ -13,6 +15,22 @@ class CustomSnackbar {
     Duration duration = const Duration(seconds: 3),
   }) {
     _showSnackBar(context, title, message, type, duration);
+  }
+
+  /// Error snackbar for a failed save: [title] says what failed, [message]
+  /// says why. Stays a little longer than the default so it can be read.
+  static void showFailure(
+    BuildContext context, {
+    required String title,
+    required String message,
+  }) {
+    _showSnackBar(
+      context,
+      title,
+      message,
+      SnackbarType.error,
+      const Duration(seconds: 6),
+    );
   }
 
   static void _showSnackBar(
@@ -171,6 +189,7 @@ class CustomSnackbar {
 
 /// ===== UI WIDGET =====
 
+/// The icon, title and text of the message.
 class _SnackBarContent extends StatelessWidget {
   final String title;
   final String message;
@@ -195,7 +214,7 @@ class _SnackBarContent extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.2),
+            color: Colors.black.withValues(alpha: 0.2),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -258,6 +277,7 @@ class _SnackBarContent extends StatelessWidget {
   }
 }
 
+/// Icon and colours of one [SnackbarType].
 class _SnackbarColors {
   final IconData icon;
   final Color iconColor;

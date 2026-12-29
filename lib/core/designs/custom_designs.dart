@@ -6,25 +6,25 @@ import '../theme/app_theme.dart';
 /// Feature-level colour aliases.
 ///
 /// Every semantic entry delegates to [AppTheme] / [StatusColors] so the app has
-/// a single palette (CLAUDE.md §1) — no raw Material colour is introduced here.
+/// a single palette — no raw Material colour is introduced here.
 /// The neutral `grey*` steps stay on the Material scale because the style guide
 /// itself specifies neutrals as `grey[200]`, `grey[850]`, and so on.
 class AllDesigns {
   const AllDesigns._();
 
-  /// §1 — Brand
+  /// Brand
   static const Color appColor = AppTheme.primaryColor;
   static const Color whiteColor = AppTheme.secondaryColor;
 
-  /// §1 — Primary text is #101010, not pure black.
+  /// Primary text is #101010, not pure black.
   static const Color blackColor = AppTheme.textPrimary;
 
   static const Color white = AppTheme.white;
 
-  /// Pale primary tint used behind tag chips (§10).
+  /// Pale primary tint used behind tag chips.
   static const Color primaryTint = AppTheme.primaryTint;
 
-  /// §1 — Neutrals
+  /// Neutrals
   static const Color grey = Colors.grey;
   static final Color grey50 = Colors.grey.shade50;
   static final Color greyShade100Color = Colors.grey.shade100;
@@ -42,7 +42,7 @@ class AllDesigns {
   static const Color black26 = Colors.black26;
   static const Color black54 = Colors.black54;
 
-  /// §1 — Status/semantic colours.
+  /// Status/semantic colours.
   static const Color red = StatusColors.red;
   static const Color red500 = StatusColors.red;
   static final Color red50 = StatusColors.red.withValues(alpha: 0.12);
@@ -71,7 +71,7 @@ class AssetImageConvert {
   static const AssetImage emptyImage = AssetImage("assets/empty.jpg");
 }
 
-/// §2 — App-wide font helper. Manrope is the only UI family the style guide
+/// App-wide font helper. Manrope is the only UI family the style guide
 /// allows, so this is the single place a text style should be built from.
 TextStyle moboTextStyle({
   double? fontSize,

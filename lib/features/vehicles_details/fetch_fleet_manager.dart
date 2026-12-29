@@ -7,10 +7,13 @@ import 'package:mobo_projects/models/model_vehicles_list.dart';
 import 'package:mobo_projects/core/services/fleet_capabilities.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
-/// Fetch Fleet Manager - Users
+/// Reads the records and options offered by the vehicle form's pickers.
 class FetchFleetManager {
-  static Future<ModelFetchFleetManager> fetchUsers({String query = ''}) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+  static Future<ModelFetchFleetManager> fetchUsers({
+    String query = '',
+    int offset = 0,
+  }) async {
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final term = query.trim();
 
     final Map<String, dynamic> response = await odooClient({
@@ -22,7 +25,7 @@ class FetchFleetManager {
           if (term.isNotEmpty) ['name', 'ilike', term],
         ],
         {'id': {}, 'name': {}, 'login': {}, 'state': {}},
-        0,
+        offset,
         50,
       ],
 
@@ -35,8 +38,9 @@ class FetchFleetManager {
   static Future<ModelFetchVehicleCategory> fetchVehicleCategories({
     String query = '',
     int limit = 20,
+    int offset = 0,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final term = query.trim();
 
     final List<dynamic> response = await odooClient({
@@ -50,6 +54,7 @@ class FetchFleetManager {
       ],
       'kwargs': {
         'limit': limit,
+        'offset': offset,
         'fields': ['id', 'sequence', 'name'],
       },
     });
@@ -64,7 +69,7 @@ class FetchFleetManager {
   /// same `fleet.vehicle.state` model Odoo's desktop Kanban drags cards
   /// between, ordered the same way (by `sequence`).
   static Future<ModelFleetVehicleState> fetchVehicleStates() async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
 
     final List<dynamic> response = await odooClient({
       'model': 'fleet.vehicle.state',
@@ -83,7 +88,7 @@ class FetchFleetManager {
   }
 
   static Future<List<List<dynamic>>> fetchFuelTypesRaw() async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
 
     final response = await odooClient({
       'model': 'fleet.vehicle',
@@ -98,7 +103,7 @@ class FetchFleetManager {
   }
 
   static Future<List<List<dynamic>>> fetchTransmissionTypeRaw() async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
 
     final response = await odooClient({
       'model': 'fleet.vehicle',
@@ -116,8 +121,9 @@ class FetchFleetManager {
   static Future<ModelFleetVehicleTags> fetchTags({
     String query = '',
     int limit = 20,
+    int offset = 0,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final term = query.trim();
 
     final List<dynamic> response = await odooClient({
@@ -132,6 +138,7 @@ class FetchFleetManager {
       'kwargs': {
         'fields': ['id', 'name', 'color'],
         'limit': limit,
+        'offset': offset,
         'order': 'name asc',
       },
     });
@@ -143,8 +150,9 @@ class FetchFleetManager {
   static Future<List<VehicleModelItem>> fetchVehicleModels({
     String? query,
     int limit = 20,
+    int offset = 0,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final tokens = (query ?? '')
         .split(RegExp(r'[/\s]+'))
         .where((t) => t.isNotEmpty)
@@ -164,6 +172,7 @@ class FetchFleetManager {
       'args': [domain],
       'kwargs': {
         'limit': limit,
+        'offset': offset,
         'order': 'name',
         'fields': ['id', 'name', 'display_name', 'brand_id', 'vehicle_type'],
       },
@@ -177,8 +186,10 @@ class FetchFleetManager {
   static Future<ModelVehicleList> fetchVehicles({
     String? query,
     int limit = 20,
+    int offset = 0,
+    int? vehicleId,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
 
     /// Each word/segment must match the plate, model or brand. The picker
@@ -190,6 +201,7 @@ class FetchFleetManager {
         .where((t) => t.isNotEmpty)
         .toList();
     final domain = <dynamic>[];
+    if (vehicleId != null) domain.add(['id', '=', vehicleId]);
     for (final t in tokens) {
       domain.addAll([
         '|',
@@ -206,6 +218,7 @@ class FetchFleetManager {
       'args': [domain],
       'kwargs': {
         'limit': limit,
+        'offset': offset,
         'fields': [
           'id',
           'active',
@@ -236,20 +249,18 @@ class FetchFleetManager {
   }
 
   static Future<List<ModelDrivingHistoryVehicles>> fetchDrivingHistory({
-    int? vehicleId,
+    required int vehicleId,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
     final bool hasHrFleet = await FleetCapabilities.hasHrFleet();
     final List<dynamic> response = await odooClient({
       'model': 'fleet.vehicle.assignation.log',
       'method': 'search_read',
       'args': [],
       'kwargs': {
-        'domain': vehicleId != null
-            ? [
-                ['vehicle_id', '=', vehicleId],
-              ]
-            : [],
+        'domain': [
+          ['vehicle_id', '=', vehicleId],
+        ],
         'fields': [
           'id',
           'vehicle_id',
@@ -273,7 +284,7 @@ class FetchFleetManager {
   }
 
   static Future<List<List<dynamic>>> fetchBikeFrameTypesRaw() async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
+    final odooClient = OdooSessionManager.callKwWithCompany;
 
     final response = await odooClient({
       'model': 'fleet.vehicle',
@@ -284,7 +295,6 @@ class FetchFleetManager {
       },
     });
 
-    /// SAFETY CHECK
     if (response == null ||
         response['frame_type'] == null ||
         response['frame_type']['selection'] == null) {
@@ -295,6 +305,7 @@ class FetchFleetManager {
   }
 }
 
+/// One choice of Odoo's bike frame type field.
 class BikeFrameTypeItem {
   final String key;
   final String label;

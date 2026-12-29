@@ -11,7 +11,7 @@ import 'field_label.dart';
 /// [label]      required field label text.
 /// [value]      current bool value.
 /// [onChanged]  callback; pass null to make the field read-only/disabled.
-/// [isRequired] appends the §6 red `" *"` marker to the label when true.
+/// [isRequired] appends the red `" *"` marker to the label when true.
 class MoboBoolField extends StatelessWidget {
   final String label;
   final bool value;

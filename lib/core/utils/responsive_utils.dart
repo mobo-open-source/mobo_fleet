@@ -31,28 +31,13 @@ class ResponsiveUtils {
   static bool isLandscape(BuildContext context) =>
       MediaQuery.orientationOf(context) == Orientation.landscape;
 
-  /// Content max-width for anything wrapped in [constrainedContent] — a
-  /// phone (portrait or landscape) never hits this, so behaviour there is
-  /// completely unchanged; a tablet gets a comfortably-readable column
-  /// instead of text and cards stretched edge-to-edge across the full
-  /// width.
-  static const double maxContentWidth = 700;
+  /// Kept so existing call sites keep compiling. Page content now always
+  /// stretches the full screen width (tablets/iPads included).
+  static const double maxContentWidth = double.infinity;
 
-  /// Wraps a page's scrollable body so it stays a sane reading width on a
-  /// tablet/landscape-wide screen — centered, capped at [maxContentWidth] —
-  /// while staying a plain passthrough (no extra widgets, no behaviour
-  /// change) on an ordinary phone screen.
-  static Widget constrainedContent(BuildContext context, Widget child) {
-    final width = MediaQuery.sizeOf(context).width;
-    if (width <= maxContentWidth) return child;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: maxContentWidth),
-        child: child,
-      ),
-    );
-  }
+  /// Passthrough: pages fill the full width on every device, so no centering
+  /// or max-width cap is applied.
+  static Widget constrainedContent(BuildContext context, Widget child) => child;
 
   /// How many columns a stat/card grid should use at the current width.
   /// Phone portrait keeps whatever the caller already designed for

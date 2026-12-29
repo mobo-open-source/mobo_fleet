@@ -1,14 +1,11 @@
-import 'dart:convert';
-import 'dart:developer';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:mobo_projects/models/model_fleet_dashboard_vehicle_data.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
-import 'package:odoo_rpc/odoo_rpc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../models/model_driver_model_list.dart' as drivers;
-import '../../models/model_vehicle_model_list.dart' as vehicles;
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
+import 'package:mobo_projects/core/utils/remote_search.dart';
+import 'package:mobo_projects/models/model_fleet_dashboard_vehicle_data.dart';
 
+/// How the vehicles are grouped.
 enum VehicleGroupBy {
   none('None', 'No grouping — a plain list'),
   category('Vehicle Type', 'Group by Car, Bike, etc.'),
@@ -19,42 +16,23 @@ enum VehicleGroupBy {
   const VehicleGroupBy(this.label, this.subtitle);
 }
 
+/// Loads, searches and groups the vehicles of the [VehiclesPage].
 class VehiclesProvider extends ChangeNotifier {
   bool isLoading = true;
-  bool isVehiclesPageDataLoading = false;
   bool isClearingAllFields = false;
   bool isFilterApplying = false;
   bool hasLoadedOnce = false;
 
-  bool _showVehicleDropDown = false;
-  bool get showVehicleDropDown => _showVehicleDropDown;
+  /// Why the last load failed, or null. The rows then no longer match the
+  /// filters, so the page shows this instead of them.
+  String? loadError;
 
-  bool _showDriverDropDown = false;
-  bool get showDriverDropDown => _showDriverDropDown;
-
-  bool _showVehicleTextFormField = false;
-  bool get showVehicleTextFormField => _showVehicleTextFormField;
-
-  String? _selectedFilterContainerToggle;
-  String? get selectedFilterContainerToggle => _selectedFilterContainerToggle;
-
-  String? selectedDriverName;
-  String userName = "";
-
-  Uint8List? userImageBytes;
-
-  ModelFleetDashboardVehicleData? modelFleetDashboardVehicleData;
-  vehicles.ModelVehicleModelList? modelVehicleModelList;
-  drivers.ModelDriverModelList? modelDriverModelList;
-
-  /// Set when the one-shot startup fetch of vehicle-model/driver reference
-  /// data fails, so a caller can surface it instead of the list silently
-  /// staying empty. Neither has a UI consumer wired up yet — see the
-  /// caller's note.
-  bool vehicleModelListError = false;
-  bool driverModelListError = false;
+  final RemoteSearch _requests = RemoteSearch();
+  bool _isFetching = false;
 
   final Set<String> selectedFilters = {};
+
+  String _searchText = '';
 
   List<dynamic> _currentDomain = [];
   List<FleetVehicle> filteredVehicles = [];
@@ -74,14 +52,15 @@ class VehiclesProvider extends ChangeNotifier {
   String _groupKeyFor(FleetVehicle vehicle) {
     switch (_groupBy) {
       case VehicleGroupBy.category:
-        final category = vehicle.category.trim();
-        return category.isEmpty || category.toLowerCase() == 'false'
-            ? 'Uncategorized'
-            : category;
+        final type = vehicle.vehicleType.trim();
+        if (type.isEmpty || type.toLowerCase() == 'false') {
+          return 'Uncategorized';
+        }
+        return type[0].toUpperCase() + type.substring(1);
       case VehicleGroupBy.state:
         final state = vehicle.state.trim();
-        return state.isEmpty || state.toLowerCase() == 'false'
-            ? 'Unknown'
+        return state.isEmpty || state == '-' || state.toLowerCase() == 'false'
+            ? 'None'
             : state;
       case VehicleGroupBy.none:
         return '';
@@ -100,10 +79,6 @@ class VehiclesProvider extends ChangeNotifier {
   }
 
   TextEditingController searchFilterController = TextEditingController();
-  TextEditingController searchFilterBrandTextController =
-      TextEditingController();
-  TextEditingController searchFilterDriverTextController =
-      TextEditingController();
 
   void _setDomain(List<dynamic> domain) {
     _currentDomain = domain;
@@ -129,74 +104,6 @@ class VehiclesProvider extends ChangeNotifier {
 
   bool get canGoPrevious => _currentPage > 0;
   bool get canGoNext => (_currentPage + 1) * _pageSize < _totalCount;
-
-  /// Functions vehicles count
-  Future<void> fetchVehicleCount({List<dynamic> domain = const []}) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
-
-    final response = await odooClient({
-      'model': 'fleet.vehicle',
-      'method': 'search_count',
-      'args': [domain],
-      'kwargs': {},
-    });
-
-    _totalCount = response as int;
-    notifyListeners();
-  }
-
-  void showVehicleModelDropdownFunction(bool value) {
-    _showVehicleDropDown = value;
-    notifyListeners();
-  }
-
-  void showDriverModelDropdownFunction(bool value) {
-    _showDriverDropDown = value;
-    notifyListeners();
-  }
-
-  void selectDriver(String? driverName) {
-    selectedDriverName = driverName ?? "";
-    searchFilterDriverTextController.text = selectedDriverName.toString();
-    showDriverModelDropdownFunction(false);
-    notifyListeners();
-  }
-
-  Future<void> fetchVehiclesWithLoading({
-    List<dynamic> domain = const [],
-  }) async {
-    try {
-      isLoading = true;
-      notifyListeners();
-      await fetchVehicles(domain: domain);
-    } catch (e) {
-    } finally {
-      isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  void showVehicleTextFormFieldFunction(bool value) {
-    _showVehicleTextFormField = value;
-    notifyListeners();
-  }
-
-  /// Provider Calling
-  VehiclesProvider() {
-    searchFilterBrandTextController.addListener(onFilterVehicleModel);
-    fetchUserDetails();
-    filterVehicleModel();
-    filterDriverModel();
-  }
-
-  String? selectedBrandName;
-
-  void selectBrand(String? brandName) {
-    selectedBrandName = brandName ?? "";
-    searchFilterBrandTextController.text = selectedBrandName.toString();
-    showVehicleModelDropdownFunction(false);
-    notifyListeners();
-  }
 
   Future<void> applyFilterAll(BuildContext context) async {
     Navigator.pop(context);
@@ -226,7 +133,17 @@ class VehiclesProvider extends ChangeNotifier {
   Future<void> applyVehicleTypeFilter() async {
     isFilterApplying = true;
     notifyListeners();
+    await _loadFirstPage();
+    isFilterApplying = false;
+    notifyListeners();
+  }
 
+  /// Loads the first page of what the search text and the filters leave.
+  Future<void> _loadFirstPage() async =>
+      fetchVehicles(domain: await _domain(), resetPage: true, fetchCount: true);
+
+  /// The search text and the selected filters as an Odoo domain.
+  Future<List<dynamic>> _domain() async {
     /// Odoo 20 replaced `plan_to_change_car`/`plan_to_change_bike` with the
     /// single `plan_to_change_vehicle`; filtering on the old names there fails
     /// with "Invalid field". These mirror each version's own search-view
@@ -294,6 +211,7 @@ class VehiclesProvider extends ChangeNotifier {
         ["contract_renewal_overdue", "=", true],
       ],
     };
+
     /// Matches the dashboard's "Vehicle (in use)" figure: a vehicle with a
     /// driver assigned (archived ones are excluded by Odoo's default).
     final Map<String, List<dynamic>> usageGroup = {
@@ -319,7 +237,22 @@ class VehiclesProvider extends ChangeNotifier {
       ];
     }
 
+    final List<dynamic> search = _searchText.isEmpty
+        ? const []
+        : [
+            '|',
+            '|',
+            '|',
+            '|',
+            ['license_plate', 'ilike', _searchText],
+            ['model_id', 'ilike', _searchText],
+            ['driver_id', 'ilike', _searchText],
+            ['category_id', 'ilike', _searchText],
+            ['tag_ids', 'ilike', _searchText],
+          ];
+
     final groups = [
+      search,
       orGroup(availabilityGroup),
       orGroup(typeGroup),
       orGroup(needActionGroup),
@@ -327,76 +260,27 @@ class VehiclesProvider extends ChangeNotifier {
       orGroup(archivedGroup),
     ].where((g) => g.isNotEmpty).toList();
 
-    final List<dynamic> domain = [
+    return [
       for (var i = 0; i < groups.length - 1; i++) '&',
       for (final g in groups) ...g,
     ];
-
-    await fetchVehicles(domain: domain, resetPage: true, fetchCount: true);
-    isFilterApplying = false;
-    notifyListeners();
-  }
-
-  void onFilterVehicleModel() {
-    if (isClearingAllFields) return;
-    final brandName = searchFilterBrandTextController.text.trim();
-    filterByBrandName(brandName);
   }
 
   Future<void> nextPage() async {
-    if (!canGoNext) return;
-    _currentPage++;
-    await fetchVehicles(domain: _currentDomain);
+    if (canGoNext) await _goToPage(_currentPage + 1);
   }
 
   Future<void> previousPage() async {
-    if (!canGoPrevious) return;
-    _currentPage--;
-    await fetchVehicles(domain: _currentDomain);
+    if (canGoPrevious) await _goToPage(_currentPage - 1);
   }
 
-  /// User Details
-  Future<void> fetchUserDetails() async {
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? dbName = prefs.getString('database');
-      final String? serverUrl = prefs.getString('serverUrl');
-      final String? email = prefs.getString('email');
-      final String? password = prefs.getString('password');
-      int? id = prefs.getInt('sessionUserId');
-
-      if ([dbName, serverUrl, email, password].contains(null)) return;
-
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-
-      if (id != null) {
-        final List<dynamic> users = await odooClient({
-          'model': 'res.users',
-          'method': 'search_read',
-          'args': [],
-          'kwargs': {
-            'domain': [
-              ['id', '=', id],
-            ],
-            'fields': ['name', 'image_1920'],
-          },
-        });
-
-        if (users.isNotEmpty) {
-          final user = users.first;
-          userName = user['name'] ?? "-";
-          final String? imageBase64 = user['image_1920'];
-          if (imageBase64 != null && imageBase64.isNotEmpty) {
-            try {
-              userImageBytes = base64Decode(imageBase64);
-            } catch (e) {
-              userImageBytes = null;
-            }
-          }
-          notifyListeners();
-        }
-      }
-    } catch (e) {}
+  Future<void> _goToPage(int page) async {
+    /// The count and the filters on their way may leave fewer pages.
+    if (_isFetching) return;
+    final previous = _currentPage;
+    _currentPage = page;
+    await fetchVehicles(domain: _currentDomain);
+    if (loadError != null && _currentPage == page) _currentPage = previous;
   }
 
   Future<void> fetchVehicles({
@@ -404,22 +288,27 @@ class VehiclesProvider extends ChangeNotifier {
     bool resetPage = false,
     bool fetchCount = false,
   }) async {
+    if (resetPage) _currentPage = 0;
+    _setDomain(domain);
+    final request = _requests.begin();
+    _isFetching = true;
     try {
-      if (resetPage) _currentPage = 0;
-      _setDomain(domain);
+      final odooClient = OdooSessionManager.callKwWithCompany;
+      var page = _currentPage;
 
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-      final offset = _currentPage * _pageSize;
-
+      int? count;
       if (fetchCount) {
-        final count = await odooClient({
+        final int total = await odooClient({
           'model': 'fleet.vehicle',
           'method': 'search_count',
           'args': [domain],
           'kwargs': {},
         });
+        count = total;
 
-        _totalCount = count as int;
+        /// The list may have become shorter than the page on screen.
+        final lastPage = total == 0 ? 0 : (total - 1) ~/ _pageSize;
+        if (page > lastPage) page = lastPage;
       }
 
       ///  fetch page data
@@ -430,12 +319,16 @@ class VehiclesProvider extends ChangeNotifier {
         'kwargs': {
           'domain': domain,
           'limit': _pageSize,
-          'offset': offset,
+          'offset': page * _pageSize,
           'fields': [
             'image_128',
             'license_plate',
             'model_id',
             'category_id',
+
+            /// Needed by the Status group-by: without it every vehicle's
+            /// state parses as "-" and they all land in one unnamed group.
+            'state_id',
             'driver_id',
             'future_driver_id',
             'tag_ids',
@@ -445,143 +338,52 @@ class VehiclesProvider extends ChangeNotifier {
         },
       });
 
+      if (!_requests.isLatest(request)) return;
+
       filteredVehicles = vehicleList
           .map((e) => FleetVehicle.fromJson(e))
           .toList();
-
-      notifyListeners();
-    } catch (e) {}
+      if (count != null) _totalCount = count;
+      _currentPage = page;
+      loadError = null;
+      hasLoadedOnce = true;
+    } on AccountChangedException {
+      // The answer belongs to the account the user has left.
+    } catch (e) {
+      if (_requests.isLatest(request)) loadError = OdooErrorText.message(e);
+    } finally {
+      if (_requests.isLatest(request)) {
+        _isFetching = false;
+        isLoading = false;
+        notifyListeners();
+      }
+    }
   }
 
+  /// Loads the list again from its first page, keeping search and filters.
   Future<void> refreshVehicles() async {
     isLoading = true;
     notifyListeners();
-    await fetchVehicles(domain: [], resetPage: true, fetchCount: true);
-    isLoading = false;
-    notifyListeners();
+    await _loadFirstPage();
   }
 
-  /// Fetch Vehicle Details
+  /// Loads the page on screen again after a vehicle was added or changed.
+  Future<void> reloadPage() async =>
+      fetchVehicles(domain: await _domain(), fetchCount: true);
+
+  /// Loads the list the first time the page opens.
   Future<void> fetchVehiclesPageData() async {
     if (hasLoadedOnce) return;
     isLoading = true;
     notifyListeners();
 
-    await fetchVehicles(
-      domain: [],
-      resetPage: false,
-      fetchCount: _totalCount == 0,
-    );
-
-    isLoading = false;
-    hasLoadedOnce = true;
-    notifyListeners();
+    await _loadFirstPage();
   }
 
-  /// Fetch Vehicle Model data
-  Future<void> filterVehicleModel() async {
-    try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-
-      final List<dynamic> vehicleModelList = await odooClient({
-        'model': 'fleet.vehicle.model',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'fields': [
-            'id',
-            'brand_id',
-            'name',
-            'vehicle_count',
-            'vehicle_type',
-            'default_co2',
-          ],
-        },
-      });
-
-      final records = vehicleModelList.map((e) {
-        Map<String, dynamic> recordJson = Map<String, dynamic>.from(e);
-        if (recordJson["brand_id"] != null && recordJson["brand_id"] is List) {
-          recordJson["brand"] = {
-            "id": recordJson["brand_id"][0],
-            "name": recordJson["brand_id"][1],
-          };
-        }
-        return vehicles.Record.fromJson(recordJson);
-      }).toList();
-      modelVehicleModelList = vehicles.ModelVehicleModelList(
-        length: records.length,
-        records: records,
-      );
-      vehicleModelListError = false;
-
-      notifyListeners();
-    } catch (e) {
-      vehicleModelListError = true;
-      notifyListeners();
-    }
-  }
-
-  /// Fetch Driver Model data
-  Future<void> filterDriverModel() async {
-    try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
-
-      final List<dynamic> driverModelList = await odooClient({
-        'model': 'res.partner',
-        'method': 'search_read',
-        'args': [],
-        'kwargs': {
-          'fields': ['id', 'complete_name'],
-        },
-      });
-      final records = driverModelList.map((e) {
-        Map<String, dynamic> recordJson = Map<String, dynamic>.from(e);
-
-        return drivers.Record.fromJson(recordJson);
-      }).toList();
-      modelDriverModelList = drivers.ModelDriverModelList(
-        length: records.length,
-        records: records,
-      );
-      driverModelListError = false;
-      notifyListeners();
-    } catch (e) {
-      driverModelListError = true;
-      notifyListeners();
-    }
-  }
-
-  void showKeyboardAfterBuild(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FocusScope.of(context).requestFocus(FocusNode());
-    });
-  }
-
-  /// Search filter VehicleData
+  /// Shows the vehicles matching [query] among those the filters leave.
   Future<void> searchFilteredVehicles(String query) async {
-    await fetchVehicles(
-      resetPage: true,
-      fetchCount: true,
-      domain: [
-        '|',
-        '|',
-        '|',
-        '|',
-        ['license_plate', 'ilike', query],
-        ['model_id', 'ilike', query],
-        ['driver_id', 'ilike', query],
-        ['category_id', 'ilike', query],
-        ['tag_ids', 'ilike', query],
-      ],
-    );
-  }
-
-  /// Clear Search Field
-  Future<void> clearList() async {
-    searchFilterController.clear();
-    await fetchVehicles(domain: [], resetPage: true, fetchCount: true);
-    notifyListeners();
+    _searchText = query.trim();
+    await _loadFirstPage();
   }
 
   /// Shows exactly the vehicles a dashboard figure counted: search text and
@@ -589,63 +391,38 @@ class VehiclesProvider extends ChangeNotifier {
   Future<void> showOnlyFilter(String? filter) async {
     isClearingAllFields = true;
     searchFilterController.clear();
-    searchFilterBrandTextController.clear();
-    searchFilterDriverTextController.clear();
-    selectedBrandName = null;
-    selectedDriverName = null;
+    _searchText = '';
     selectedFilters.clear();
     if (filter != null) selectedFilters.add(filter);
     await applyVehicleTypeFilter();
     isClearingAllFields = false;
+    notifyListeners();
   }
 
   Future<void> clearAllFilter() async {
     isClearingAllFields = true;
     searchFilterController.clear();
-    searchFilterBrandTextController.clear();
-    searchFilterDriverTextController.clear();
+    _searchText = '';
 
-    selectedBrandName = null;
-    selectedDriverName = null;
     selectedFilters.clear();
-    _currentPage = 0;
-    _currentDomain = [];
+
+    /// Group By is part of what the filter sheet's "Clear All" promises to
+    /// reset — without this the list stayed grouped (and the Group By tab
+    /// kept its old selection) after everything else was cleared.
+    _groupBy = VehicleGroupBy.none;
     notifyListeners();
-    await fetchVehicles(domain: [], resetPage: true, fetchCount: true);
+    await _loadFirstPage();
 
     isClearingAllFields = false;
-  }
-
-  Future<void> filterByBrandName(String brandName) async {
-    if (brandName.isEmpty) {
-      notifyListeners();
-      return;
-    }
-
-    await fetchVehicles(
-      domain: [
-        ['model_id', 'ilike', brandName],
-      ],
-    );
-  }
-
-  void setSelectedFilterContainerToggle(String value) {
-    if (_selectedFilterContainerToggle == value) {
-      _selectedFilterContainerToggle = "";
-    } else {
-      _selectedFilterContainerToggle = value;
-    }
     notifyListeners();
   }
 
   void clearOnLogout() {
-    ///  User info
-    userName = "-";
-    userImageBytes = null;
-
-    ///  Vehicle & dashboard data
-    modelFleetDashboardVehicleData = null;
-    filteredVehicles.clear();
+    /// Answers still on their way belong to the previous account.
+    _requests.begin();
+    _isFetching = false;
+    loadError = null;
+    filteredVehicles = [];
     _totalCount = 0;
     _currentPage = 0;
     _currentDomain = [];
@@ -653,26 +430,18 @@ class VehiclesProvider extends ChangeNotifier {
 
     ///  Filters & selections
     selectedFilters.clear();
-    selectedBrandName = null;
-    selectedDriverName = null;
-    _selectedFilterContainerToggle = null;
+
+    /// Provider instances outlive a logout / account switch, so a previous
+    /// session's Group By would otherwise be applied to the next account.
+    _groupBy = VehicleGroupBy.none;
 
     ///  UI flags
-    isVehiclesPageDataLoading = false;
     isLoading = false;
     isFilterApplying = false;
-    _showVehicleDropDown = false;
-    _showDriverDropDown = false;
-    _showVehicleTextFormField = false;
-
-    ///  Clear controllers safely
-    isClearingAllFields = true;
+    isClearingAllFields = false;
 
     searchFilterController.clear();
-    searchFilterBrandTextController.clear();
-    searchFilterDriverTextController.clear();
-
-    isClearingAllFields = false;
+    _searchText = '';
 
     notifyListeners();
   }

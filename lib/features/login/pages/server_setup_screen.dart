@@ -7,14 +7,16 @@ import 'credentials_screen.dart';
 import '../../../core/routing/page_transition.dart';
 import 'login_layout.dart';
 
+/// First step of signing in: the server address and database.
 class ServerSetupScreen extends StatefulWidget {
   final String? url;
   final String? database;
   final bool isAddingAccount;
 
-  /// Shown inline (same as every other error on this screen) as soon as it
-  /// first builds -- e.g. "this database has expired" after a forced logout
-  /// landed here, which otherwise has no other way to explain itself.
+  /// Shown in the error row as soon as it first builds -- e.g. "this
+  /// database has expired" after a forced logout landed here, which otherwise
+  /// has no other way to explain itself. Kept apart from [inlineError] (see
+  /// `_notice`), which the provider's database-list loading overwrites.
   final String? initialErrorMessage;
 
   const ServerSetupScreen({
@@ -35,10 +37,6 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
 
   bool _didPrefill = false;
 
-  /// Owned here (rather than via `ChangeNotifierProvider(create: ...)`) so
-  /// `initialErrorMessage` can be seeded onto it before the first build --
-  /// otherwise the sync-from-provider pass in the Consumer below would
-  /// overwrite a locally-seeded `inlineError` with this provider's null.
   late final LoginProvider _provider;
   late AnimationController _databaseFadeController;
   late Animation<double> _databaseFadeAnimation;
@@ -53,6 +51,15 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   /// General/inline error shown under fields
   String? inlineError;
 
+  /// A message handed to this screen from elsewhere -- the constructor's
+  /// `initialErrorMessage`, or the reason the credentials screen popped back
+  /// here (an expired database). Deliberately NOT mirrored into [inlineError]
+  /// / `provider.errorMessage`: loading the database list clears the
+  /// provider's message, and that load starts by itself when the last-used
+  /// server is restored, so the notice would vanish the moment it appeared.
+  /// Cleared only when the user edits the server URL, protocol or database.
+  String? _notice;
+
   /// Debounce timer for auto-fetching databases on URL change
   Timer? _urlDebounce;
 
@@ -63,16 +70,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   void initState() {
     super.initState();
     _provider = LoginProvider();
-    if (widget.initialErrorMessage != null) {
-      inlineError = widget.initialErrorMessage;
-      _provider.errorMessage = widget.initialErrorMessage;
-    }
+    _notice = widget.initialErrorMessage;
     _databaseFadeController = AnimationController(
       duration: const Duration(milliseconds: 300),
       vsync: this,
     );
-
-    ///initially setting db and url while adding account
 
     _databaseFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _databaseFadeController, curve: Curves.easeInOut),
@@ -97,25 +99,30 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   }
 
   /// Navigate to credentials screen
-  void _goToCredentials(LoginProvider provider) {
-    Navigator.push(
+  Future<void> _goToCredentials(LoginProvider provider) async {
+    /// The credentials screen pops with a reason when it refuses the account
+    /// (an expired database), so it is explained here, on the URL screen.
+    final reason = await Navigator.push<String>(
       context,
       dynamicRoute(
         context,
         CredentialsScreen(
           url: provider.getFullUrl(),
-          database: provider.database!,
+          database: provider.database ?? '',
           isAddingAccount: widget.isAddingAccount,
+          fromServerSetup: true,
         ),
       ),
     );
+    if (!mounted || reason == null || reason.isEmpty) return;
+    setState(() => _notice = reason);
   }
 
   /// Check if user can proceed to credentials
   bool _canProceedToCredentials(LoginProvider provider) {
     return provider.urlController.text.trim().isNotEmpty &&
-        provider.database != null &&
-        provider.database!.isNotEmpty &&
+        ((provider.database != null && provider.database!.isNotEmpty) ||
+            provider.serverPicksDatabase) &&
         !provider.isLoadingDatabases &&
         provider.urlCheck;
   }
@@ -128,7 +135,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
         builder: (context, provider, child) {
           /// Handle database field animation
 
-          ///setting the url an
+          /// Adding an account starts from the server of the current one.
           if (!_didPrefill && widget.isAddingAccount) {
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               if (!mounted) return;
@@ -162,8 +169,6 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
             behavior: HitTestBehavior.translucent,
             onTap: () {
               FocusScope.of(context).unfocus();
-
-              /// removes focus from text fields
             },
             child: LoginLayout(
               title: 'Sign In',
@@ -192,6 +197,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         final domain = provider.extractDomain(selection);
 
                         setState(() {
+                          _notice = null;
                           urlHasError = domain.isEmpty;
 
                           /// Resume auto-fetching now that user explicitly selected a suggestion
@@ -226,6 +232,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           setState(() {
                             _awaitingSuggestionSelection = false;
                             inlineError = null;
+                            _notice = null;
                             dbHasError = false;
                             _shouldValidate = false;
                           });
@@ -257,11 +264,13 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           if (urlHasError != newUrlHasError ||
                               dbHasError ||
                               inlineError != null ||
+                              _notice != null ||
                               _shouldValidate) {
                             setState(() {
                               urlHasError = newUrlHasError;
                               dbHasError = false;
                               inlineError = null;
+                              _notice = null;
                               _shouldValidate = false;
                             });
                             provider.formKey.currentState?.validate();
@@ -297,6 +306,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         },
                         onProtocolChanged: (protocol) {
                           provider.setProtocol(protocol);
+                          if (_notice != null) setState(() => _notice = null);
 
                           /// Re-fetch databases when protocol changes if URL is valid
                           final trimmed = provider.urlController.text.trim();
@@ -358,6 +368,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                                               dbHasError =
                                                   (val == null || val.isEmpty);
                                               inlineError = null;
+                                              _notice = null;
                                             });
                                             provider.formKey.currentState
                                                 ?.validate();
@@ -387,7 +398,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                     ),
 
                     /// Error display
-                    LoginErrorDisplay(error: inlineError),
+                    LoginErrorDisplay(error: inlineError ?? _notice),
+                    LoginInsecureProtocolNote(url: provider.getFullUrl()),
 
                     /// Next Button
                     LoginButton(
@@ -407,6 +419,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   }
 }
 
+/// Address field that suggests servers used before.
 class _CustomAutocompleteField extends StatefulWidget {
   final TextEditingController controller;
   final List<String> suggestions;
@@ -459,10 +472,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
           if (_filteredSuggestions.isNotEmpty && _overlayEntry == null) {
             _showSuggestionsOverlay();
           } else if (_overlayEntry != null) {
-            /// Safely request overlay rebuild after frame
-            try {
-              _overlayEntry!.markNeedsBuild();
-            } catch (_) {}
+            _overlayEntry!.markNeedsBuild();
           }
         });
       }
@@ -549,8 +559,6 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       }).toList();
     }
 
-    for (int i = 0; i < _filteredSuggestions.length; i++) {}
-
     if (!mounted) return;
     setState(() {
       _showSuggestions = _filteredSuggestions.isNotEmpty;
@@ -561,9 +569,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       if (_filteredSuggestions.isEmpty) {
         _removeOverlay();
       } else {
-        try {
-          _overlayEntry!.markNeedsBuild();
-        } catch (_) {}
+        _overlayEntry!.markNeedsBuild();
       }
     } else if (_filteredSuggestions.isNotEmpty) {
       _showSuggestionsOverlay();
@@ -599,8 +605,8 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     final backgroundColor = isDark ? const Color(0xFF2D2D2D) : Colors.white;
     final textColor = isDark ? Colors.white : Colors.black87;
     final hoverColor = isDark
-        ? Colors.white.withOpacity(0.1)
-        : Colors.black.withOpacity(0.05);
+        ? Colors.white.withValues(alpha: 0.1)
+        : Colors.black.withValues(alpha: 0.05);
 
     _overlayEntry = OverlayEntry(
       builder: (overlayContext) => Positioned(
@@ -613,14 +619,14 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
             elevation: 12.0,
             color: backgroundColor,
             borderRadius: BorderRadius.circular(12),
-            shadowColor: Colors.black.withOpacity(0.2),
+            shadowColor: Colors.black.withValues(alpha: 0.2),
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isDark
-                      ? Colors.white.withOpacity(0.1)
-                      : Colors.black.withOpacity(0.1),
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.black.withValues(alpha: 0.1),
                   width: 1,
                 ),
               ),
@@ -681,7 +687,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       final overlayState = Overlay.maybeOf(context);
       if (overlayState != null && overlayState.mounted) {
         overlayState.insert(_overlayEntry!);
-      } else {}
+      }
     });
   }
 

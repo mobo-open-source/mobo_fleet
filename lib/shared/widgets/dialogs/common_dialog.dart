@@ -51,7 +51,7 @@ class CommonDialog extends StatelessWidget {
     final primaryBg = primary;
     final primaryFg = Colors.white;
 
-    /// §19 — dialogs are fully rounded at 20 and flat.
+    /// Dialogs are fully rounded at 20 and flat.
     return Dialog(
       elevation: 0,
       shadowColor: Colors.transparent,
@@ -71,7 +71,7 @@ class CommonDialog extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: primary.withOpacity(0.08),
+                      color: primary.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(30),
                     ),
                     child: HugeIcon(
@@ -113,12 +113,12 @@ class CommonDialog extends StatelessWidget {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: (destructivePrimary ? StatusColors.red : primary)
-                            .withOpacity(0.1),
+                            .withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color:
                               (destructivePrimary ? StatusColors.red : primary)
-                                  .withOpacity(0.2),
+                                  .withValues(alpha: 0.2),
                         ),
                       ),
                       child: HugeIcon(
@@ -165,7 +165,7 @@ class CommonDialog extends StatelessWidget {
                   color: isDark ? Colors.white : Colors.black87,
                 ),
 
-                /// §6 — filled surface, transparent resting border.
+                /// Filled surface, transparent resting border.
                 decoration: InputDecoration(
                   hintText: inputHint ?? 'Placeholder',
                   hintStyle: TextStyle(
@@ -196,7 +196,7 @@ class CommonDialog extends StatelessWidget {
             ],
             const SizedBox(height: 16),
 
-            /// §5 — two-button footer: outlined left, filled right, both 48 high.
+            /// Two-button footer: outlined left, filled right, both 48 high.
             Row(
               children: [
                 if (secondaryLabel != null && onSecondary != null) ...[

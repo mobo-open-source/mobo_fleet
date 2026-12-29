@@ -1,5 +1,6 @@
-import 'dart:developer';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:local_auth/error_codes.dart' as auth_error;
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,6 +9,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 class BiometricService {
   static LocalAuthentication? _localAuth;
   static bool _isInitialized = false;
+  static int _prompts = 0;
+  static Future<bool>? _unlocking;
+
+  /// Replaces the platform's authentication in tests.
+  @visibleForTesting
+  static set debugLocalAuth(LocalAuthentication auth) {
+    _localAuth = auth;
+    _isInitialized = true;
+  }
+
+  /// Whether a prompt is on screen. The device's PIN screen can send the app
+  /// to the background, which is not the user leaving it.
+  static bool get isPrompting => _prompts > 0;
 
   static Future<void> _ensureInitialized() async {
     if (!_isInitialized) {
@@ -34,7 +48,7 @@ class BiometricService {
       final bool canCheckBiometrics = await _localAuth!.canCheckBiometrics;
 
       return canCheckBiometrics;
-    } on PlatformException catch (e) {
+    } on PlatformException {
       return false;
     } catch (e) {
       return false;
@@ -81,102 +95,56 @@ class BiometricService {
         return false;
       }
 
-      final bool didAuthenticate = await _localAuth!.authenticate(
+      return await _prompt(reason);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _prompt(String reason) async {
+    _prompts++;
+    try {
+      return await _localAuth!.authenticate(
         localizedReason: reason,
         options: const AuthenticationOptions(
           biometricOnly: false,
-
-          /// Allow PIN/Pattern as fallback
           stickyAuth: true,
           useErrorDialogs: true,
         ),
       );
-
-      return didAuthenticate;
-    } on PlatformException catch (e) {
-      /// Handle specific error cases
-      switch (e.code) {
-        case 'NotAvailable':
-          break;
-        case 'NotEnrolled':
-          break;
-        case 'LockedOut':
-          break;
-        case 'PermanentlyLockedOut':
-          break;
-        default:
-      }
-      return false;
-    } catch (e) {
-      return false;
+    } finally {
+      _prompts--;
     }
   }
 
-  /// Get human-readable name for biometric type
-  static String getBiometricTypeName(BiometricType type) {
-    switch (type) {
-      case BiometricType.face:
-        return 'Face ID';
-      case BiometricType.fingerprint:
-        return 'Fingerprint';
-      case BiometricType.iris:
-        return 'Iris';
-      case BiometricType.weak:
-        return 'PIN/Pattern';
-      case BiometricType.strong:
-        return 'Strong Biometric';
-    }
-  }
+  /// Asks for the biometrics or the device's own PIN, pattern or password, and
+  /// returns whether the app may open.
+  ///
+  /// A phone whose screen lock was removed has nothing left to ask for, and
+  /// the user could never get in again: the app lock is switched off instead,
+  /// and the app opens.
+  ///
+  /// Asking again while the prompt is open waits for that prompt: the platform
+  /// refuses a second one.
+  static Future<bool> unlock() =>
+      _unlocking ??= _unlock().whenComplete(() => _unlocking = null);
 
-  /// Get list of available biometric type names
-  static Future<List<String>> getAvailableBiometricNames() async {
-    final types = await getAvailableBiometrics();
-    return types.map((type) => getBiometricTypeName(type)).toList();
-  }
-
-  /// Check if biometric prompt should be shown
-  /// Returns true if biometric is enabled and available
-  static Future<bool> shouldPromptBiometric() async {
-    try {
-      final isEnabled = await isBiometricEnabled();
-      if (!isEnabled) {
-        return false;
-      }
-
-      final isAvailable = await isBiometricAvailable();
-      return isAvailable;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /// Get user-friendly error message for biometric errors
-  static String getErrorMessage(PlatformException e) {
-    switch (e.code) {
-      case 'NotAvailable':
-        return 'Biometric authentication is not available on this device';
-      case 'NotEnrolled':
-        return 'No biometric credentials enrolled. Please set up biometric authentication in your device settings';
-      case 'LockedOut':
-        return 'Too many failed attempts. Please try again later';
-      case 'PermanentlyLockedOut':
-        return 'Biometric authentication is locked. Please use your device password';
-      case 'PasscodeNotSet':
-        return 'Please set up a device passcode first';
-      case 'OtherOperatingSystem':
-        return 'Biometric authentication is not supported on this platform';
-      default:
-        return 'Biometric authentication failed: ${e.message ?? 'Unknown error'}';
-    }
-  }
-
-  /// Initialize the biometric service
-  static Future<void> initialize() async {
+  static Future<bool> _unlock() async {
     try {
       await _ensureInitialized();
-
-      /// Pre-initialize the local auth instance
-      await _localAuth?.isDeviceSupported();
-    } catch (e) {}
+      if (await _localAuth!.isDeviceSupported()) {
+        return await _prompt('Authenticate to unlock mobo Fleet');
+      }
+    } on PlatformException catch (e) {
+      // Some phones only say there is no screen lock once they are asked.
+      if (e.code != auth_error.passcodeNotSet &&
+          e.code != auth_error.notAvailable) {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+    await setBiometricEnabled(false);
+    return true;
   }
 }

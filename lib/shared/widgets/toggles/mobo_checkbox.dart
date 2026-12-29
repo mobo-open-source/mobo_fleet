@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Square checkbox (CLAUDE.md §7).
+/// Square checkbox.
 ///
 /// The style guide calls for a square checkbox — radius 4, primary fill when
 /// checked, a 1.5–1.8px primary border when unchecked — rather than the
@@ -120,7 +120,7 @@ class _MoboCheckboxState extends State<MoboCheckbox>
             ? null
             : () => widget.onChanged!(widget.value != true),
         child: AnimatedContainer(
-          /// §21 — short, subtle state change.
+          /// Short, subtle state change.
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeInOut,
           width: widget.size,

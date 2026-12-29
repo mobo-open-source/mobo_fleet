@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// One option row inside a dropdown, search or type-ahead list (CLAUDE.md §7).
+/// One option row inside a dropdown, search or type-ahead list.
 ///
 /// The selected option reads in the brand colour with a trailing check and a
 /// faint primary wash, so the current value is obvious in a long list. Text
-/// weight follows §7: `w600` when selected, `w400` otherwise.
+/// weight is `w600` when selected, `w400` otherwise.
 class MoboDropdownOptionTile extends StatelessWidget {
   final String title;
   final String? subtitle;

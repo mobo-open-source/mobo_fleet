@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../shared/widgets/toggles/mobo_toggle.dart';
 
+/// A setting that is turned on or off.
 class SwitchTile extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -30,10 +31,12 @@ class SwitchTile extends StatelessWidget {
         leading: SizedBox(
           width: 36,
           height: 36,
-          child: HugeIcon(
-            icon: icon,
-            color: isDark ? Colors.grey[400] : Colors.black,
-            size: 20,
+          child: Center(
+            child: HugeIcon(
+              icon: icon,
+              color: isDark ? Colors.grey[400] : Colors.black,
+              size: 30,
+            ),
           ),
         ),
         title: Text(

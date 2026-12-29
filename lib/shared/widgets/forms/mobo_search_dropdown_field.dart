@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/shared/widgets/icons/dropdown_arrow.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -38,6 +39,17 @@ class MoboSearchDropdownField<T> extends StatefulWidget {
 
   /// Switches to remote-search mode (see class docs) when set.
   final Future<List<T>> Function(String query)? remoteSearch;
+
+  /// Remote mode only: fetches the NEXT page of results for [query], skipping
+  /// the [offset] records the server has already handed over. Called when the
+  /// list is scrolled to its end, so more than one page of options can be
+  /// reached without typing. Left null, the list ends after the first page.
+  /// A page shorter than [pageSize] means there is nothing more to load.
+  final Future<List<T>> Function(String query, int offset)? remoteSearchMore;
+
+  /// How many records one page holds; a full page is what signals "there may
+  /// be more". Must match the page size [remoteSearch] fetches with.
+  final int pageSize;
 
   /// Overrides the default plain-text-plus-checkmark suggestion row — e.g.
   /// a `MoboDropdownOptionTile` with its own leading avatar/icon/subtitle.
@@ -81,6 +93,8 @@ class MoboSearchDropdownField<T> extends StatefulWidget {
     this.isLoading = false,
     this.selectedBadgeBuilder,
     this.remoteSearch,
+    this.remoteSearchMore,
+    this.pageSize = 20,
     this.itemBuilder,
     this.leadingIcon,
     this.onCreateNew,
@@ -99,6 +113,22 @@ class _MoboSearchDropdownFieldState<T>
       widget.controller ?? TextEditingController();
   final _focusNode = FocusNode();
   final _suggestionsController = SuggestionsController<T>();
+
+  /// Paging state for [MoboSearchDropdownField.remoteSearchMore]: what is
+  /// currently listed, the query it came from, how many records the server
+  /// has returned for it (the next offset), and whether more may remain.
+  final ScrollController _listScroll = ScrollController();
+  final ValueNotifier<bool> _loadingMore = ValueNotifier<bool>(false);
+  List<T> _remoteItems = <T>[];
+  String _remoteQuery = '';
+  int _remoteFetched = 0;
+  bool _hasMore = false;
+
+  /// Bumped by every fresh search so a page still in flight for an older
+  /// query is dropped instead of being appended to the new list.
+  int _remoteGeneration = 0;
+
+  static const double _loadMoreThreshold = 80;
 
   /// Only true when this widget created [_ctrl] itself — an externally
   /// supplied one is the caller's to dispose, and its own validation (if
@@ -119,6 +149,7 @@ class _MoboSearchDropdownFieldState<T>
     super.initState();
     if (_ownsController) _syncText(widget.selectedItem);
     _focusNode.addListener(_handleFocusChange);
+    _listScroll.addListener(_onListScroll);
   }
 
   @override
@@ -130,6 +161,18 @@ class _MoboSearchDropdownFieldState<T>
   }
 
   void _handleFocusChange() {
+    /// Focus handed back to this field while its page is closing or covered
+    /// (a pop, a dialog) would pop the suggestion list open on a screen the
+    /// user is leaving — refuse it.
+    if (_focusNode.hasFocus && mounted) {
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) {
+        _focusNode.unfocus();
+        _suggestionsController.close();
+        return;
+      }
+    }
+
     /// Field lost focus without a new selection being made (e.g. the user
     /// picked an item, then backspaced into its text, then tapped away) —
     /// snap back to the real value instead of leaving whatever half-typed
@@ -225,6 +268,8 @@ class _MoboSearchDropdownFieldState<T>
     if (_ownsController) _ctrl.dispose();
     _focusNode.dispose();
     _suggestionsController.dispose();
+    _listScroll.dispose();
+    _loadingMore.dispose();
     super.dispose();
   }
 
@@ -261,7 +306,50 @@ class _MoboSearchDropdownFieldState<T>
         ? widget.displayText(selected).trim().toLowerCase()
         : _lastValidText.trim().toLowerCase();
     final isOwnText = text.isNotEmpty && text == selectedText;
-    return widget.remoteSearch!(isOwnText ? '' : pattern);
+    final query = isOwnText ? '' : pattern;
+
+    /// A fresh search starts a new list: forget any paging from the last one.
+    final generation = ++_remoteGeneration;
+    _loadingMore.value = false;
+    return widget.remoteSearch!(query).then((results) {
+      if (generation == _remoteGeneration) {
+        _remoteItems = List<T>.of(results);
+        _remoteQuery = query;
+        _remoteFetched = results.length;
+        _hasMore =
+            widget.remoteSearchMore != null &&
+            results.length >= widget.pageSize;
+      }
+      return results;
+    });
+  }
+
+  void _onListScroll() {
+    if (!_hasMore || _loadingMore.value || !_listScroll.hasClients) return;
+    if (_listScroll.position.extentAfter <= _loadMoreThreshold) {
+      _loadMore();
+    }
+  }
+
+  /// Fetches the next page and appends it to what is listed. A failure keeps
+  /// the list as it is, so scrolling to the end again simply retries.
+  Future<void> _loadMore() async {
+    final generation = _remoteGeneration;
+    _loadingMore.value = true;
+    try {
+      final next = await widget.remoteSearchMore!(_remoteQuery, _remoteFetched);
+      if (!mounted || generation != _remoteGeneration) return;
+      _remoteFetched += next.length;
+      _hasMore = next.length >= widget.pageSize;
+      _remoteItems = [..._remoteItems, ...next];
+      _suggestionsController.suggestions = _remoteItems;
+    } catch (_) {
+      /// Retried by the next scroll to the end.
+    } finally {
+      if (mounted && generation == _remoteGeneration) {
+        _loadingMore.value = false;
+      }
+    }
   }
 
   /// Moves the current selection to the front of the list, if present,
@@ -304,7 +392,7 @@ class _MoboSearchDropdownFieldState<T>
           builder: (ctx, controller, focusNode) {
             /// Badge-branch styling only (see below) — the real search
             /// field's own fill/border live on its `InputDecoration`
-            /// instead (§6's normal pattern, same as every other field in
+            /// instead (the normal pattern, same as every other field in
             /// this app), not on a second, wrapping `Container` decoration.
             /// Stacking both was producing a visible double outline once the
             /// field actually had a focus border to show.
@@ -372,17 +460,13 @@ class _MoboSearchDropdownFieldState<T>
               ),
               decoration: InputDecoration(
                 hintText: widget.isLoading ? 'Loading...' : widget.hintText,
-                hintStyle: GoogleFonts.manrope(
-                  fontSize: 14,
-                  color: hintColor,
-                  fontStyle: FontStyle.italic,
-                ),
+                hintStyle: GoogleFonts.manrope(fontSize: 14, color: hintColor),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 14,
                 ),
 
-                /// §6 — one border source (here), not a second one on a
+                /// One border source (here), not a second one on a
                 /// wrapping Container — stacking both drew a visible double
                 /// outline once this field actually had a focus ring to show.
                 filled: true,
@@ -443,11 +527,7 @@ class _MoboSearchDropdownFieldState<T>
                           color: isDark ? Colors.white38 : Colors.black45,
                         ),
                       )
-                    : Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 20,
-                        color: hintColor,
-                      ),
+                    : DropdownArrow(isDark: isDark),
               ),
             );
           },
@@ -455,6 +535,38 @@ class _MoboSearchDropdownFieldState<T>
           suggestionsCallback: widget.remoteSearch == null
               ? _search
               : _remoteSearch,
+
+          /// Only when paging is on: a list of our own, so it can be told
+          /// when it has scrolled to its end and show a spinner row while
+          /// the next page loads. Otherwise the package's default list.
+          listBuilder:
+              widget.remoteSearch != null && widget.remoteSearchMore != null
+              ? (ctx, children) => ValueListenableBuilder<bool>(
+                  valueListenable: _loadingMore,
+                  builder: (_, loadingMore, __) => ListView(
+                    controller: _listScroll,
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    reverse:
+                        SuggestionsController.of<T>(ctx).effectiveDirection ==
+                        VerticalDirection.up,
+                    children: [
+                      ...children,
+                      if (loadingMore)
+                        const SizedBox(
+                          height: 44,
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              : null,
           itemBuilder: (ctx, item) {
             /// Custom rows (e.g. `MoboDropdownOptionTile`) carry their own
             /// `InkWell`, which wins the tap over TypeAhead's own handler —

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 
+/// The app's on/off switch.
 class MoboToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -20,15 +21,15 @@ class MoboToggle extends StatelessWidget {
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           width: 56,
-          height: 30,
+          height: 32,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(16),
             color: value
                 ? AppTheme.primaryColor
-                : (isDark ? Colors.grey[900] : Colors.white),
-            border: value
-                ? null
-                : Border.all(color: AppTheme.primaryColor, width: 1.5),
+                : isDark
+                ? Colors.transparent
+                : AppTheme.primaryColor.withValues(alpha: 0.06),
+            border: Border.all(color: AppTheme.primaryColor, width: 2),
           ),
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 250),
@@ -39,7 +40,7 @@ class MoboToggle extends StatelessWidget {
               curve: Curves.easeInOut,
               width: 24,
               height: 24,
-              margin: const EdgeInsets.all(2),
+              margin: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: value ? Colors.white : AppTheme.primaryColor,

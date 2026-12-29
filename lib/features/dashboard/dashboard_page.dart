@@ -1,25 +1,28 @@
+import 'package:mobo_projects/features/settings/providers/settings_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/features/activity/activity_page_provider.dart';
 import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_view.dart';
-import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/responsive_utils.dart';
 import '../../core/utils/safe_image_bytes.dart';
 import '../../shared/widgets/avatars/initials_avatar.dart';
+import '../../shared/widgets/empty_state.dart';
 import 'package:mobo_projects/models/model_fleet_dashboard_data.dart';
 import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_provider.dart';
 import 'dashboard_provider.dart';
 
+/// Overview of the fleet: counts, costs and what is due soon.
 class DashboardPage extends StatefulWidget {
+  /// Shows the page without asking Odoo for the user's rights, for tests.
   final bool isTest;
   const DashboardPage({super.key, this.isTest = false});
 
@@ -38,18 +41,11 @@ class _DashboardPageState extends State<DashboardPage> {
     if (widget.isTest) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final fleetPerm = context.read<FleetPermissionProvider>();
-      await fleetPerm.ensurePermissionChecked();
-      if (!fleetPerm.canAccessFleet) return;
       final dashboardProvider = context.read<DashboardProvider>();
-      if (dashboardProvider.modelFleetDashboardData == null) {
-        await dashboardProvider.fetchDashboardNewData(context);
-      }
-      final session = await OdooSessionManager.getCurrentSession();
-      if (session?.userId != null) {
-        await dashboardProvider.fetchUserDetails(session!.userId!);
-        dashboardProvider.setGreetings();
-        dashboardProvider.safeNotify();
-      }
+      await fleetPerm.ensurePermissionChecked();
+      if (!mounted || !fleetPerm.canAccessFleet) return;
+      await dashboardProvider.fetchDashboardNewData();
+      await dashboardProvider.loadUser();
     });
   }
 
@@ -77,17 +73,18 @@ class _DashboardPageState extends State<DashboardPage> {
             context,
             Consumer<DashboardProvider>(
               builder: (context, provider, _) {
-                if (!provider.isDashboardDataLoading &&
-                    provider.modelFleetDashboardData == null) {
+                final data = provider.modelFleetDashboardData;
+                final error = provider.loadError;
+                if (!provider.isDashboardDataLoading && data == null) {
+                  if (error != null) return _buildLoadError(error);
+
+                  /// Nothing loaded yet for this account. After a failure only
+                  /// the user tries again, so this can't go on forever.
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    provider.fetchDashboardNewData(context);
+                    provider.fetchDashboardNewData();
+                    if (provider.userName.isEmpty) provider.loadUser();
                   });
                 }
-                if (provider.isDashboardDataLoading ||
-                    provider.modelFleetDashboardData == null) {
-                  return dashboardShimmerWidget(context, isDarkTheme);
-                }
-                final data = provider.modelFleetDashboardData;
                 if (provider.isDashboardDataLoading || data == null) {
                   return dashboardShimmerWidget(context, isDarkTheme);
                 }
@@ -98,8 +95,8 @@ class _DashboardPageState extends State<DashboardPage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         SizedBox(
-                          height: 120,
-                          width: 120,
+                          height: 200,
+                          width: 200,
                           child: Lottie.asset(
                             'assets/lotties/empty ghost.json',
                             repeat: true,
@@ -133,10 +130,12 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const SizedBox(height: 12),
+                      if (error != null) _buildStaleNotice(error, isDarkTheme),
                       buildWelcomeCard(
                         context: context,
                         wishText:
-                            "Good ${provider.greetings} ${provider.userName}!",
+                            "Good ${provider.greetings}, ${provider.userName.split(RegExp(r'\s+')).first}!",
                         wishTextFontSize: 19,
                         subText: "Manage Your Fleet Operation Efficiently",
                         subTextColor: AppTheme.secondaryColor,
@@ -154,14 +153,16 @@ class _DashboardPageState extends State<DashboardPage> {
                       const SizedBox(height: 15),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
+
+                        /// The first card starts flush with the 15px page
+                        /// gutter (same line as the headings and tiles); let
+                        /// its shadow draw outside the scroll area instead of
+                        /// insetting the card to make room for it.
+                        clipBehavior: Clip.none,
                         child: Row(
                           children: [
                             Padding(
-                              padding: const EdgeInsets.only(
-                                top: 8,
-                                bottom: 10,
-                                left: 8,
-                              ),
+                              padding: const EdgeInsets.only(top: 8, bottom: 8),
                               child: buildWidgetQuickStats(
                                 isDarkTheme: isDarkTheme,
                                 context: context,
@@ -212,11 +213,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             ),
                             const SizedBox(width: 12),
                             Padding(
-                              padding: const EdgeInsets.only(
-                                top: 8,
-                                bottom: 8,
-                                right: 8,
-                              ),
+                              padding: const EdgeInsets.only(top: 8, bottom: 8),
                               child: buildWidgetQuickStats(
                                 isDarkTheme: isDarkTheme,
 
@@ -250,6 +247,19 @@ class _DashboardPageState extends State<DashboardPage> {
                         ],
                       ),
 
+                      if (costOverview?.skipsCompanies ?? false) ...[
+                        const SizedBox(height: 4),
+                        buildText(
+                          text:
+                              "Costs of companies with another currency are "
+                              "not included.",
+                          maxLines: 2,
+                          fontSize: 12,
+                          fontWeight: FontWeight.normal,
+                          color: AppTheme.secondaryLabelColor(isDarkTheme),
+                        ),
+                      ],
+
                       const SizedBox(height: 10),
 
                       /// The two half-width tiles sit in one row stretched to
@@ -268,7 +278,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 costOverviewSubText:
                                     "$periodLabel · Service + Contracts",
                                 color: StatusColors.green,
-                                icon: HugeIcons.strokeRoundedProfile,
+                                icon: HugeIcons.strokeRoundedWallet01,
                                 onTap: () => context
                                     .read<BottomNavigationBarProvider>()
                                     .openTab(FleetTabs.activity),
@@ -284,12 +294,16 @@ class _DashboardPageState extends State<DashboardPage> {
                                 costOverviewMainText: "Fuel Cost",
                                 costOverviewSubText: "Fuel expenses",
                                 color: StatusColors.blue,
-                                icon: HugeIcons.strokeRoundedProfile,
+                                icon: HugeIcons.strokeRoundedFuelStation,
                                 onTap: () => context
                                     .read<BottomNavigationBarProvider>()
                                     .openTab(
                                       FleetTabs.activity,
                                       activityTabIndex: ActivityTabs.fuel,
+                                      activityFilter: showToday
+                                          ? ActivityPageProvider.todayFilter
+                                          : ActivityPageProvider
+                                                .thisMonthFilter,
                                     ),
                               ),
                             ),
@@ -300,15 +314,22 @@ class _DashboardPageState extends State<DashboardPage> {
                       buildWidgetCostOverview(
                         isDarkTheme: isDarkTheme,
                         context: context,
+
+                        /// Follows the Today/Month toggle like Fleet Cost and Fuel
+                        /// Cost, and opens the Service tab on that same window so
+                        /// the list is exactly what the figure adds up.
                         costOverviewCount: periodCost.service.toDouble(),
                         costOverviewMainText: "Service & Repair",
-                        costOverviewSubText: "Maintenance expenses",
+                        costOverviewSubText: "$periodLabel · Maintenance",
                         color: StatusColors.orange,
-                        icon: HugeIcons.strokeRoundedProfile,
+                        icon: HugeIcons.strokeRoundedTools,
                         onTap: () =>
                             context.read<BottomNavigationBarProvider>().openTab(
                               FleetTabs.activity,
                               activityTabIndex: ActivityTabs.service,
+                              activityFilter: showToday
+                                  ? ActivityPageProvider.todayFilter
+                                  : ActivityPageProvider.thisMonthFilter,
                             ),
                       ),
                       const SizedBox(height: 20),
@@ -328,10 +349,13 @@ class _DashboardPageState extends State<DashboardPage> {
                       buildCostBreakdownCard(
                         isDarkTheme: isDarkTheme,
                         fuelCost: costOverview?.fuelCost.toDouble() ?? 0.0,
+
+                        /// Already net of fuel — the provider excludes fuel
+                        /// types from this total, so subtracting it again
+                        /// understated the slice (and could go negative).
                         serviceCost:
-                            (costOverview?.serviceAndRepairCost.toDouble() ??
-                                0.0) -
-                            (costOverview?.fuelCost.toDouble() ?? 0.0),
+                            costOverview?.serviceAndRepairCost.toDouble() ??
+                            0.0,
                         contractCost:
                             costOverview?.contractCost.toDouble() ?? 0.0,
                       ),
@@ -376,8 +400,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                 context: context,
                                 upcomingCount:
                                     upcoming?.serviceDues.toDouble() ?? 0.00,
-                                upcomingMainText: "Services due",
-                                upcomingSubText: "Pending services",
+                                upcomingMainText: "Services overdue",
+                                upcomingSubText: "Past their date",
                                 color: StatusColors.blue,
                                 icon: HugeIcons.strokeRoundedProfile,
                                 onTap: () => context
@@ -385,7 +409,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                     .openTab(
                                       FleetTabs.activity,
                                       activityTabIndex: ActivityTabs.service,
-                                      activityFilter: 'Due',
+                                      activityFilter:
+                                          ActivityPageProvider.overdueFilter,
                                     ),
                               ),
                             ),
@@ -420,9 +445,53 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
     );
   }
+
+  /// The figures couldn't be loaded: why, and a way to try again.
+  Widget _buildLoadError(String error) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        EmptyState(
+          title: "Couldn't load the dashboard",
+          subtitle: error,
+          icon: Icons.cloud_off_outlined,
+          actionLabel: 'Retry',
+          onAction: _onRefresh,
+        ),
+      ],
+    );
+  }
+
+  /// Line above figures that couldn't be refreshed, so that they aren't taken
+  /// for current ones.
+  Widget _buildStaleNotice(String error, bool isDarkTheme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_outlined,
+            size: 18,
+            color: StatusColors.red,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$error These are the figures loaded before.',
+              style: TextStyle(
+                fontSize: 12,
+                color: isDarkTheme ? Colors.white70 : Colors.black87,
+              ),
+            ),
+          ),
+          TextButton(onPressed: _onRefresh, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
 }
 
-/// Widget Text
+/// A single-style text, cut off with an ellipsis when it doesn't fit.
 Widget buildText({
   required String? text,
   required double? fontSize,
@@ -433,7 +502,7 @@ Widget buildText({
   int? maxLines,
 }) {
   /// The style intentionally sets no `fontFamily`: it merges onto the ambient
-  /// theme style, which is Manrope app-wide (§2).
+  /// theme style, which is Manrope app-wide.
   return Text(
     text ?? "",
     maxLines: maxLines,
@@ -448,7 +517,7 @@ Widget buildText({
   );
 }
 
-/// Widget Welcome Card
+/// The greeting at the top of the dashboard, with the user's picture.
 Widget buildWelcomeCard({
   required String? wishText,
   required double? wishTextFontSize,
@@ -469,8 +538,7 @@ Widget buildWelcomeCard({
   final hasAvatar = safeAvatarBytes != null;
 
   /// The user's name/greeting/avatar load in a second, separate step after
-  /// the dashboard's own stats/charts (see `fetchUserDetails` in
-  /// `initState`), so this card can still be asked to render before that
+  /// the dashboard's own stats/charts (see [DashboardProvider.loadUser]), so this card can still be asked to render before that
   /// step finishes — showing "Good !" next to a bare "?" placeholder rather
   /// than the shimmer the rest of the dashboard shows while loading.
   final isUserDataLoading = provider.userName.isEmpty;
@@ -504,6 +572,7 @@ Widget buildWelcomeCard({
                       Text(
                         subText ?? '',
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontSize: 13,
                           fontWeight: FontWeight.w400,
                           color: Colors.white,
                         ),
@@ -523,8 +592,8 @@ Widget buildWelcomeCard({
                           /// they used to be 50px against this branch's 68px,
                           /// so the whole card visibly shrank the moment a
                           /// user with a real profile photo finished loading.
-                          height: 68,
-                          width: 68,
+                          width: 52,
+                          height: 52,
                           fit: BoxFit.cover,
                           errorBuilder: (context, error, stackTrace) {
                             return InitialsAvatar(
@@ -596,11 +665,10 @@ Widget _buildWelcomeCardShimmer() {
   );
 }
 
-/// Widget QuickStats
 /// Wraps a dashboard tile so its figure drills into the records behind it.
 ///
 /// One place for the hit area, so every tile gets the same 12px-rounded
-/// InkWell (§8); a tile with nothing sensible to open passes no [onTap] and
+/// InkWell; a tile with nothing sensible to open passes no [onTap] and
 /// renders exactly as it did before.
 Widget _tappableTile({required Widget child, VoidCallback? onTap}) {
   if (onTap == null) return child;
@@ -611,6 +679,8 @@ Widget _tappableTile({required Widget child, VoidCallback? onTap}) {
   );
 }
 
+/// A tile of the "Quick Stats" row.
+///
 /// [onTap] is what the tile's number drills into — the list the figure was
 /// counted from. Tiles without a meaningful destination simply pass none and
 /// stay inert rather than navigating somewhere arbitrary.
@@ -623,78 +693,83 @@ Widget buildWidgetQuickStats({
   required bool isDarkTheme,
   VoidCallback? onTap,
 }) {
-  final size = MediaQuery.of(context).size;
-
-  /// Capped so this card doesn't balloon into an oversized tile on a
-  /// tablet or landscape phone, where 70% of the screen is a much larger
-  /// absolute width than on the portrait phone this fraction was tuned for.
-  final cardWidth = ResponsiveUtils.cappedFractionalWidth(context, 0.7);
+  /// Mirrors the Sales app's Sales Performance metric card.
   return _tappableTile(
     onTap: onTap,
     child: Container(
       key: const Key('test_case_quick_stats_container_key'),
-      width: cardWidth,
+      width: 240,
+      constraints: const BoxConstraints(minHeight: 120),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDarkTheme
-            ? AllDesigns.greyShade800Color
-            : AllDesigns.whiteColor,
+        color: isDarkTheme ? Colors.grey[850] : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkTheme ? 0.2 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: isDarkTheme
+                ? Colors.black.withValues(alpha: 0.3)
+                : Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            spreadRadius: 2,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            buildText(
-              text: headText.toString(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            headText.toString(),
+            style: TextStyle(
+              fontSize: 13,
               fontWeight: FontWeight.w600,
-              fontSize: 16,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade600Color,
+              color: isDarkTheme ? Colors.grey[300] : Colors.grey[600],
+              letterSpacing: 0.2,
             ),
-            const SizedBox(height: 10),
-            buildText(
-              text: count.toString(),
-              fontWeight: FontWeight.w800,
-              fontSize: 20,
-              height: 1.1,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            count.toString(),
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: isDarkTheme ? Colors.white : Colors.grey[900],
+              letterSpacing: -0.5,
             ),
-            const SizedBox(height: 10),
-            buildText(
-              text: subtext.toString(),
-              fontWeight: FontWeight.normal,
-              fontSize: 12,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade500Color,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtext.toString(),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: isDarkTheme ? Colors.grey[400] : Colors.grey[500],
+              height: 1.3,
             ),
-            const SizedBox(height: 10),
-            Container(
-              height: 3,
-              width: size.width * 0.10,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(100),
-              ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          Container(
+            height: 3,
+            width: 40,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );
 }
 
-/// Today / Month pill for the Cost Overview header (§7 segmented control).
+/// Today / Month pill for the Cost Overview header (segmented control).
 Widget _buildCostPeriodToggle({
   required bool isDark,
   required bool showToday,
@@ -741,8 +816,9 @@ Widget _buildCostPeriodToggle({
   );
 }
 
-/// 1200 -> "1.2K", 1500000 -> "1.5M", 2.5e9 -> "2.5B". Below 1000 the value
-/// is shown as is (up to 2 decimals, trailing zeros dropped).
+/// 1010 -> "1.01K", 1500000 -> "1.5M", 2.5e9 -> "2.5B". Two decimals are kept
+/// (trailing zeros dropped) so the figure stays accurate — 1,010 must not
+/// collapse to "1K". Below 1000 the value is shown as is.
 String formatCompactAmount(num value) {
   String trim(double v, int decimals) {
     final text = v.toStringAsFixed(decimals);
@@ -758,16 +834,34 @@ String formatCompactAmount(num value) {
       var scaled = abs / size;
 
       /// 999.96K rounds to "1000K" — promote it to the next unit instead.
-      if (double.parse(scaled.toStringAsFixed(1)) >= 1000 && i > 0) {
-        return '$sign${trim(abs / units[i - 1].$1, 1)}${units[i - 1].$2}';
+      if (double.parse(scaled.toStringAsFixed(2)) >= 1000 && i > 0) {
+        return '$sign${trim(abs / units[i - 1].$1, 2)}${units[i - 1].$2}';
       }
-      return '$sign${trim(scaled, 1)}$suffix';
+      return '$sign${trim(scaled, 2)}$suffix';
     }
   }
   return '$sign${trim(abs, 2)}';
 }
 
-/// Widget Cost Overview
+/// An amount with its currency symbol: "$1.19K", "€1.19K". A text-style symbol
+/// ("AED", "Rs") gets a space so it doesn't run into the digits, and a
+/// negative amount keeps its sign in front: "-$5". With [symbolAfter] the
+/// symbol goes behind the amount, as Odoo writes some currencies: "1.19K €".
+String formatCurrencyCompact(
+  String symbol,
+  num value, {
+  bool symbolAfter = false,
+}) {
+  final text = formatCompactAmount(value);
+  if (symbolAfter) return '$text $symbol';
+  final negative = text.startsWith('-');
+  final digits = negative ? text.substring(1) : text;
+  final needsSpace =
+      symbol.length > 1 && RegExp(r'[A-Za-z.]$').hasMatch(symbol);
+  return '${negative ? '-' : ''}$symbol${needsSpace ? ' ' : ''}$digits';
+}
+
+/// A tile of the Cost Overview: a figure, what it is and an icon.
 Widget buildWidgetCostOverview({
   required BuildContext context,
   required double? costOverviewCount,
@@ -777,12 +871,34 @@ Widget buildWidgetCostOverview({
   required List<List<dynamic>> icon,
   required bool isDarkTheme,
   VoidCallback? onTap,
+  bool isAmount = true,
   Key containerKey = const Key('test_case_cost_overview_container_key'),
 }) {
+  final count = costOverviewCount ?? 0;
+  final String figure;
+  if (isAmount) {
+    /// The active company's currency; no symbol until it is known, rather
+    /// than a wrong one.
+    final currency = context.watch<SettingsProvider?>()?.companyCurrency;
+    figure = currency == null
+        ? formatCompactAmount(count)
+        : formatCurrencyCompact(
+            currency.symbol,
+            count,
+            symbolAfter: currency.symbolAfter,
+          );
+  } else {
+    figure = formatCompactAmount(count);
+  }
   return _tappableTile(
     onTap: onTap,
     child: Container(
       key: containerKey,
+
+      /// Tall tile like the Manufacturing Orders grid: roomy, with the icon
+      /// chip centred on the right.
+      constraints: const BoxConstraints(minHeight: 132),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: isDarkTheme
             ? AllDesigns.greyShade800Color
@@ -798,7 +914,7 @@ Widget buildWidgetCostOverview({
       ),
 
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -811,7 +927,7 @@ Widget buildWidgetCostOverview({
                     alignment: Alignment.center,
                     fit: BoxFit.scaleDown,
                     child: buildText(
-                      text: formatCompactAmount(costOverviewCount ?? 0),
+                      text: figure,
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       height: 1.1,
@@ -903,7 +1019,7 @@ Widget buildCostTrendChart({
         ),
         const SizedBox(height: 4),
         buildText(
-          text: "Fuel and service cost, last 6 months",
+          text: "Fuel, service and contract cost, last 6 months",
           fontSize: 12,
           fontWeight: FontWeight.normal,
           color: AppTheme.secondaryLabelColor(isDarkTheme),
@@ -1142,7 +1258,7 @@ Widget _costBreakdownRow({
   );
 }
 
-/// Widget Upcoming — same tile as the cost overview, so the two sections
+/// A tile of the "Upcoming" section — same tile as the cost overview, so the two sections
 /// size, wrap and shrink identically; the count is a whole number.
 Widget buildWidgetUpcoming({
   required BuildContext context,
@@ -1163,11 +1279,12 @@ Widget buildWidgetUpcoming({
     icon: icon,
     isDarkTheme: isDarkTheme,
     onTap: onTap,
+    isAmount: false,
     containerKey: const Key('test_case_upcoming_container_key'),
   );
 }
 
-/// Widget Dashboard Shimmer
+/// Placeholder in the shape of the dashboard while it loads.
 Widget dashboardShimmerWidget(BuildContext context, bool isDarkTheme) {
   final size = MediaQuery.of(context).size;
   final baseColor = isDarkTheme ? Colors.grey.shade800 : Colors.grey.shade300;

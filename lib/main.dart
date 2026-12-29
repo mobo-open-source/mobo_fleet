@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/utils/device_user_agent.dart';
 import 'package:mobo_projects/core/designs/theme_data.dart';
 import 'package:mobo_projects/core/globalkey/global_keys.dart';
+import 'package:mobo_projects/core/security/app_lock.dart';
 import 'package:mobo_projects/features/activity/activity_page_provider.dart';
 import 'package:mobo_projects/features/add_contracts/add_contracts_log_page.dart';
 import 'package:mobo_projects/features/add_contracts/add_contracts_log_provider.dart';
@@ -31,8 +33,11 @@ import 'package:mobo_projects/shared/widgets/connectivity_listener_widget.dart';
 import 'package:provider/provider.dart';
 import 'features/dashboard/dashboard_provider.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  /// Name this phone in Odoo's Devices list (instead of "Unknown Unknown").
+  await DeviceUserAgent.install();
 
   /// Start reachability monitoring before the first frame so every consumer
   /// (banner, snackbars, providers) shares one self-healing source of truth.
@@ -76,6 +81,7 @@ void main() {
   );
 }
 
+/// The root widget: providers, themes and routes.
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
@@ -84,9 +90,14 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  final AppLock _appLock = AppLock();
+
   @override
   void initState() {
     super.initState();
+
+    /// Before MaterialApp adds its own, so a locked app gets Back first.
+    WidgetsBinding.instance.addObserver(_appLock);
 
     /// Track app open for review system after a delay to ensure activity is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,6 +105,13 @@ class _MyAppState extends State<MyApp> {
         ReviewService().trackAppOpen();
       });
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(_appLock);
+    _appLock.dispose();
+    super.dispose();
   }
 
   @override
@@ -129,8 +147,11 @@ class _MyAppState extends State<MyApp> {
             );
             return MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(combinedFactor)),
-              child: ConnectivityListenerWidget(
-                child: child ?? const SizedBox.shrink(),
+              child: AppLockGate(
+                lock: _appLock,
+                child: ConnectivityListenerWidget(
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },

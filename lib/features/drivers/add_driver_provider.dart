@@ -1,4 +1,6 @@
+import 'package:mobo_projects/core/utils/odoo_error_text.dart';
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/services/fleet_drivers.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
 /// Creates a new `res.partner` record from the Drivers page — until now the
@@ -40,6 +42,9 @@ class AddDriverProvider extends ChangeNotifier {
     return !nameError;
   }
 
+  /// Why the last create failed, in plain language, for the error dialog.
+  String? saveErrorMessage;
+
   Future<bool> createDriver() async {
     if (isSaveLoading) return false;
     if (!validateRequiredFields()) return false;
@@ -47,7 +52,7 @@ class AddDriverProvider extends ChangeNotifier {
     isSaveLoading = true;
     notifyListeners();
     try {
-      final odooClient = await OdooSessionManager.callKwWithCompany;
+      final odooClient = OdooSessionManager.callKwWithCompany;
       final Map<String, dynamic> values = {
         'name': nameController.text.trim(),
         'phone': phoneController.text.trim().isEmpty
@@ -60,15 +65,29 @@ class AddDriverProvider extends ChangeNotifier {
             ? false
             : cityController.text.trim(),
       };
+
+      /// Tags the partner as a driver so the Drivers list shows it straight
+      /// away, before it has been assigned to any vehicle.
+      final int? tagId = await FleetDrivers.ensureTagId();
+      if (tagId != null) {
+        values['category_id'] = [
+          [4, tagId],
+        ];
+      }
       await odooClient({
         'model': 'res.partner',
         'method': 'create',
         'args': [values],
         'kwargs': {},
       });
-      resetForm();
+
+      /// The form is deliberately NOT cleared here: the page still shows it
+      /// while the drivers list refreshes and the screen pops, so clearing
+      /// now made the entered data vanish mid-load. [AddDriverPage] resets
+      /// the form when it next opens instead.
       return true;
     } catch (e) {
+      saveErrorMessage = OdooErrorText.message(e);
       return false;
     } finally {
       isSaveLoading = false;

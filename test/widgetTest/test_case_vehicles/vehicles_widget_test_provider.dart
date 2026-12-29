@@ -56,15 +56,6 @@ class FakeVehiclesPageProvider extends VehiclesProvider {
   }
 
   @override
-  Future<void> fetchUserDetails() async {}
-
-  @override
-  Future<void> filterVehicleModel() async {}
-
-  @override
-  Future<void> filterDriverModel() async {}
-
-  @override
   Future<void> fetchVehiclesPageData() async {
     isLoading = false;
     notifyListeners();

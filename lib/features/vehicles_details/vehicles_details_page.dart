@@ -1,37 +1,31 @@
-import 'dart:typed_data';
+import 'package:mobo_projects/shared/widgets/cards/shadow_bleed.dart';
 import 'package:mobo_projects/features/vehicles_details/change_stage_sheet.dart';
 import 'package:mobo_projects/features/activity/vehicle_activity_page.dart';
 import 'package:flutter/material.dart';
-import 'package:mobo_projects/core/utils/app_date.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 
-import 'package:mobo_projects/models/model_fetched_fleet_fuel_type_selections.dart';
-import 'package:mobo_projects/features/dashboard/dashboard_provider.dart';
 import 'package:mobo_projects/features/drivers/drivers_details_page.dart';
-import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 import 'package:mobo_projects/features/vehicles_details/edit_vehicles_details_page.dart';
-import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
+import 'package:mobo_projects/features/vehicles_details/vehicle_form_values.dart';
 import 'package:mobo_projects/features/vehicles_details/vehicles_details_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
-import 'package:flutter_html/flutter_html.dart';
 import '../../models/model_fleet_vehicle_details.dart';
 import 'vehicle_info_tab_content.dart';
 import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:mobo_projects/core/utils/responsive_utils.dart';
-import 'package:mobo_projects/shared/widgets/forms/mobo_bool_field.dart';
-import 'package:mobo_projects/shared/widgets/forms/mobo_search_select_field.dart';
 import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
 
+/// Everything about one vehicle: details, costs, logs and attachments.
 class VehiclesDetailsPage extends StatefulWidget {
   final int vehicleId;
   final Uint8List? imageBytes;
 
-  VehiclesDetailsPage({
+  const VehiclesDetailsPage({
     super.key,
     required this.vehicleId,
     required this.imageBytes,
@@ -42,7 +36,7 @@ class VehiclesDetailsPage extends StatefulWidget {
 }
 
 class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
-  /// Maps a fleet vehicle state onto the §1 semantic palette. Each state keeps
+  /// Maps a fleet vehicle state onto the semantic palette. Each state keeps
   /// a distinct colour, but only from [StatusColors] — no raw Material shades.
   Color getVehicleStateColor(String state) {
     switch (state.toLowerCase().trim()) {
@@ -81,9 +75,11 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final provider = context.read<VehiclesDetailsProvider>();
       provider.fetchVehicleDetails(widget.vehicleId);
       provider.loadFuelTypes();
+      provider.loadTransmissionTypes();
     });
   }
 
@@ -106,6 +102,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     );
   }
 
+  @override
   Widget build(BuildContext context) {
     final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     return Consumer<VehiclesDetailsProvider>(
@@ -180,14 +177,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                 PopupMenuButton<String>(
                   key: const Key("popup_menu_key"),
                   color: isDarkTheme
-                      ? AllDesigns.greyShade600Color
+                      ? AppTheme.darkPopupSurface
                       : AllDesigns.white,
-                  icon: buildIcon(
-                    size: 25,
+                  position: PopupMenuPosition.under,
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 24,
                     color: isDarkTheme
                         ? AllDesigns.whiteColor
                         : AllDesigns.greyShade600Color,
-                    icon: HugeIcons.strokeRoundedMoreVertical,
                   ),
                   onSelected: (String value) {
                     switch (value) {
@@ -221,12 +219,15 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                       case 'changeStage':
                         final provider = context
                             .read<VehiclesDetailsProvider>();
-                        final currentVehicle =
-                            provider.modelFleetVehicleDetails?.records.first;
+                        final records =
+                            provider.modelFleetVehicleDetails?.records;
+
+                        /// Nothing to move while the vehicle isn't loaded.
+                        if (records == null || records.isEmpty) break;
                         ChangeStageSheet.show(
                           context,
                           vehicleId: widget.vehicleId,
-                          currentStateId: currentVehicle?.state.id,
+                          currentStateId: records.first.state.id,
                         );
                         break;
                     }
@@ -293,10 +294,24 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                   context,
                   Consumer<VehiclesDetailsProvider>(
                     builder: (context, provider, child) {
-                      if (provider.isVehicleDetailsLoading) {
+                      /// Until the load starts, the provider still holds the
+                      /// vehicle that was opened before.
+                      if (provider.isVehicleDetailsLoading ||
+                          provider.vehicleId != widget.vehicleId) {
                         return _buildVehicleDetailsShimmer(
                           context,
                           isDarkTheme,
+                        );
+                      }
+                      final error = provider.detailsError;
+                      if (error != null) {
+                        return EmptyState(
+                          title: "Couldn't load this vehicle",
+                          subtitle: error,
+                          lottieAsset: 'assets/lotties/empty ghost.json',
+                          actionLabel: 'Retry',
+                          onAction: () =>
+                              provider.fetchVehicleDetails(widget.vehicleId),
                         );
                       }
                       if (!provider.isVehicleDetailsLoading &&
@@ -313,8 +328,8 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 SizedBox(
-                                  height: 120,
-                                  width: 120,
+                                  height: 200,
+                                  width: 200,
                                   child: Lottie.asset(
                                     'assets/lotties/empty ghost.json',
                                     repeat: true,
@@ -347,36 +362,33 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                           : '';
 
                       final detail1 = buildDetail1Container(
-                        driver: vehicle?.driver?.name ?? "",
-                        model: vehicle?.model?.name ?? "",
-                        licensePlate: vehicle?.licensePlate ?? "",
+                        driver: vehicle.driver.name,
+                        model: vehicle.model.name,
+                        licensePlate: vehicle.licensePlate,
                         vehicleType: vehicleType,
                         context: context,
-                        chasisno: vehicle?.vinSn ?? "",
-                        tags: provider?.vehicleTags ?? [],
+                        chasisno: vehicle.vinSn,
+                        tags: provider.vehicleTags,
                         provider: provider,
                         isDarkTheme: isDarkTheme,
                       );
                       final detail2 = buildDetail2Container(
                         vehicleType: vehicleType,
-                        driverName: vehicle?.driver?.name ?? "",
-                        state: vehicle?.state?.name ?? "",
-                        mobilityCard: vehicle?.mobilityCard ?? "",
+                        driverName: vehicle.driver.name,
+                        state: vehicle.state.name,
+                        mobilityCard: vehicle.mobilityCard,
                         provider: provider,
-                        assignedDate:
-                            vehicle?.nextAssignationDate.toString() ?? "",
-                        futureDriver: vehicle?.futureDriver?.name ?? "",
-                        cancellationDate:
-                            vehicle?.writeOffDate.toString() ?? "",
-                        fleetManager: vehicle?.manager?.name ?? "",
-                        lastOdometer: vehicle?.odometer.toString() ?? "",
-                        odometerUnit: vehicle?.odometerUnit ?? "",
-                        location: vehicle?.location ?? "",
-                        orderDate: vehicle?.orderDate.toString() ?? "",
-                        chassisNo: vehicle?.vinSn.toString() ?? "",
-                        registrationDate:
-                            vehicle?.acquisitionDate.toString() ?? "",
-                        category: vehicle?.category?.name.toString() ?? "",
+                        assignedDate: vehicle.nextAssignationDate.toString(),
+                        futureDriver: vehicle.futureDriver.name,
+                        cancellationDate: vehicle.writeOffDate.toString(),
+                        fleetManager: vehicle.manager.name,
+                        lastOdometer: plainNumber(vehicle.odometer),
+                        odometerUnit: vehicle.odometerUnit,
+                        location: vehicle.location,
+                        orderDate: vehicle.orderDate.toString(),
+                        chassisNo: vehicle.vinSn,
+                        registrationDate: vehicle.acquisitionDate.toString(),
+                        category: vehicle.category.name,
                         isDarkTheme: isDarkTheme,
                       );
 
@@ -398,9 +410,12 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
                             detail1,
                             const SizedBox(height: 10),
                             detail2,
-                            const SizedBox(height: 15),
+
+                            /// Gaps trimmed by what the tab row's shadow room
+                            /// adds, so the spacing is unchanged.
+                            const SizedBox(height: 9),
                             _buildTabsRow(context, isDarkTheme),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 0),
                             buildBottomDetailsContainer(
                               context: context,
                               provider: provider,
@@ -463,109 +478,115 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     required VehiclesDetailsProvider provider,
     required bool isDarkTheme,
   }) {
-    final size = MediaQuery.of(context).size;
     return MoboCard(
       margin: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisAlignment: MainAxisAlignment.start,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              buildText(
-                licensePlate,
-                fontSize: 18,
-                color: AllDesigns.appColor,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
-              ),
-              buildText(
-                model,
-                fontSize: 18,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.greyShade600Color,
-                fontWeight: FontWeight.normal,
-                letterSpacing: 0,
-              ),
-              Container(
-                height: 100,
-                width: 150,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  image: DecorationImage(
-                    image: vehicleType == 'car'
-                        ? AssetImageConvert.carImage
-                        : vehicleType == 'bike'
-                        ? AssetImageConvert.bikeImage
-                        : AssetImageConvert.emptyImage,
-                    fit: BoxFit.cover,
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.start,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                buildText(
+                  licensePlate,
+                  fontSize: 18,
+                  color: AllDesigns.appColor,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
+                ),
+                buildText(
+                  model,
+                  fontSize: 18,
+                  color: isDarkTheme
+                      ? AllDesigns.whiteColor
+                      : AllDesigns.greyShade600Color,
+                  fontWeight: FontWeight.normal,
+                  letterSpacing: 0,
+                ),
+                Container(
+                  height: 100,
+                  width: 150,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    image: DecorationImage(
+                      /// The vehicle's own picture from Odoo; the stock
+                      /// car/bike artwork only when the record has none.
+                      image: provider.vehicleImageBytes != null
+                          ? MemoryImage(provider.vehicleImageBytes!)
+                          : vehicleType == 'car'
+                          ? AssetImageConvert.carImage
+                          : vehicleType == 'bike'
+                          ? AssetImageConvert.bikeImage
+                          : AssetImageConvert.emptyImage,
+                      fit: provider.vehicleImageBytes != null
+                          ? BoxFit.contain
+                          : BoxFit.cover,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              const SizedBox(width: 5),
+              ],
+            ),
 
-              tags.isEmpty
-                  ? Expanded(
-                      child: buildText(
-                        "No Tags",
-                        fontSize: 12,
-                        color: isDarkTheme
-                            ? AllDesigns.red
-                            : AllDesigns.greyShade600Color,
-                        fontWeight: FontWeight.w400,
-                        letterSpacing: 0,
-                      ),
-                    )
-                  : Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: tags.map((tag) {
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
+            /// No tags → nothing at all (no "No Tags" text, no spacer).
+            if (tags.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.start,
+                children: [
+                  const SizedBox(width: 5),
+
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: tags.map((tag) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDarkTheme
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.primaryTint,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.md,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryTint,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.md,
-                                  ),
-                                  border: Border.all(
-                                    color: AppTheme.primaryColor.withOpacity(
-                                      0.35,
-                                    ),
-                                    width: 1,
-                                  ),
-                                ),
-                                child: buildText(
-                                  tag.name,
-                                  fontSize: 12,
-                                  color: AppTheme.primaryColor,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: 0,
+                                border: Border.all(
+                                  color: isDarkTheme
+                                      ? AppTheme.primaryColor
+                                      : AppTheme.primaryColor.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                  width: 1,
                                 ),
                               ),
-                            );
-                          }).toList(),
-                        ),
+                              child: buildText(
+                                tag.name,
+                                fontSize: 12,
+                                color: isDarkTheme
+                                    ? Colors.white
+                                    : AppTheme.primaryColor,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                          );
+                        }).toList(),
                       ),
                     ),
+                  ),
+                ],
+              ),
             ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -769,11 +790,12 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             provider.displayValue(formattedRegistrationDate),
             isDarkTheme,
           ),
-          _plainRow(
-            "Order Date",
-            provider.displayValue(formattedOrderDate),
-            isDarkTheme,
-          ),
+          if (provider.supportsOrderDate)
+            _plainRow(
+              "Order Date",
+              provider.displayValue(formattedOrderDate),
+              isDarkTheme,
+            ),
           _plainRow(
             "Cancellation Date",
             provider.displayValue(formattedCancellationDate),
@@ -793,7 +815,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     child: Text(
       text,
       style: TextStyle(
-        fontSize: 11,
+        fontSize: 13,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.8,
         color: AppTheme.secondaryLabelColor(isDarkTheme),
@@ -829,9 +851,9 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 12,
               height: 1.25,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               color: AppTheme.valueColor(isDarkTheme),
             ),
           ),
@@ -863,80 +885,94 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 40),
-      child: Row(
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: initials != null && !empty
-                  ? AppTheme.primaryColor
-                  : AppTheme.primaryColor.withValues(alpha: 0.1),
-            ),
-            child: initials != null && !empty
-                ? Text(
-                    initials,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  )
-                : buildIcon(icon: icon, color: AppTheme.primaryColor, size: 16),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: AppTheme.secondaryLabelColor(isDarkTheme),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: initials != null && !empty
+                    ? AppTheme.primaryColor
+                    : AppTheme.primaryColor.withValues(alpha: 0.1),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: empty && unassignedPill
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.inputFill(isDarkTheme),
-                        borderRadius: BorderRadius.circular(AppRadius.badge),
-                      ),
-                      child: Text(
-                        "Unassigned",
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontStyle: FontStyle.italic,
-                          color: AppTheme.secondaryLabelColor(isDarkTheme),
-                        ),
+              child: initials != null && !empty
+                  ? Text(
+                      initials,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
                       ),
                     )
-                  : Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.valueColor(isDarkTheme),
-                      ),
+                  : buildIcon(
+                      icon: icon,
+                      color: AppTheme.primaryColor,
+                      size: 16,
                     ),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+
+            /// A non-flex label, like [_plainRow]: wrapped in `Flexible` it split
+            /// the spare width evenly with the value's `Expanded`, and since the
+            /// label never used its half, every row stopped short of the right
+            /// edge (the shorter the label, the bigger the gap). Capped at half
+            /// the row so a narrow screen or large text size shortens it with an
+            /// ellipsis instead of overflowing.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.5),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.secondaryLabelColor(isDarkTheme),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: empty && unassignedPill
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.inputFill(isDarkTheme),
+                          borderRadius: BorderRadius.circular(AppRadius.badge),
+                        ),
+                        child: Text(
+                          "Unassigned",
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            fontStyle: FontStyle.italic,
+                            color: AppTheme.secondaryLabelColor(isDarkTheme),
+                          ),
+                        ),
+                      )
+                    : Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.valueColor(isDarkTheme),
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -950,7 +986,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: FontWeight.w500,
               color: AppTheme.secondaryLabelColor(isDarkTheme),
             ),
@@ -961,7 +997,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               value,
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.valueColor(isDarkTheme),
               ),
@@ -1022,50 +1058,10 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     );
   }
 
-  Widget _infoRow({
-    required List<List<dynamic>> icon,
-    required String text,
-    required bool isDarkTheme,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        buildIcon(
-          icon: icon,
-          onTap: null,
-          color: isDarkTheme
-              ? AllDesigns.whiteColor
-              : AllDesigns.greyShade700Color,
-          size: 20,
-        ),
-        Expanded(
-          child: buildText(
-            color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-            text,
-            fontSize: 12,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _doubleInfoRow({required Widget left, required Widget right}) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: left),
-        Expanded(child: right),
-      ],
-    );
-  }
-
   /// The Tax Info / Model / Note / Attachments pill tabs — shared by the
   /// portrait and landscape bodies so the two can never drift apart.
   Widget _buildTabsRow(BuildContext context, bool isDarkTheme) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return ShadowScrollRow(
       child: Row(
         children: [
           buildWidgetVehicleDetailsLog(
@@ -1138,7 +1134,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildTabsRow(context, isDarkTheme),
-                const SizedBox(height: 12),
+                const SizedBox(height: 0),
                 buildBottomDetailsContainer(
                   context: context,
                   provider: provider,
@@ -1153,6 +1149,10 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
     );
   }
 
+  /// Every tab (Tax Info, Model, Note, Attachments) draws its own header row,
+  /// hairline and body inset, so the card around them must not pad again.
+  bool _tabOwnsPadding(int index) => true;
+
   Widget buildBottomDetailsContainer({
     required BuildContext context,
     required VehiclesDetailsProvider provider,
@@ -1166,9 +1166,9 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       child: MoboCard(
         margin: EdgeInsets.zero,
 
-        /// The Attachments tab lays out its own header/divider/panel
-        /// padding edge to edge, so the card adds none for it.
-        padding: provider.selectedVehicleDetailsIndex == 3
+        /// The Note and Attachments tabs lay out their own header/divider/
+        /// body padding edge to edge, so the card adds none for them.
+        padding: _tabOwnsPadding(provider.selectedVehicleDetailsIndex)
             ? EdgeInsets.zero
             : const EdgeInsets.fromLTRB(20, 10, 20, 15),
         child: Column(
@@ -1176,7 +1176,7 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
           children: [
             Expanded(
               child: Padding(
-                padding: provider.selectedVehicleDetailsIndex == 3
+                padding: _tabOwnsPadding(provider.selectedVehicleDetailsIndex)
                     ? EdgeInsets.zero
                     : const EdgeInsets.only(bottom: 12),
                 child: Column(
@@ -1212,31 +1212,36 @@ class _VehiclesDetailsPageState extends State<VehiclesDetailsPage> {
       onTap: () => provider.setSelectedVehicleDetailsLog(index),
       splashColor: Colors.transparent,
       highlightColor: Colors.transparent,
-      child: Container(
+
+      /// Same pill as the Event app's tab row: transparent with a hairline
+      /// border, 40 tall, solid black (white in dark) when selected.
+      child: AnimatedContainer(
         key: key,
+        duration: const Duration(milliseconds: 100),
+        height: 40,
+        alignment: Alignment.center,
         margin: const EdgeInsets.only(right: 10),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15),
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 7),
         decoration: BoxDecoration(
           color: isSelected
-              ? (isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor)
-              : AppTheme.surface(isDarkTheme),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          boxShadow: AppShadows.card,
-        ),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 100),
-          child: buildText(
-            headText ?? "",
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            color: isSelected
-                ? (isDarkTheme ? AllDesigns.blackColor : AllDesigns.whiteColor)
-                : AppTheme.valueColor(isDarkTheme),
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: 0,
+              ? (isDarkTheme ? Colors.white : Colors.black)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDarkTheme ? Colors.grey[700]! : Colors.black12,
           ),
+        ),
+        child: buildText(
+          headText ?? "",
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          color: isSelected
+              ? (isDarkTheme ? Colors.black : Colors.white)
+              : (isDarkTheme ? Colors.white : Colors.black),
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          letterSpacing: 0,
         ),
       ),
     );
