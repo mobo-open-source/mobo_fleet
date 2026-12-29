@@ -1,3 +1,4 @@
+/// The odometer readings shown on the activity page.
 class ModelActivityOdometerLog {
   final List<OdometerLogItem> records;
 
@@ -12,8 +13,12 @@ class ModelActivityOdometerLog {
   }
 }
 
+/// One odometer reading (`fleet.vehicle.odometer`).
 class OdometerLogItem {
   final int id;
+
+  /// Odoo's computed record name ("vehicle / date").
+  final String name;
   final String date;
   final ListConvert vehicle;
   final ListConvert driver;
@@ -23,6 +28,7 @@ class OdometerLogItem {
 
   const OdometerLogItem({
     required this.id,
+    this.name = "-",
     required this.date,
     required this.vehicle,
     required this.driver,
@@ -34,6 +40,7 @@ class OdometerLogItem {
   factory OdometerLogItem.fromJson(Map<String, dynamic> json) {
     return OdometerLogItem(
       id: json['id'] is int ? json['id'] : 0,
+      name: json['name'] is String ? json['name'] : "-",
       date: json['date']?.toString() ?? "-",
       vehicle: ListConvert.fromJson(json['vehicle_id']),
       driver: ListConvert.fromJson(json['driver_id']),
@@ -44,6 +51,7 @@ class OdometerLogItem {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;

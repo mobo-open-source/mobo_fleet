@@ -1,27 +1,41 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:developer';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_projects/core/designs/custom_designs.dart';
-import 'package:mobo_projects/features/bottom_navigation_bar/bottom_navigation_bar_page.dart';
-import 'package:mobo_projects/features/company/providers/company_provider.dart';
-import 'package:mobo_projects/features/profile/providers/profile_provider.dart';
-import 'package:mobo_projects/features/two_factor_authentication/two_factor_authentication_page.dart';
+import 'package:mobo_projects/features/login/pages/otp_page.dart';
+import 'package:mobo_projects/core/globalkey/global_keys.dart';
 import 'package:mobo_projects/core/providers/clear_provider.dart';
 import 'package:mobo_projects/app_entry.dart';
 import 'package:mobo_projects/features/login/pages/server_setup_screen.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../../../core/models/appsession.dart';
+import '../../../core/exceptions/app_exceptions.dart';
 import '../../../core/services/session_service.dart';
+import '../../../core/utils/database_expiry.dart';
+import '../../../core/utils/server_url_utils.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/biometric_context_service.dart';
+import '../../../shared/widgets/dialogs/common_dialog.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../login/pages/credentials_screen.dart';
+import '../providers/profile_provider.dart';
 import '../../../core/routing/page_transition.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 
-class SwitchAccountWidget extends StatelessWidget {
+/// Lists the saved accounts and switches between them.
+class SwitchAccountWidget extends StatefulWidget {
   const SwitchAccountWidget({super.key});
+
+  @override
+  State<SwitchAccountWidget> createState() => _SwitchAccountWidgetState();
+}
+
+class _SwitchAccountWidgetState extends State<SwitchAccountWidget> {
+  /// Drives the trailing chevron so it flips between the collapsed and
+  /// expanded arrow instead of staying a static down-arrow --
+  /// `ExpansionTile.trailing` overriding the default icon means the tile
+  /// won't auto-rotate it the way it would with no override.
+  bool _isExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -31,52 +45,87 @@ class SwitchAccountWidget extends StatelessWidget {
 
     return Consumer<SessionService>(
       builder: (context, sessionService, child) {
+        final currentSession = sessionService.currentSession;
+
         /// Filter out current user - show only other accounts
-
         final otherAccounts = sessionService.storedAccounts.where((account) {
-          final currentSession = sessionService.currentSession;
           if (currentSession == null) return false;
-          if (account['userId'] == currentSession.userId) return false;
-
           return !_isCurrentAccount(account, sessionService);
-
-          /// ✅ Show all accounts except current one (ANY URL / DB)
-          //  return !isSameUser;
         }).toList();
 
         final accountCount = otherAccounts.length;
 
-        return ExpansionTile(
-          leading: HugeIcon(
-            icon: HugeIcons.strokeRoundedUserSwitch,
-            color: iconColor,
+        /// Base this on the ambient theme instead of a bare ThemeData() -- a
+        /// from-scratch ThemeData carries Flutter's default font (Roboto)
+        /// and default colour scheme, not the app's Manrope text theme. A
+        /// mismatched line-height would make this row a different height
+        /// than the Settings/Logout tiles around it, so its chevron would
+        /// sit on a different horizontal band than theirs.
+        return Theme(
+          data: Theme.of(context).copyWith(
+            dividerColor: Colors.transparent,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
           ),
-          title: const Text(
-            'Switch Accounts',
-            style: TextStyle(fontWeight: FontWeight.w500),
-          ),
-          subtitle: Text(
-            accountCount > 0
-                ? '$accountCount other account${accountCount != 1 ? 's' : ''} available'
-                : 'Add multiple accounts to switch quickly',
-            style: TextStyle(color: subtitleColor),
-          ),
-          children: [
-            if (accountCount == 0)
-              _buildEmptyState(context, sessionService)
-            else
-              ...otherAccounts.map(
-                (account) => _buildAccountTile(
-                  context,
-                  account,
-                  sessionService,
-                  isCurrent: false,
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: const EdgeInsets.only(left: 16, right: 22),
+            onExpansionChanged: (expanded) =>
+                setState(() => _isExpanded = expanded),
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedUserSwitch,
+              size: 22,
+              color: iconColor,
+            ),
 
-                  /// Always false since we filtered out current
-                ),
+            /// A bare Icon, styled like the Settings tile's chevron but
+            /// swapped by hand between the collapsed/expanded arrow --
+            /// overriding `trailing` opts out of ExpansionTile's own
+            /// auto-rotating icon (which measures/positions differently to a
+            /// plain Icon and would put the two chevrons on different
+            /// horizontal bands, which is why this stays a bare Icon rather
+            /// than reverting to the default).
+            trailing: HugeIcon(
+              icon: _isExpanded
+                  ? HugeIcons.strokeRoundedArrowUp01
+                  : HugeIcons.strokeRoundedArrowDown01,
+              size: 20,
+              color: isDark ? Colors.grey[400] : Colors.black54,
+            ),
+            title: Text(
+              'Switch Accounts',
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black87,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
               ),
-            _buildAddAccountButton(context),
-          ],
+            ),
+            subtitle: Text(
+              accountCount > 0
+                  ? '$accountCount other account${accountCount != 1 ? 's' : ''} available'
+                  : 'Add multiple accounts to switch quickly',
+              style: TextStyle(color: subtitleColor),
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            children: [
+              if (accountCount == 0)
+                _buildEmptyState(context, sessionService)
+              else
+                ...otherAccounts.map(
+                  (account) => _buildAccountTile(
+                    context,
+                    account,
+                    sessionService,
+                    isCurrent: false,
+
+                    /// Always false since we filtered out current
+                  ),
+                ),
+              const SizedBox(height: 4),
+              _buildAddAccountButton(context),
+            ],
+          ),
         );
       },
     );
@@ -89,8 +138,15 @@ class SwitchAccountWidget extends StatelessWidget {
     final currentSession = sessionService.currentSession;
     if (currentSession == null) return false;
 
+    /// `serverUrl` is normalized on both sides before comparing -- a raw
+    /// `==` here previously meant the SAME server, saved via two different
+    /// screens (e.g. one with a trailing slash, one without), compared as
+    /// unequal. That let a stale duplicate row for the account you're
+    /// already on fail to match, so it stayed visible as an "other" account
+    /// in its own switch list.
     return account['userId']?.toString() == currentSession.userId.toString() &&
-        account['serverUrl'] == currentSession.serverUrl &&
+        normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+            normalizeServerUrl(currentSession.serverUrl) &&
         account['database'] == currentSession.database;
   }
 
@@ -98,40 +154,42 @@ class SwitchAccountWidget extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         children: [
           Container(
-            width: 60,
-            height: 60,
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: Theme.of(context).primaryColor.withOpacity(0.1),
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: HugeIcon(
+            child: const HugeIcon(
               icon: HugeIcons.strokeRoundedUserAdd01,
-              size: 30,
-              color: Theme.of(context).primaryColor,
+              size: 22,
+              color: AppTheme.primaryColor,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Text(
             'No Other Accounts',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white : Colors.black87,
+              color: isDark ? Colors.white : AppTheme.textPrimary,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             'Add multiple accounts to switch between them quickly',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
+              color: isDark ? Colors.white60 : Colors.black54,
             ),
           ),
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -150,118 +208,152 @@ class SwitchAccountWidget extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         color: isCurrent
-            ? (isDark ? Colors.blue[900]!.withOpacity(0.3) : Colors.blue[50])
+            ? (isDark
+                  ? AppTheme.primaryColor.withValues(alpha: 0.3)
+                  : AppTheme.primaryTint)
             : (isDark ? Colors.grey[800] : Colors.grey[50]),
         border: Border.all(
           color: isCurrent
-              ? (isDark ? Colors.blue[700]! : Colors.blue[300]!)
+              ? AppTheme.primaryColor.withValues(alpha: isDark ? 1 : 0.35)
               : (isDark ? Colors.grey[700]! : Colors.grey[200]!),
           width: isCurrent ? 2 : 1,
         ),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: _buildUserAvatar(account, isCurrent, isDark),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                account['userName'] ?? 'Unknown User',
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
-                  fontSize: 14,
-                  fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+
+      /// The tile needs a Material of its own: this Container's decorated
+      /// background sits above the card Material, so the tile's ink would
+      /// otherwise be painted underneath it and never show.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
+          ),
+          leading: _buildUserAvatar(account, isCurrent, isDark),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  account['userName'] ?? 'Unknown User',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black87,
+                    fontSize: 14,
+                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-            if (isCurrent)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.blue[700] : Colors.blue[600],
-                  borderRadius: BorderRadius.circular(12),
+              if (isCurrent)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle, size: 14, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Current',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            ],
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text(
+                account['database'] ?? 'Unknown Database',
+                style: TextStyle(
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  fontSize: 12,
+                ),
+              ),
+              if (!isCurrent &&
+                  (account['needsReauth']?.toString() == 'true' ||
+                      account['password']?.toString().isEmpty == true))
+                Row(
                   children: [
-                    Icon(Icons.check_circle, size: 14, color: Colors.white),
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 12,
+                      color: StatusColors.orange,
+                    ),
                     const SizedBox(width: 4),
                     Text(
-                      'Current',
+                      'Needs re-authentication',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: StatusColors.orange,
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
-              ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              account['database'] ?? 'Unknown Database',
-              style: TextStyle(
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-                fontSize: 12,
-              ),
-            ),
-            if (!isCurrent &&
-                (account['needsReauth']?.toString() == 'true' ||
-                    account['password']?.toString().isEmpty == true))
-              Row(
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 12,
-                    color: Colors.orange[600],
+            ],
+          ),
+
+          /// Removal lives behind this menu, with a confirmation dialog,
+          /// rather than a swipe gesture. The account in use has no entry to
+          /// offer: signing out is what removes that one.
+          trailing: isCurrent
+              ? null
+              : PopupMenuButton<String>(
+                  position: PopupMenuPosition.under,
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 20,
+                    color: isDark ? Colors.white : Colors.black,
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Needs re-authentication',
-                    style: TextStyle(
-                      color: Colors.orange[600],
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.grey[850] : Colors.white,
+                  surfaceTintColor: Colors.transparent,
+                  onSelected: (value) {
+                    if (value == 'remove') {
+                      _removeAccount(context, account, sessionService);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'remove',
+                      child: Text(
+                        'Remove',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-        trailing: isCurrent
-            ? null
-            : GestureDetector(
-                onTap: isCurrent
-                    ? null
-                    : () async {
-                        await ClearProviders.clearAllProviders(context);
-                        await _switchAccount(context, account, sessionService);
-                      },
-                child: Container(
-                  padding: EdgeInsets.all(10),
-                  child: Text(
-                    "Switch",
-                    style: TextStyle(
-                      color: AllDesigns.appColor,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 13,
-                    ),
-                  ),
+                  ],
                 ),
-              ),
+
+          /// The whole row switches accounts now that "Switch" is no longer
+          /// a separate button — tapping anywhere on a non-current account's
+          /// tile does it, matching the reference app.
+          onTap: isCurrent
+              ? null
+              : () => _switchAccount(context, account, sessionService),
+        ),
       ),
     );
   }
 
   Widget _buildAddAccountButton(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.all(16),
+    return SizedBox(
       width: double.infinity,
+      height: 48,
       child: ElevatedButton.icon(
         onPressed: () {
           /// Use current session's server URL and database like sales_app1
@@ -283,126 +375,220 @@ class SwitchAccountWidget extends StatelessWidget {
             ),
           );
         },
-        icon: const HugeIcon(icon: HugeIcons.strokeRoundedUserAdd01, size: 18),
-        label: const Text('Add Account'),
+        icon: const HugeIcon(
+          icon: HugeIcons.strokeRoundedUserAdd01,
+          size: 18,
+          color: Colors.white,
+        ),
+        label: const Text(
+          'Add Account',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
         style: ElevatedButton.styleFrom(
-          backgroundColor: Theme.of(context).primaryColor,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          backgroundColor: AppTheme.primaryColor,
           foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 16),
         ),
       ),
     );
   }
 
-  /// Before 2FK function code
-
+  /// Switches to [account], or to the screen it still needs: the sign-in form
+  /// or the two-factor code.
+  ///
+  /// Works on the app's navigator instead of [context]: this row may be gone
+  /// before the server answers, and the switch must still finish or say why
+  /// it did not.
   Future<void> _switchAccount(
     BuildContext context,
     Map<String, dynamic> account,
     SessionService sessionService,
   ) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
 
     final needsReauth = account['needsReauth']?.toString() == 'true';
     final hasEmptyPassword = account['password']?.toString().isEmpty == true;
 
     if (needsReauth || hasEmptyPassword) {
-      Navigator.push(
-        context,
-        dynamicRoute(
-          context,
-          CredentialsScreen(
-            url: account['serverUrl'] ?? '',
-            database: account['database'] ?? '',
-            prefilledUsername: account['username'] ?? account['userName'],
-          ),
-        ),
-      );
+      _openSignIn(navigator, account);
       return;
     }
 
-    showDialog(
+    final clearProviders = ClearProviders.capture(context);
+    if (context.read<ProfileProvider>().hasPendingUpdates) {
+      final goOn = await CommonDialog.confirm(
+        context,
+        title: 'Switch Account',
+        message:
+            'Profile changes that are not sent to Odoo yet will be lost. '
+            'Do you want to switch anyway?',
+        confirmText: 'Switch',
+        cancelText: 'Cancel',
+      );
+      if (goOn != true || !navigator.mounted) return;
+    }
+
+    final progress = _progressRoute(navigator.context);
+    navigator.push(progress);
+
+    try {
+      await _performDirectAccountSwitch(
+        navigator,
+        account,
+        sessionService,
+        clearProviders,
+      );
+    } catch (e) {
+      if (!navigator.mounted) return;
+      if (progress.isActive) navigator.removeRoute(progress);
+
+      final errorMsg = e.toString().toLowerCase();
+
+      /// The account's database has expired. The user is still signed in as
+      /// the account they switched from (nothing was adopted), so there is
+      /// no screen to navigate back to — just explain it, and check this
+      /// before the text-matching below, since the message contains words
+      /// those parsers key on.
+      if (e is DatabaseExpiredException) {
+        CustomSnackbar.showError(
+          navigator.context,
+          DatabaseExpiredException.message,
+        );
+        return;
+      }
+
+      /// A portal user can't use this app — say so rather than bouncing the
+      /// user to a sign-in screen that would refuse them again.
+      if (e is PortalUserException) {
+        _showErrorDialog(navigator.context, 'Access Denied', e.message);
+        return;
+      }
+
+      /// The account has 2FA and its stored session is no longer usable, so a
+      /// password alone can't finish the switch — go to the TOTP screen to
+      /// enter a code.
+      if (isTwoFactorChallenge(e) ||
+          errorMsg.contains('two-factor') ||
+          errorMsg.contains('totp') ||
+          errorMsg.contains('token_expired')) {
+        await _promptForTotp(navigator, account, sessionService);
+        return;
+      }
+
+      /// Bad / missing credentials: the sign-in screen, pre-filled for this
+      /// account.
+      if (errorMsg.contains('authentication') ||
+          errorMsg.contains('password') ||
+          errorMsg.contains('credentials') ||
+          errorMsg.contains('access denied')) {
+        _openSignIn(navigator, account);
+        return;
+      }
+
+      _showErrorDialog(
+        navigator.context,
+        'Switch Failed',
+        _parseAccountSwitchError(e.toString()),
+      );
+    }
+  }
+
+  void _openSignIn(NavigatorState navigator, Map<String, dynamic> account) {
+    navigator.push(
+      dynamicRoute(
+        navigator.context,
+        CredentialsScreen(
+          url: account['serverUrl'] ?? '',
+          database: account['database'] ?? '',
+          prefilledUsername: account['username'] ?? account['userName'],
+        ),
+      ),
+    );
+  }
+
+  /// The "Switching Account..." dialog. Back does not close it: the switch
+  /// would go on behind it.
+  DialogRoute<void> _progressRoute(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: Theme.of(context).primaryColor),
-              const SizedBox(height: 16),
-              Text(
-                'Switching Account...',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.white : Colors.black87,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: Dialog(
+          backgroundColor: isDark ? Colors.grey[900] : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: Theme.of(ctx).primaryColor),
+                const SizedBox(height: 16),
+                Text(
+                  'Switching Account...',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
 
-    try {
-      await _performDirectAccountSwitch(context, account, sessionService);
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.pop(context);
-        final errorMsg = e.toString().toLowerCase();
-        if (errorMsg.contains('two-factor') ||
-            errorMsg.contains('totp') ||
-            errorMsg.contains('token_expired') ||
-            (errorMsg.contains('null') && errorMsg.contains('subtype'))) {
-          /// Handle 2FA redirect logic
-          final username =
-              account['username']?.toString() ??
-              account['userName']?.toString();
-          final result = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TwoFactorAuthenticationPage(
-                serverUrl: account['serverUrl'],
-                database: account['database'],
-                addaccount: true,
-                username: username ?? '',
-                password: account['password'] ?? '',
-                protocol: 'https://',
+  /// Sends the user to the TOTP screen for [account], pre-filled with its
+  /// stored credentials, so a 2FA switch can be completed with a code instead
+  /// of a full sign-in.
+  Future<void> _promptForTotp(
+    NavigatorState navigator,
+    Map<String, dynamic> account,
+    SessionService sessionService,
+  ) async {
+    final password = await sessionService.retrievePassword(account) ?? '';
+    if (!navigator.mounted) return;
 
-                /// Assuming https or extract from url
-              ),
-            ),
-          );
-          if (result == true) {
-            if (context.mounted) {
-              ClearProviders.clearAllProviders(context);
-            }
-          }
-          return;
-        }
+    final serverUrl = account['serverUrl']?.toString() ?? '';
+    final username =
+        account['username']?.toString() ?? account['userName']?.toString();
 
-        if (errorMsg.contains('authentication') ||
-            errorMsg.contains('password') ||
-            errorMsg.contains('credentials')) {
-          Navigator.push(
-            context,
-            dynamicRoute(context, BottomNavigationBarPage()),
-          );
-        } else {
-          _showErrorDialog(
-            context,
-            'Switch Failed',
-            _parseAccountSwitchError(e.toString()),
-          );
-        }
-      }
+    /// A verified code signs in and opens the app from there; what comes back
+    /// here is only ever a reason it did not.
+    final result = await navigator.push<Object?>(
+      MaterialPageRoute(
+        builder: (_) => TotpPage(
+          serverUrl: serverUrl,
+          database: account['database']?.toString() ?? '',
+          addaccount: true,
+          username: username ?? '',
+          password: password,
+          protocol: serverUrl.startsWith('http://') ? 'http://' : 'https://',
+        ),
+      ),
+    );
+    if (!navigator.mounted) return;
+    if (result == TotpRejection.databaseExpired) {
+      /// Verified, but the database has expired: nothing was saved, and the
+      /// user is still signed in as before — so a snackbar, not a screen.
+      CustomSnackbar.showError(
+        navigator.context,
+        DatabaseExpiredException.message,
+      );
+    } else if (result is String && result.isNotEmpty) {
+      CustomSnackbar.showError(navigator.context, result);
     }
   }
 
@@ -411,49 +597,33 @@ class SwitchAccountWidget extends StatelessWidget {
     Map<String, dynamic> account,
     SessionService sessionService,
   ) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Remove Account',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
-        content: Text(
+    /// The app's standard confirmation dialog (two-button footer: outlined
+    /// Cancel, filled action, both 48 high) rather than a hand-built
+    /// AlertDialog with its own button styling.
+    final confirmed = await CommonDialog.confirm(
+      context,
+      title: 'Remove Account',
+      message:
           'Are you sure you want to remove ${account['userName']} from your saved accounts?',
-          style: TextStyle(color: isDark ? Colors.grey[300] : Colors.grey[700]),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red[600],
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      destructive: true,
+      icon: HugeIcons.strokeRoundedUserRemove01,
     );
 
     if (confirmed == true) {
+      /// Matched on all three keys: the same user id can exist on another
+      /// server or database, and removing the wrong row would be silent.
+      /// `serverUrl` is normalized on both sides for the same reason as
+      /// `_isCurrentAccount` above -- a raw `==` can fail to match a legacy,
+      /// differently-formatted duplicate row for what is otherwise the
+      /// identical account.
       final accountIndex = sessionService.storedAccounts.indexWhere(
-        (stored) => stored['userId'] == account['userId'],
+        (stored) =>
+            stored['userId']?.toString() == account['userId']?.toString() &&
+            normalizeServerUrl(stored['serverUrl']?.toString() ?? '') ==
+                normalizeServerUrl(account['serverUrl']?.toString() ?? '') &&
+            stored['database'] == account['database'],
       );
 
       if (accountIndex != -1) {
@@ -475,9 +645,6 @@ class SwitchAccountWidget extends StatelessWidget {
     bool isCurrent,
     bool isDark,
   ) {
-    final serverUrl = account['serverUrl'] as String?;
-    final userId = account['userId'];
-
     return Container(
       width: 40,
       height: 40,
@@ -488,77 +655,42 @@ class SwitchAccountWidget extends StatelessWidget {
           width: 2,
         ),
       ),
-      child: ClipOval(
-        child: _buildAvatarImage(serverUrl, userId, isCurrent, isDark, account),
-      ),
+      child: ClipOval(child: _buildAvatarImage(isDark, account)),
     );
   }
 
-  Widget _buildAvatarImage(
-    String? serverUrl,
-    dynamic userId,
-    bool isCurrent,
-    bool isDark, [
-    Map<String, dynamic>? account,
-  ]) {
-    /// Prefer stored base64 image if available
-    final imageBase64 = account != null
-        ? account['imageBase64'] as String?
-        : null;
-    if (imageBase64 != null && imageBase64.isNotEmpty) {
-      try {
-        return Image.memory(
-          const Base64Decoder().convert(imageBase64),
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) {
-            return _buildDefaultAvatarIcon(isDark);
-          },
-        );
-      } catch (e) {}
-    }
+  /// The photo saved with the account, otherwise its initials. Nothing is
+  /// asked from the server: the account is not signed in, and its session id
+  /// must not leave the phone for a picture.
+  Widget _buildAvatarImage(bool isDark, Map<String, dynamic> account) {
+    final photo = _storedPhoto(account);
+    if (photo == null) return _buildDefaultAvatar(isDark, account);
 
-    if (serverUrl == null || userId == null) {
-      return _buildDefaultAvatar(isCurrent, isDark, account);
-    }
-
-    /// Try avatar URL
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final avatarUrl =
-        '$serverUrl/web/image?model=res.users&id=$userId&field=image_128&unique=$timestamp';
-
-    return CachedNetworkImage(
-      imageUrl: avatarUrl,
+    return Image.memory(
+      photo,
       fit: BoxFit.cover,
-      fadeInDuration: const Duration(milliseconds: 200),
-      placeholder: (context, url) {
-        return Container(
-          color: isDark ? Colors.grey[700] : Colors.grey[100],
-          child: HugeIcon(
-            icon: HugeIcons.strokeRoundedUser,
-            size: 20,
-            color: isDark ? Colors.grey[400] : Colors.grey[600],
-          ),
-        );
-      },
-      errorWidget: (context, url, error) {
-        return _buildDefaultAvatar(isCurrent, isDark, account);
-      },
+      errorBuilder: (_, _, _) => _buildDefaultAvatar(isDark, account),
     );
   }
 
-  Widget _buildDefaultAvatar(
-    bool isCurrent,
-    bool isDark, [
-    Map<String, dynamic>? account,
-  ]) {
-    final userName = account?['userName'] as String?;
-    if (userName != null && userName.isNotEmpty) {
-      final initials = _getUserInitials(userName);
+  Uint8List? _storedPhoto(Map<String, dynamic> account) {
+    final photo = account['imageBase64'];
+    if (photo is! String || photo.isEmpty) return null;
+    try {
+      return base64Decode(photo);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Widget _buildDefaultAvatar(bool isDark, Map<String, dynamic> account) {
+    final userName = account['userName']?.toString() ?? '';
+    if (userName.trim().isNotEmpty) {
       return Container(
         color: isDark ? Colors.grey[700] : Colors.grey[100],
         child: Center(
           child: Text(
-            initials,
+            _getUserInitials(userName),
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -579,118 +711,83 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildDefaultAvatarIcon(bool isDark) {
-    return HugeIcon(
-      icon: HugeIcons.strokeRoundedUserCircle02,
-      size: 35,
-      color: isDark ? Colors.grey[400] : Colors.grey[600],
-    );
-  }
-
   String _getUserInitials(String userName) {
-    final parts = userName.trim().split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    } else if (parts.isNotEmpty && parts[0].isNotEmpty) {
-      return parts[0].substring(0, 1).toUpperCase();
-    }
-    return 'U';
+    final parts = userName.trim().split(RegExp(r'\s+'));
+    return parts
+        .take(2)
+        .map((part) => part.characters.first)
+        .join()
+        .toUpperCase();
   }
 
+  /// Signs in to [account] and only then lets go of the current one: until the
+  /// new session is in hand, a failure leaves the user where they were.
   Future<void> _performDirectAccountSwitch(
-    BuildContext context,
+    NavigatorState navigator,
     Map<String, dynamic> account,
     SessionService sessionService,
+    VoidCallback clearProviders,
   ) async {
     final biometricContext = BiometricContextService();
     biometricContext.startAccountOperation('account_switch');
 
     try {
-      final password = await sessionService
-          .retrievePasswordWithMultiplePatterns(account);
-
       final username =
           account['username']?.toString() ?? account['userName']?.toString();
+      final serverUrl = account['serverUrl']?.toString() ?? '';
+      final database = account['database']?.toString() ?? '';
 
-      /// Try to retrieve password
+      /// A saved password is optional here: the stored session below needs
+      /// none, which is what makes switching into a 2FA account possible.
+      final password = await sessionService.retrievePassword(account) ?? '';
 
-      if (password == null || password.isEmpty) {
-        throw Exception('No password found for account');
-      }
-
-      ///.................. new added to clear the company selection
-
-      final newSession = await OdooSessionManager.authenticate(
-        serverUrl: account['serverUrl'],
-        database: account['database'],
-        username: username ?? '',
+      /// Prefer the session this account already holds over a fresh login.
+      ///
+      /// A 2FA account that has cleared its TOTP challenge once must not be
+      /// sent back through it just because the app switched away and back:
+      /// Odoo trusts the session, not the credentials, so an RPC `authenticate`
+      /// would raise the challenge again every time. Falls through to the
+      /// password login when that session is gone — at which point the
+      /// challenge really is required again.
+      AppSessionData? newSession = await OdooSessionManager.resumeStoredSession(
+        serverUrl: serverUrl,
+        database: database,
+        sessionId: account['sessionId']?.toString(),
         password: password,
-      );
-      if (newSession == null) throw Exception('Authentication failed');
-
-      final client = await OdooSessionManager.getClientEnsured();
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        context.read<CompanyProvider>().initialize();
-        context.read<ProfileProvider>().fetchUserProfile();
-      });
-
-      final userCompanies = await OdooSessionManager.getAllowedCompaniesList();
-      final selectedCompany = newSession.companyId;
-
-      final fixedSession = newSession.copyWith(
-        selectedCompanyId: selectedCompany,
-        allowedCompanyIds: newSession.allowedCompanyIds,
+        expectedUserId: int.tryParse(
+          account['userId']?.toString() ?? account['id']?.toString() ?? '',
+        ),
       );
 
-      await fixedSession.saveToPrefs();
-      await OdooSessionManager.updateSession(fixedSession);
-      sessionService.updateSession(fixedSession);
-
-      ClearProviders.clearAllProviders(context);
-
-      if (!context.mounted) return;
-
-      Navigator.pop(context);
-
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const AppEntry()),
-        (_) => false,
-      );
-
-      biometricContext.endAccountOperation('account_switch');
-    } catch (e) {
-      biometricContext.endAccountOperation('account_switch');
-      final baseurl = account['serverUrl'];
-      final protocol = baseurl.startsWith("https://") ? "https://" : "https://";
-
-      final msg = e.toString().toLowerCase();
-      final password = await sessionService
-          .retrievePasswordWithMultiplePatterns(account);
-
-      if (password == null || password.isEmpty) {
-        throw Exception('No password found for account');
-      }
-      if (msg.contains('type \'null\'') &&
-          msg.contains('map<string') &&
-          !msg.contains('html') &&
-          !msg.contains('502') &&
-          !msg.contains('timeout')) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => TwoFactorAuthenticationPage(
-              protocol: protocol,
-              serverUrl: baseurl,
-              database: account['database'],
-              username: account['username'],
-              password: password,
-              addaccount: true,
-            ),
-          ),
+      if (newSession == null) {
+        if (password.isEmpty) {
+          throw Exception('No password found for account');
+        }
+        newSession = await OdooSessionManager.authenticate(
+          serverUrl: serverUrl,
+          database: database,
+          username: username ?? '',
+          password: password,
         );
       }
+      if (newSession == null) throw Exception('Authentication failed');
+
+      /// The outgoing account's cached profile, queued offline changes and
+      /// company selection go before the new session is live, so none of it can
+      /// be shown or sent to the incoming database.
+      await OdooSessionManager.clearAccountScopedState();
+      await OdooSessionManager.updateSession(newSession);
+      clearProviders();
+
+      if (!navigator.mounted) return;
+
+      /// `AppEntry` loads the companies and the profile itself once it is up.
+      navigator.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const AppEntry(skipBiometric: true)),
+        (_) => false,
+      );
+    } finally {
+      biometricContext.endAccountOperation('account_switch');
     }
   }
 
@@ -736,20 +833,22 @@ class SwitchAccountWidget extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
         title: Row(
           children: [
             Container(
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: Colors.red.shade50,
+                color: StatusColors.red.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.error_outline_rounded,
                 size: 24,
-                color: Colors.red.shade400,
+                color: StatusColors.red,
               ),
             ),
             const SizedBox(width: 12),

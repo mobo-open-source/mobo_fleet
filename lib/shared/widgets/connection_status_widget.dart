@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Says that the device is offline or the server unreachable, with a retry button.
 class ConnectionStatusWidget extends StatelessWidget {
   final bool serverUnreachable;
   final VoidCallback? onRetry;
@@ -28,16 +30,16 @@ class ConnectionStatusWidget extends StatelessWidget {
               height: 80,
               decoration: BoxDecoration(
                 color: isDark
-                    ? Colors.red[900]!.withOpacity(0.2)
-                    : Colors.red[50],
+                    ? StatusColors.red.withValues(alpha: 0.2)
+                    : StatusColors.red.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: HugeIcon(icon:
-                serverUnreachable
+              child: HugeIcon(
+                icon: serverUnreachable
                     ? HugeIcons.strokeRoundedWifiDisconnected02
                     : HugeIcons.strokeRoundedAlert02,
                 size: 40,
-                color: isDark ? Colors.red[300] : Colors.red[700],
+                color: isDark ? StatusColors.errorIcon : StatusColors.red,
               ),
             ),
             const SizedBox(height: 24),

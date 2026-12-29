@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 import 'dart:convert';
 
+import 'package:mobo_projects/models/partner_name.dart';
+
+/// The vendors offered by the forms' pickers.
 class ModelVendorsList {
   final int length;
   final List<VendorItem> records;
@@ -17,6 +20,7 @@ class ModelVendorsList {
   }
 }
 
+/// One vendor (`res.partner`).
 class VendorItem {
   final int id;
   final String name;
@@ -42,7 +46,7 @@ class VendorItem {
     return VendorItem(
       id: json['id'] ?? 0,
 
-      name: json['complete_name'] ?? json['name'] ?? "-",
+      name: partnerName(json) ?? "-",
 
       phone: (json['phone'] == null || json['phone'] == false)
           ? "-"
@@ -67,6 +71,7 @@ class VendorItem {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;

@@ -1,7 +1,9 @@
-import 'dart:developer';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/odoo_server_database.dart';
 import '../services/secure_storage_service.dart';
+import '../services/session_store.dart';
+import '../utils/server_url_utils.dart';
 
 /// Extended session model with app-specific metadata
 class AppSessionData {
@@ -55,9 +57,23 @@ class AppSessionData {
     );
   }
 
+  /// Secure-storage key of one account's password.
+  ///
+  /// Scoped to server, database and login: `admin` is user id 2 on nearly
+  /// every Odoo database, so a key made of the login or the id alone is shared
+  /// by unrelated accounts, and one server would be sent another's password.
+  static String passwordKey({
+    required String serverUrl,
+    required String database,
+    required String userLogin,
+  }) =>
+      'session_password::${normalizeServerUrl(serverUrl)}::$database::$userLogin';
+
+  /// Persists the session to preferences, and its id and the password to
+  /// secure storage.
   Future<void> saveToPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('sessionId', odooSession.id);
+    await SessionStore.saveCurrent(odooSession.id);
     await prefs.setString('userLogin', odooSession.userLogin);
     await prefs.setString('database', database);
     await prefs.setString('serverUrl', serverUrl);
@@ -83,24 +99,30 @@ class AppSessionData {
     );
     await prefs.setBool('isLoggedIn', true);
 
+    /// Remember which database this server was signed into, for servers that
+    /// hide their database list.
+    await OdooServerDatabase.rememberDatabase(serverUrl, database);
+
     /// Store password in secure storage
     await SecureStorageService.instance.storePassword(
-      'session_password_username_${odooSession.userLogin}',
-      password,
-    );
-    await SecureStorageService.instance.storePassword(
-      'session_password_${odooSession.userId}',
+      passwordKey(
+        serverUrl: serverUrl,
+        database: database,
+        userLogin: odooSession.userLogin,
+      ),
       password,
     );
   }
 
+  /// The session saved by [saveToPrefs], or null when no one is signed in.
   static Future<AppSessionData?> fromPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
       if (!isLoggedIn) return null;
 
-      final sessionId = prefs.getString('sessionId');
+      final storedId = await SessionStore.current();
+      final sessionId = storedId.isEmpty ? null : storedId;
 
       final userLogin = prefs.getString('userLogin');
       final database = prefs.getString('database');
@@ -120,22 +142,21 @@ class AppSessionData {
       }
 
       /// Load password from secure storage
-      String? password = await SecureStorageService.instance.getPassword(
-        'session_password_username_$userLogin',
+      final password = await _readPassword(
+        serverUrl: serverUrl,
+        database: database!,
+        userLogin: userLogin!,
+        userId: userId!,
       );
-      if (password == null || password.isEmpty) {
-        password = await SecureStorageService.instance.getPassword(
-          'session_password_$userId',
-        );
-      }
-      if (password == null || password.isEmpty) return null;
 
       DateTime? expiresAt;
       final expiresAtStr = prefs.getString('expiresAt');
       if (expiresAtStr != null && expiresAtStr.isNotEmpty) {
         try {
           expiresAt = DateTime.parse(expiresAtStr);
-        } catch (_) {}
+        } catch (_) {
+          // An unreadable date counts as no date.
+        }
       }
 
       int? companyId;
@@ -154,31 +175,68 @@ class AppSessionData {
 
       final odooSession = OdooSession(
         id: sessionId!,
-        userId: userId!,
+        userId: userId,
         partnerId: 0,
 
         /// Will be updated on next auth
         companyId: companyId ?? 0,
         allowedCompanies: [],
-        userLogin: userLogin!,
+        userLogin: userLogin,
         userName: '',
         userLang: 'en_US',
         userTz: 'UTC',
         isSystem: false,
-        dbName: database!,
-        serverVersion: serverVersion!,
+        dbName: database,
+        serverVersion: serverVersion ?? '',
       );
 
       return AppSessionData(
         odooSession: odooSession,
         password: password,
         serverUrl: serverUrl,
-        database: database!,
+        database: database,
         expiresAt: expiresAt,
         selectedCompanyId: companyId,
         allowedCompanyIds: allowed,
         isStockUser: isStockUser,
       );
-    } catch (e) {}
+    } catch (_) {
+      // Unreadable storage counts as signed out.
+      return null;
+    }
+  }
+
+  /// The active account's password. One an older version stored under the
+  /// login or user id alone is moved to [passwordKey] on first read. Empty
+  /// when there is none: the session id alone still signs the user in.
+  static Future<String> _readPassword({
+    required String serverUrl,
+    required String database,
+    required String userLogin,
+    required int userId,
+  }) async {
+    final storage = SecureStorageService.instance;
+    final key = passwordKey(
+      serverUrl: serverUrl,
+      database: database,
+      userLogin: userLogin,
+    );
+    final password = await storage.getPassword(key);
+    if (password != null && password.isNotEmpty) return password;
+
+    final oldKeys = [
+      'session_password_username_$userLogin',
+      'session_password_$userId',
+    ];
+    var found = '';
+    for (final oldKey in oldKeys) {
+      if (found.isEmpty) found = await storage.getPassword(oldKey) ?? '';
+    }
+    if (found.isEmpty) return '';
+    await storage.storePassword(key, found);
+    for (final oldKey in oldKeys) {
+      await storage.deletePassword(oldKey);
+    }
+    return found;
   }
 }

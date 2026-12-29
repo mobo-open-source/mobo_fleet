@@ -2,7 +2,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_projects/core/utils/safe_image_bytes.dart';
 
+/// The user's photo, name and email.
 class ProfileHeaderCard extends StatelessWidget {
   final String name;
   final String email;
@@ -27,19 +29,24 @@ class ProfileHeaderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    double rs(double size) {
-      final w = MediaQuery.of(context).size.width;
-      final scale = (w / 390.0).clamp(0.85, 1.2);
-      return size * scale;
-    }
 
-    Widget photoWidget = avatar != null
+    /// Odoo's `image_1920` returns `false` (not simply absent) when unset,
+    /// and a stale/truncated sync can leave a few garbage bytes behind
+    /// either way — both read as "non-null" to a bare `!= null` check, but
+    /// neither decodes as an image, which throws an uncaught "Invalid image
+    /// data" exception on every frame if handed straight to `Image.memory`.
+    final safeAvatar = safeImageBytes(avatar);
+
+    /// `backgroundImage` previously duplicated this same (unguarded) decode
+    /// underneath the `Image.memory` below — the two are the same size and
+    /// perfectly overlap, so the background was always fully hidden and
+    /// only existed as a second place for a bad avatar to throw.
+    Widget photoWidget = safeAvatar != null
         ? CircleAvatar(
             radius: 34,
-            backgroundImage: MemoryImage(avatar!),
             child: ClipOval(
               child: Image.memory(
-                avatar!,
+                safeAvatar,
                 width: 68,
                 height: 68,
                 fit: BoxFit.cover,
@@ -76,7 +83,7 @@ class ProfileHeaderCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 16,
             spreadRadius: 2,
             offset: const Offset(0, 6),
@@ -116,7 +123,7 @@ class ProfileHeaderCard extends StatelessWidget {
                           border: Border.all(color: Colors.white, width: 2),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.15),
+                              color: Colors.black.withValues(alpha: 0.15),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
                             ),
@@ -143,7 +150,7 @@ class ProfileHeaderCard extends StatelessWidget {
                   name,
                   style: GoogleFonts.manrope(
                     color: Colors.white,
-                    fontSize: rs(18),
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.5,
                     height: 1.2,
@@ -157,7 +164,7 @@ class ProfileHeaderCard extends StatelessWidget {
                     email,
                     style: GoogleFonts.manrope(
                       color: Colors.white,
-                      fontSize: rs(14),
+                      fontSize: 14,
                       fontWeight: FontWeight.w400,
                       letterSpacing: 0.7,
                       height: 1.2,

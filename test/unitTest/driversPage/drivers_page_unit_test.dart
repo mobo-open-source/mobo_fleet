@@ -1,17 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
+import '../../helpers/fake_odoo.dart';
 import 'drivers_page_unit_test_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late FakeOdoo odoo;
   late TestDriversProvider provider;
 
-  setUp(() {
+  setUp(() async {
+    odoo = await FakeOdoo.start();
+    odoo.on('res.partner', 'search_read', (_) => []);
     provider = TestDriversProvider();
   });
 
-  tearDown(() {
+  tearDown(() async {
     provider.dispose();
+    await odoo.stop();
   });
 
   group("Drivers Page Unit Tests", () {

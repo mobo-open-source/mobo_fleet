@@ -1,3 +1,4 @@
+/// The vehicles offered by the forms' pickers.
 class ModelVehicleList {
   final int length;
   final List<VehicleItem> records;
@@ -14,6 +15,7 @@ class ModelVehicleList {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;
@@ -43,6 +45,7 @@ class ListConvert {
   }
 }
 
+/// One vehicle (`fleet.vehicle`).
 class VehicleItem {
   int id;
   final bool active;
@@ -139,6 +142,7 @@ class VehicleItem {
   }
 }
 
+/// A tag on a vehicle.
 class TagItem {
   final int id;
   final String name;
@@ -151,6 +155,31 @@ class TagItem {
       id: json['id'] ?? 0,
       name: json['display_name']?.toString() ?? "-",
       color: json['color'] ?? 0,
+    );
+  }
+}
+
+/// A `fleet.vehicle.model` record (brand + model), as chosen in the vehicle
+/// form's Model field — distinct from [VehicleItem], an actual vehicle.
+class VehicleModelItem {
+  final int id;
+  final String name;
+  final String vehicleType;
+
+  const VehicleModelItem({
+    required this.id,
+    required this.name,
+    required this.vehicleType,
+  });
+
+  factory VehicleModelItem.fromJson(Map<String, dynamic> json) {
+    final type = json['vehicle_type'];
+    return VehicleModelItem(
+      id: json['id'] as int,
+      name: (json['display_name'] ?? json['name'] ?? '-').toString(),
+      vehicleType: (type == null || type == false)
+          ? ''
+          : type.toString().toLowerCase(),
     );
   }
 }

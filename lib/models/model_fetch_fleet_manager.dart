@@ -1,4 +1,4 @@
-
+/// The users who can be chosen as a vehicle's fleet manager.
 class ModelFetchFleetManager {
   final int length;
   final List<UserRecord> records;
@@ -15,6 +15,7 @@ class ModelFetchFleetManager {
   }
 }
 
+/// One Odoo user (`res.users`).
 class UserRecord {
   final int id;
   final String? avatar128;

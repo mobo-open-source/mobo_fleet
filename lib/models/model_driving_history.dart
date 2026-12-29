@@ -1,5 +1,6 @@
-import 'package:intl/intl.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
 
+/// Who drove which vehicle, and when.
 class ModelDrivingHistory {
   ModelDrivingHistory({required this.length, required this.records});
 
@@ -21,7 +22,7 @@ class ModelDrivingHistory {
   };
 }
 
-
+/// One period a driver had a vehicle.
 class Record {
   Record({
     required this.id,
@@ -85,13 +86,12 @@ class Record {
 
   /// UI-safe helpers
   String get safeDateStart =>
-      dateStart == null ? "-" : DateFormat('dd MMM yyyy').format(dateStart!);
+      dateStart == null ? "-" : AppDate.format(dateStart);
 
-  String get safeDateEnd =>
-      dateEnd == null ? "-" : DateFormat('dd MMM yyyy').format(dateEnd!);
+  String get safeDateEnd => dateEnd == null ? "-" : AppDate.format(dateEnd);
 }
 
-
+/// The id and name of a linked record.
 class Id {
   Id({required this.id, required this.displayName});
 
@@ -102,15 +102,13 @@ class Id {
     return Id(
       id: json["id"] ?? 0,
       displayName:
-      (json["display_name"] == null || json["display_name"] == false)
+          (json["display_name"] == null || json["display_name"] == false)
           ? "-"
           : json["display_name"],
     );
   }
 
-  Map<String, dynamic> toJson() =>
-      {"id": id, "display_name": displayName};
+  Map<String, dynamic> toJson() => {"id": id, "display_name": displayName};
 
   String get safeName => displayName.isEmpty ? "-" : displayName;
 }
-
