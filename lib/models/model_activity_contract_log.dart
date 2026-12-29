@@ -1,3 +1,4 @@
+/// The contracts shown on the activity page.
 class ModelActivityContractLog {
   final int length;
   final List<VehicleContractItem> records;
@@ -14,6 +15,7 @@ class ModelActivityContractLog {
   }
 }
 
+/// One contract (`fleet.vehicle.log.contract`).
 class VehicleContractItem {
   final int id;
   final bool active;
@@ -28,6 +30,9 @@ class VehicleContractItem {
   final ListConvert purchaserEmployee;
   final double costGenerated;
   final String costFrequency;
+
+  /// Code of the currency [costGenerated] is in, such as `EUR`.
+  final String currency;
   final String state;
   final bool hasOpenContract;
 
@@ -45,6 +50,7 @@ class VehicleContractItem {
     required this.purchaserEmployee,
     required this.costGenerated,
     required this.costFrequency,
+    this.currency = "-",
     required this.state,
     required this.hasOpenContract,
   });
@@ -64,12 +70,14 @@ class VehicleContractItem {
       purchaserEmployee: ListConvert.fromJson(json['purchaser_employee_id']),
       costGenerated: (json['cost_generated'] as num?)?.toDouble() ?? 0.0,
       costFrequency: json['cost_frequency']?.toString() ?? "-",
+      currency: ListConvert.fromJson(json['currency_id']).name,
       state: json['state']?.toString() ?? "-",
       hasOpenContract: json['has_open_contract'] ?? false,
     );
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;

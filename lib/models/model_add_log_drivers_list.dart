@@ -1,3 +1,6 @@
+import 'package:mobo_projects/models/partner_name.dart';
+
+/// The drivers offered when a log is added.
 class ModelAddLogDriversList {
   final int length;
   final List<DriverItem> records;
@@ -14,6 +17,7 @@ class ModelAddLogDriversList {
   }
 }
 
+/// One driver (`res.partner`).
 class DriverItem {
   final int id;
   final String name;
@@ -32,14 +36,14 @@ class DriverItem {
   factory DriverItem.fromJson(Map<String, dynamic> json) {
     return DriverItem(
       id: json['id'] ?? 0,
-      name: json['name']?.toString() ?? "-",
+      name: partnerName(json) ?? "-",
       phone: (json['phone'] == null || json['phone'] == false)
           ? "-"
           : json['phone'].toString(),
       email: (json['email'] == null || json['email'] == false)
           ? "-"
           : json['email'].toString(),
-      avatar128: json['avatar_128']?.toString(),
+      avatar128: json['avatar_128'] is String ? json['avatar_128'] : null,
     );
   }
 }

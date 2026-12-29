@@ -6,19 +6,19 @@ class TestActivityProvider extends ActivityPageProvider {
   bool fetchOdometer = false;
   bool fetchContract = false;
 
-  void ServiceTotalCount(int value) {
+  void serviceTotal(int value) {
     setServiceTotalCountForTest(value);
   }
 
-  void FuelTotalCount(int value) {
+  void fuelTotal(int value) {
     setFuelTotalCountForTest(value);
   }
 
-  void ContracTotalcount(int value) {
+  void contractTotal(int value) {
     setContractTotalCountForTest(value);
   }
 
-  void OdometerTotalCount(int value) {
+  void odometerTotal(int value) {
     setOdometerTotalCountForTest(value);
   }
 

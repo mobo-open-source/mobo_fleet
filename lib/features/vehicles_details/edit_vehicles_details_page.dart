@@ -1,28 +1,48 @@
 import 'dart:convert';
-import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:loading_animation_widget/loading_animation_widget.dart';
+import 'package:mobo_projects/shared/widgets/buttons/mobo_submit_button.dart';
 import 'package:mobo_projects/core/designs/custom_designs.dart';
 import 'package:mobo_projects/core/designs/widget_snackbar.dart';
-import 'package:mobo_projects/features/vehicles_details/fetch_fleet_manager.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
+import 'package:mobo_projects/core/utils/safe_image_bytes.dart';
 
 import 'package:mobo_projects/models/model_fetch_fleet_manager.dart';
 import 'package:mobo_projects/models/model_fetch_vehicle_category.dart';
 import 'package:mobo_projects/features/dashboard/dashboard_provider.dart';
+import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
+import 'package:mobo_projects/features/vehicles_details/vehicle_form_values.dart';
 import 'package:mobo_projects/features/vehicles_details/vehicles_details_provider.dart';
 import 'package:mobo_projects/shared/services/review_service.dart';
+import 'package:mobo_projects/shared/widgets/empty_state.dart';
+import 'package:mobo_projects/shared/widgets/loaders/loading_indicator.dart';
 import 'package:provider/provider.dart';
 import 'package:mobo_projects/features/add_contracts/fetched_fleet_drivers.dart'
-    as Driverfetch;
+    as driver_fetch;
 import '../../models/model_vehicles_list.dart';
+import 'package:mobo_projects/shared/widgets/forms/field_label.dart';
+import 'package:mobo_projects/shared/widgets/forms/submit_lock.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_bool_field.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_date_field.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_multi_select_field.dart';
+import 'package:mobo_projects/models/model_fleet_vehicle_tags.dart';
+import 'package:mobo_projects/shared/widgets/forms/mobo_search_select_field.dart';
+import 'package:mobo_projects/shared/widgets/dialogs/quick_create_tag_dialog.dart';
+import 'package:mobo_projects/shared/widgets/dialogs/common_dialog.dart';
+import 'package:mobo_projects/shared/widgets/dialogs/confirm_discard_dialog.dart';
+import 'package:mobo_projects/shared/widgets/cards/mobo_card.dart';
+import 'package:mobo_projects/shared/widgets/attachments/attachments_section.dart';
+import 'vehicle_info_tab_content.dart';
 
+/// Form for creating or editing a vehicle.
 class EditVehiclesDetailsPage extends StatefulWidget {
   final int vehicleId;
 
-  EditVehiclesDetailsPage({super.key, required this.vehicleId});
+  const EditVehiclesDetailsPage({super.key, required this.vehicleId});
 
   @override
   State<EditVehiclesDetailsPage> createState() =>
@@ -32,11 +52,45 @@ class EditVehiclesDetailsPage extends StatefulWidget {
 class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
   bool get isEditMode => widget.vehicleId > 0;
 
+  /// `provider.isVehiclesDetailsUpdating` only spans the odoo write() call.
+  /// This spans the whole tap-to-navigate flow (write + list/dashboard
+  /// refresh + pop) so the button can't be tapped again while that's in
+  /// flight and the loading state stays visible until the screen actually
+  /// moves on.
+  bool _isSubmitting = false;
+
+  /// Files picked on the create form, uploaded once the vehicle has an id.
+  final PendingAttachments _pendingAttachments = PendingAttachments();
+
+  @override
+  void dispose() {
+    _pendingAttachments.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+
+    /// Blank the shared provider before the first frame, so the previous
+    /// vehicle's values never flash on a new-vehicle form.
+    if (!isEditMode) {
+      context.read<VehiclesDetailsProvider>().initializeAddVehicle(
+        notify: false,
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final provider = context.read<VehiclesDetailsProvider>();
+
+      /// The provider is shared with the details screen, which may have left
+      /// a different tab selected.
+      provider.setSelectedVehicleDetailsLog(0);
+
+      /// Options for the Model tab's fuel / transmission pickers.
+      provider.loadFuelTypes();
+      provider.loadTransmissionTypes();
+      provider.resolveFieldSupport();
 
       if (isEditMode) {
         provider.fetchVehicleDetails(widget.vehicleId);
@@ -47,413 +101,643 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     });
   }
 
+  /// Every text field of the form, so the submit button follows the typing.
+  List<TextEditingController> _trackedControllers(
+    VehiclesDetailsProvider provider,
+  ) {
+    return [
+      provider.vehicleController,
+      provider.categoryController,
+      provider.fleetManagerController,
+      provider.futureDriverController,
+      provider.driverController,
+      provider.licensePlateController,
+      provider.chassisNumberController,
+      provider.lastOdometerController,
+      provider.locationController,
+      provider.tagsController,
+      provider.assignedDateController,
+      provider.orderDateController,
+      provider.registrationDateController,
+      provider.cancellationDateController,
+      provider.horsePowerTaxationController,
+      provider.firstContractDateController,
+      provider.catalogValueController,
+      provider.purchaseValueController,
+      provider.residualValueController,
+      provider.modelYearController,
+      provider.modelSeatingCapacityController,
+      provider.modelNoOfDoorsController,
+      provider.modelColorController,
+      provider.engineFuelTypeController,
+      provider.engineTransmissionController,
+      provider.enginePowerController,
+      provider.engineRangeController,
+      provider.engineC02EmissionController,
+      provider.engineEmissionStandardController,
+      provider.bikeFrameTypeController,
+      provider.bikeFrameSizeController,
+      provider.vehicleDetailsNotes,
+    ];
+  }
+
+  /// Parses a date controller's text (always `yyyy-MM-dd` — see
+  /// [VehiclesDetailsProvider.chooseDate]/the `set*Date` setters) into a
+  /// [DateTime] for [MoboDateField]'s `value`. Empty/unparseable text (e.g.
+  /// a freshly-cleared field) safely becomes `null` instead of throwing.
+  DateTime? _parseControllerDate(String text) {
+    if (text.trim().isEmpty) return null;
+    return DateTime.tryParse(text.trim());
+  }
+
+  bool _hasUnsavedChanges() =>
+      context.read<VehiclesDetailsProvider>().hasUnsavedChanges ||
+      _pendingAttachments.items.isNotEmpty;
+
+  Future<bool> _showUnsavedChangesDialog() async {
+    final result = await ConfirmDiscardDialog.show(
+      context,
+      title: 'Discard Changes?',
+      message:
+          'You have unsaved changes that will be lost if you leave this page. Are you sure you want to discard these changes?',
+      discardLabel: 'Discard',
+      cancelLabel: 'Stay',
+    );
+    return result ?? false;
+  }
+
+  Future<void> _handleBack() async {
+    if (_isSubmitting) return;
+    if (!_hasUnsavedChanges()) {
+      Navigator.pop(context);
+      return;
+    }
+    final discard = await _showUnsavedChangesDialog();
+    if (discard && mounted) {
+      Navigator.pop(context);
+    }
+  }
+
+  /// What stands in for the form while the vehicle isn't loaded, or null.
+  Widget? _notReady(VehiclesDetailsProvider provider) {
+    if (!isEditMode || provider.isVehicleLoaded(widget.vehicleId)) return null;
+    if (provider.isVehicleDetailsLoading ||
+        provider.vehicleId != widget.vehicleId) {
+      return const LoadingIndicator();
+    }
+    return Center(
+      child: SingleChildScrollView(
+        child: EmptyState(
+          title: "Couldn't load this vehicle",
+          subtitle:
+              provider.detailsError ?? 'It may have been deleted in Odoo.',
+          lottieAsset: 'assets/lotties/empty ghost.json',
+          actionLabel: 'Retry',
+          onAction: () => provider.fetchVehicleDetails(widget.vehicleId),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _submit() async {
+    final provider = context.read<VehiclesDetailsProvider>();
+    if (!provider.validateVehicleModel()) {
+      CustomSnackbar.showError(context, "Please fill required fields");
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    try {
+      final success = isEditMode
+          ? await provider.updateVehicleDetails()
+          : await provider.addNewVehicleDetails();
+      if (!mounted) return;
+      if (!success) {
+        CustomSnackbar.showFailure(
+          context,
+          title: isEditMode ? "Vehicle update failed" : "Vehicle adding failed",
+          message:
+              provider.saveErrorMessage ??
+              'Something went wrong. Please try again.',
+        );
+        return;
+      }
+
+      var attachmentsFailed = 0;
+      final newId = provider.createdVehicleId;
+      if (!isEditMode &&
+          newId != null &&
+          _pendingAttachments.items.isNotEmpty) {
+        attachmentsFailed = await _pendingAttachments.uploadAll(
+          resModel: 'fleet.vehicle',
+          resId: newId,
+        );
+      }
+      await _refreshLists();
+      if (!mounted) return;
+
+      final rootContext = Navigator.of(context, rootNavigator: true).context;
+      Navigator.of(context).pop();
+      await ReviewService().trackSignificantEvent();
+      if (!rootContext.mounted) return;
+      if (attachmentsFailed > 0) {
+        CustomSnackbar.showError(
+          rootContext,
+          "Vehicle added, but $attachmentsFailed attachment(s) failed to upload",
+        );
+      } else {
+        CustomSnackbar.showSuccess(
+          rootContext,
+          isEditMode
+              ? "Vehicle updated successfully"
+              : "Vehicle added successfully",
+        );
+      }
+    } finally {
+      if (mounted) {
+        provider.closeAllDropdowns();
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  /// Brings the vehicles list and the dashboard up to date after a save.
+  Future<void> _refreshLists() async {
+    if (!mounted) return;
+    context.read<DriversPageProvider>().forgetDriverScope();
+    final dashboardProvider = context.read<DashboardProvider>();
+    try {
+      await context.read<VehiclesProvider>().reloadPage();
+      if (mounted) await dashboardProvider.refreshDashboard(context);
+    } catch (_) {
+      // The vehicle is saved, so this must not look like a failed save. The
+      // dashboard loads again the next time it is refreshed.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     return Consumer<VehiclesDetailsProvider>(
       builder: (context, provider, child) {
-        return Scaffold(
-          appBar: AppBar(
-            leadingWidth: 50,
-            surfaceTintColor: Colors.transparent,
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            automaticallyImplyLeading: false,
-            leading: SizedBox(
-              height: 36,
-              width: 36,
-              child: Center(
-                child: buildIcon(
-                  icon: HugeIcons.strokeRoundedArrowLeft01,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.blackColor,
-                  size: 25,
-                  onTap: () => Navigator.pop(context),
-                ),
-              ),
-            ),
+        final notReady = _notReady(provider);
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) _handleBack();
+          },
 
-            title: Text(
-              isEditMode ? "Edit Vehicles Details" : "Add Vehicle",
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: isDarkTheme
-                    ? AllDesigns.whiteColor
-                    : AllDesigns.blackColor,
-              ),
-            ),
-          ),
-          body: SingleChildScrollView(
-            key: const Key('test_case_singleChildScroll_key'),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 10),
-                vehicleInfoCard(
-                  title: "Vehicle Information",
-                  isDarkTheme: isDarkTheme,
-                  children: [
-                    commonDropDownWidgetCard<VehicleItem>(
-                      headText: "Vehicle Information",
-                      subText: "Model *",
-                      leadingIcon: HugeIcons.strokeRoundedCar05,
-                      controller: provider.vehicleController,
-                      hintText: "Select Vehicle",
-                      dropdownIcon: provider.showVehicleList
-                          ? HugeIcons.strokeRoundedArrowUp01
-                          : HugeIcons.strokeRoundedArrowDown01,
-                      showDropdown: provider.showVehicleList,
-                      isLoading: provider.isVehicleLoading,
-                      items: provider.filteredVehicles,
-                      onFieldTap: () => provider.toggleVehicleList(context),
-                      onSearch: provider.updateVehicleSearch,
-                      onItemTap: provider.selectVehicle,
-                      titleBuilder: (v) => v.model.name,
-                      subtitleBuilder: (v) => "Plate: ${v.licensePlate}",
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesTextFormFieldWidget(
-                      maxLines: 1,
-                      provider: provider,
-                      "License Plate",
-                      controller: provider.licensePlateController,
-                      icon: HugeIcons.strokeRoundedIdentityCard,
-                      hintText: "Enter license plate number",
-                      inputFormatters: [],
-                      keyboardType: TextInputType.text,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    buildEditTagsCard(
-                      provider: provider,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                vehicleInfoCard(
-                  isDarkTheme: isDarkTheme,
-                  title: "Driver Information",
-                  children: [
-                    commonDropDownWidgetCard<Driverfetch.Record>(
-                      headText: "Driver Information",
-                      subText: "Driver",
-                      leadingIcon: HugeIcons.strokeRoundedUser,
-                      controller: provider.driverController,
-                      hintText: "Select Driver",
-                      dropdownIcon: provider.showDriverList
-                          ? HugeIcons.strokeRoundedArrowUp01
-                          : HugeIcons.strokeRoundedArrowDown01,
-                      showDropdown: provider.showDriverList,
-                      isLoading: provider.isDriverLoading,
-                      items: provider.filteredDrivers,
-                      onFieldTap: provider.toggleDriverList,
-                      onSearch: provider.updateDriverSearch,
-                      onItemTap: provider.selectDriver,
-                      titleBuilder: (d) => d.completeName ?? "Unknown",
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    commonDropDownWidgetCard<Driverfetch.Record>(
-                      headText: "Future Driver Information",
-                      subText: "Future Driver",
-                      leadingIcon: HugeIcons.strokeRoundedUser,
-                      controller: provider.futureDriverController,
-                      hintText: "Select Future Driver ",
-                      dropdownIcon: provider.showFutureDriverList
-                          ? HugeIcons.strokeRoundedArrowUp01
-                          : HugeIcons.strokeRoundedArrowDown01,
-                      showDropdown: provider.showFutureDriverList,
-                      isLoading: provider.isFutureDriverLoading,
-                      items: provider.filteredFutureDrivers,
-                      onFieldTap: provider.toggleFutureDriverList,
-                      onSearch: provider.updateFutureDriverSearch,
-                      onItemTap: provider.selectFutureDriver,
-                      titleBuilder: (d) => d.completeName ?? "Unknown",
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-
-                    if (provider.isCar)
-                      Row(
-                        children: [
-                          buildTextData(
-                            "Plan to Change Car",
-                            16,
-                            fontWeight: FontWeight.w300,
-                            color: isDarkTheme
-                                ? AllDesigns.whiteColor
-                                : AllDesigns.greyShade500Color,
-                          ),
-                          Checkbox(
-                            value: provider.planToChangeCar,
-                            onChanged: provider.setPlanToChangeCar,
-                          ),
-                        ],
+          /// Tapping empty space doesn't unfocus a text field by default in
+          /// Flutter — without this, a `MoboSearchSelectField`/typeahead
+          /// field left focused (and its suggestions list open) stays that
+          /// way until something else explicitly takes focus, since nothing
+          /// about tapping a bare background is inherently "a focus change."
+          child: SubmitLock(
+            locked: provider.isVehiclesDetailsUpdating || _isSubmitting,
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: Scaffold(
+                appBar: AppBar(
+                  leadingWidth: 50,
+                  surfaceTintColor: Colors.transparent,
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  automaticallyImplyLeading: false,
+                  leading: SizedBox(
+                    height: 36,
+                    width: 36,
+                    child: Center(
+                      child: buildIcon(
+                        icon: HugeIcons.strokeRoundedArrowLeft01,
+                        color: isDarkTheme
+                            ? AllDesigns.whiteColor
+                            : AllDesigns.blackColor,
+                        size: 25,
+                        onTap: () => _handleBack(),
                       ),
-
-                    if (provider.isBike)
-                      Row(
-                        children: [
-                          buildTextData(
-                            "Plan to Change Bike",
-                            16,
-                            fontWeight: FontWeight.w300,
-                            color: isDarkTheme
-                                ? AllDesigns.whiteColor
-                                : AllDesigns.greyShade500Color,
-                          ),
-                          Checkbox(
-                            value: provider.planToChangeBike,
-                            onChanged: provider.setPlanToChangeBike,
-                          ),
-                        ],
-                      ),
-
-                    const SizedBox(height: 10),
-                    _widgetVehiclesDatePicker(
-                      controller: provider.assignedDateController,
-                      provider: provider,
-                      text: "Assignment Date",
-                      isDarkTheme: isDarkTheme,
-                      hintText: "Choose Assignment Date",
                     ),
-                  ],
-                ),
+                  ),
 
-                const SizedBox(height: 10),
-                vehicleInfoCard(
-                  isDarkTheme: isDarkTheme,
-
-                  title: "Vehicle",
-                  children: [
-                    commonDropDownWidgetCard<VehicleCategoryItem>(
-                      headText: "Vehicle Category",
-                      subText: "Category",
-                      leadingIcon: HugeIcons.strokeRoundedCar04,
-                      controller: provider.categoryController,
-                      hintText: "Select Category",
-                      dropdownIcon: provider.showVehicleCategoryList
-                          ? HugeIcons.strokeRoundedArrowUp01
-                          : HugeIcons.strokeRoundedArrowDown01,
-                      showDropdown: provider.showVehicleCategoryList,
-                      isLoading: provider.isVehicleCategoryLoading,
-                      items: provider.filteredCategory,
-                      onFieldTap: provider.toggleVehicleCategoryList,
-                      onSearch: provider.updateVehicleCategorySearch,
-                      onItemTap: provider.selectVehicleCategory,
-                      titleBuilder: (c) => c.name,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesDatePicker(
-                      controller: provider.orderDateController,
-                      provider: provider,
-                      text: "Order Date",
-                      isDarkTheme: isDarkTheme,
-                      hintText: "Choose Order Date",
-                    ),
-
-                    const SizedBox(height: 10),
-                    _widgetVehiclesDatePicker(
-                      controller: provider.registrationDateController,
-                      provider: provider,
-                      text: "Registration Date",
-                      isDarkTheme: isDarkTheme,
-                      hintText: "Choose Registration Date",
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesDatePicker(
-                      controller: provider.cancellationDateController,
-                      provider: provider,
-                      text: "Cancellation Date",
-                      isDarkTheme: isDarkTheme,
-                      hintText: "Choose Cancellation Date",
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesTextFormFieldWidget(
-                      maxLines: 1,
-                      provider: provider,
-                      "Chassis Number",
-                      controller: provider.chassisNumberController,
-                      icon: HugeIcons.strokeRoundedIdentityCard,
-                      hintText: "Enter the Chassis number",
-                      inputFormatters: [],
-                      keyboardType: TextInputType.text,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesTextFormFieldWidget(
-                      maxLines: 1,
-                      provider: provider,
-                      "Last Odometer",
-                      controller: provider.lastOdometerController,
-                      icon: HugeIcons.strokeRoundedDashboardSpeed01,
-                      hintText: "Enter the Last Odometer run",
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      keyboardType: TextInputType.number,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    const SizedBox(height: 10),
-                    commonDropDownWidgetCard<UserRecord>(
-                      isDarkTheme: isDarkTheme,
-                      headText: "Fleet Manager",
-                      subText: "Fleet Manager",
-                      leadingIcon: HugeIcons.strokeRoundedUser,
-                      controller: provider.fleetManagerController,
-                      hintText: "Select Fleet Manager",
-                      dropdownIcon: provider.showFleetManagerList
-                          ? HugeIcons.strokeRoundedArrowUp01
-                          : HugeIcons.strokeRoundedArrowDown01,
-                      showDropdown: provider.showFleetManagerList,
-                      isLoading: provider.isFleetManagerLoading,
-                      items: provider.filteredFleetManagers,
-                      onFieldTap: provider.toggleFleetManagerList,
-                      onSearch: provider.updateFleetManagerSearch,
-                      onItemTap: (UserRecord user) {
-                        provider.selectFleetManager(user);
-                      },
-
-                      titleBuilder: (UserRecord user) => user.name,
-                    ),
-                    const SizedBox(height: 10),
-                    _widgetVehiclesTextFormFieldWidget(
-                      maxLines: 1,
-                      provider: provider,
-                      "Location",
-                      controller: provider.locationController,
-                      icon: HugeIcons.strokeRoundedLocation04,
-                      hintText: "Enter the location",
-                      inputFormatters: [],
-                      keyboardType: TextInputType.text,
-                      isDarkTheme: isDarkTheme,
-                    ),
-                    Row(
-                      children: [
-                        buildTextData(
-                          "Make Vehicle Available",
-                          14.0,
-                          fontWeight: FontWeight.w300,
-                          color: isDarkTheme
-                              ? AllDesigns.whiteColor
-                              : AllDesigns.greyShade900Color,
-                        ),
-                        const SizedBox(width: 12),
-                        Checkbox(
-                          value: provider.isCarAvailable,
-                          onChanged: (bool? value) {
-                            provider.vehicleAvailabilityToggle(value);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-
-                const SizedBox(height: 20),
-                GestureDetector(
-                  onTap: provider.isVehiclesDetailsUpdating
-                      ? null
-                      : () async {
-                          if (!provider.validateVehicleModel()) {
-                            CustomSnackbar.showError(
-                              context,
-                              "Please fill required fields",
-                            );
-                            return;
-                          }
-
-                          final dashboardProvider = context
-                              .read<DashboardProvider>();
-                          final vehiclesProvider = context
-                              .read<VehiclesProvider>();
-
-                          bool success;
-
-                          if (isEditMode) {
-                            success = await provider.updateVehicleDetails();
-                          } else {
-                            success = await provider.addNewVehicleDetails();
-                          }
-
-                          if (!mounted) return;
-                          if (success) {
-                            await vehiclesProvider.fetchVehicles(domain: []);
-                            await dashboardProvider.refreshDashboard(context);
-
-                            Navigator.of(context).pop();
-                            await ReviewService().trackSignificantEvent();
-                            await ReviewService().checkAndShowRating(context);
-                            CustomSnackbar.showSuccess(
-                              context,
-                              isEditMode
-                                  ? "Vehicle updated successfully"
-                                  : "Vehicle added successfully",
-                            );
-                            provider.clearLoading();
-                          } else {
-                            CustomSnackbar.showError(
-                              context,
-                              isEditMode
-                                  ? "Vehicle update failed"
-                                  : "Vehicle adding failed",
-                            );
-                          }
-                          provider.closeAllDropdowns();
-                        },
-
-                  child: Container(
-                    key: Key("add_edit_vehicle_key"),
-                    height: 50,
-                    decoration: BoxDecoration(
-                      color: provider.isVehiclesDetailsUpdating
-                          ? AllDesigns.greyShade300Color
-                          : (!isEditMode &&
-                                provider.vehicleController.text.trim().isEmpty)
-                          ? AllDesigns.greyShade300Color
-                          : AllDesigns.appColor,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (provider.isVehiclesDetailsUpdating) ...[
-                          buildText(
-                            isEditMode ? "Vehicle Updating" : "Vehicle Adding",
-                            fontSize: 16,
-                            color: AllDesigns.whiteColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          const SizedBox(width: 10),
-                          LoadingAnimationWidget.staggeredDotsWave(
-                            color: AllDesigns.whiteColor,
-                            size: 20,
-                          ),
-                        ] else ...[
-                          buildIcon(
-                            icon: HugeIcons.strokeRoundedFileAdd,
-                            color: AllDesigns.whiteColor,
-                            size: 25,
-                          ),
-                          const SizedBox(width: 8),
-                          buildText(
-                            isEditMode ? "Update" : "Add Vehicle",
-                            fontSize: 20,
-                            color: AllDesigns.whiteColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ],
-                      ],
+                  title: Text(
+                    isEditMode ? "Edit Vehicles Details" : "Add Vehicle",
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: isDarkTheme
+                          ? AllDesigns.whiteColor
+                          : AllDesigns.blackColor,
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-              ],
+                body:
+                    notReady ??
+                    SingleChildScrollView(
+                      key: const Key('test_case_singleChildScroll_key'),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: ResponsiveUtils.constrainedContent(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 6),
+                            vehicleInfoCard(
+                              title: "Vehicle Information",
+                              isDarkTheme: isDarkTheme,
+                              children: [
+                                MoboSearchSelectField<VehicleModelItem>(
+                                  subText: "Model",
+                                  // Provider.validateVehicleModel() enforces this
+                                  isRequired: true,
+                                  leadingIcon: HugeIcons.strokeRoundedCar05,
+                                  controller: provider.vehicleController,
+                                  hintText: "Select Model",
+                                  dropdownIcon: provider.showVehicleList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showVehicleList,
+                                  isLoading: provider.isVehicleLoading,
+                                  onLoadMore: provider.loadMoreVehicleModels,
+                                  isLoadingMore: provider.isModelLoadingMore,
+                                  items: provider.filteredVehicles,
+                                  onFieldTap: () =>
+                                      provider.toggleVehicleList(context),
+                                  onSearch: provider.updateVehicleSearch,
+                                  onItemTap: provider.selectVehicle,
+                                  emptyText: emptyPickerText(
+                                    'models',
+                                    failed: provider.vehicleError,
+                                  ),
+                                  isItemSelected: (v) =>
+                                      provider.selectedVehicle?.id == v.id,
+                                  titleBuilder: (v) => v.name,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                _widgetVehiclesTextFormFieldWidget(
+                                  maxLines: 1,
+                                  provider: provider,
+                                  "License Plate",
+                                  controller: provider.licensePlateController,
+                                  icon: HugeIcons.strokeRoundedIdentityCard,
+                                  hintText: "Enter license plate number",
+                                  inputFormatters: [],
+                                  keyboardType: TextInputType.text,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                buildEditTagsCard(
+                                  provider: provider,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            vehicleInfoCard(
+                              isDarkTheme: isDarkTheme,
+                              title: "Driver Information",
+                              children: [
+                                MoboSearchSelectField<driver_fetch.Record>(
+                                  subText: "Driver",
+                                  leadingIcon: HugeIcons.strokeRoundedUser,
+                                  controller: provider.driverController,
+                                  hintText: "Select Driver",
+                                  dropdownIcon: provider.showDriverList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showDriverList,
+                                  isLoading: provider.isDriverLoading,
+                                  onLoadMore: provider.loadMoreDrivers,
+                                  isLoadingMore: provider.isDriverLoadingMore,
+                                  items: provider.filteredDrivers,
+                                  onFieldTap: provider.toggleDriverList,
+                                  onSearch: provider.updateDriverSearch,
+                                  onItemTap: provider.selectDriver,
+                                  emptyText: emptyPickerText(
+                                    'drivers',
+                                    failed: provider.driverError,
+                                  ),
+                                  isItemSelected: (d) =>
+                                      provider.selectedDriver?.id == d.id,
+                                  titleBuilder: (d) =>
+                                      d.completeName ?? "Unknown",
+                                  leadingBuilder: (d) => _buildDriverAvatar(d),
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField<driver_fetch.Record>(
+                                  subText: "Future Driver",
+                                  leadingIcon: HugeIcons.strokeRoundedUser,
+                                  controller: provider.futureDriverController,
+                                  hintText: "Select Future Driver ",
+                                  dropdownIcon: provider.showFutureDriverList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showFutureDriverList,
+                                  isLoading: provider.isFutureDriverLoading,
+                                  onLoadMore: provider.loadMoreFutureDrivers,
+                                  isLoadingMore:
+                                      provider.isFutureDriverLoadingMore,
+                                  items: provider.filteredFutureDrivers,
+                                  onFieldTap: provider.toggleFutureDriverList,
+                                  onSearch: provider.updateFutureDriverSearch,
+                                  onItemTap: provider.selectFutureDriver,
+                                  emptyText: emptyPickerText(
+                                    'drivers',
+                                    failed: provider.futureDriverError,
+                                  ),
+                                  isItemSelected: (d) =>
+                                      provider.selectedFutureDriver?.id == d.id,
+                                  titleBuilder: (d) =>
+                                      d.completeName ?? "Unknown",
+                                  leadingBuilder: (d) => _buildDriverAvatar(d),
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+
+                                if (provider.isCar)
+                                  MoboBoolField(
+                                    label: "Plan to Change Car",
+                                    value: provider.planToChangeCar,
+                                    onChanged: (v) =>
+                                        provider.setPlanToChangeCar(v),
+                                  ),
+
+                                if (provider.isBike)
+                                  MoboBoolField(
+                                    label: "Plan to Change Bike",
+                                    value: provider.planToChangeBike,
+                                    onChanged: (v) =>
+                                        provider.setPlanToChangeBike(v),
+                                  ),
+
+                                const SizedBox(height: 10),
+                                MoboDateField(
+                                  label: "Assignment Date",
+                                  hintText: "Choose Assignment Date",
+                                  isDark: isDarkTheme,
+                                  value: _parseControllerDate(
+                                    provider.assignedDateController.text,
+                                  ),
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime(2100),
+                                  onChanged: provider.setAssignedDate,
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 20),
+                            vehicleInfoCard(
+                              isDarkTheme: isDarkTheme,
+
+                              title: "Vehicle",
+                              children: [
+                                MoboSearchSelectField<VehicleCategoryItem>(
+                                  subText: "Category",
+                                  leadingIcon: HugeIcons.strokeRoundedCar04,
+                                  controller: provider.categoryController,
+                                  hintText: "Select Category",
+                                  dropdownIcon: provider.showVehicleCategoryList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown:
+                                      provider.showVehicleCategoryList,
+                                  isLoading: provider.isVehicleCategoryLoading,
+                                  onLoadMore:
+                                      provider.loadMoreVehicleCategories,
+                                  isLoadingMore: provider.isCategoryLoadingMore,
+                                  items: provider.filteredCategory,
+                                  onFieldTap:
+                                      provider.toggleVehicleCategoryList,
+                                  onSearch:
+                                      provider.updateVehicleCategorySearch,
+                                  onItemTap: provider.selectVehicleCategory,
+                                  emptyText: emptyPickerText(
+                                    'categories',
+                                    failed: provider.vehicleCategoryError,
+                                  ),
+                                  isItemSelected: (c) =>
+                                      provider.categoryController.text ==
+                                      c.name,
+                                  titleBuilder: (c) => c.name,
+                                  isDarkTheme: isDarkTheme,
+                                  createNewLabel: "Create new category",
+                                  onCreateNew: () async {
+                                    final name = await CommonDialog.prompt(
+                                      context,
+                                      title: "New Category",
+                                      placeholder: "Category name",
+                                      confirmText: "Create",
+                                    );
+                                    if (name == null || name.isEmpty) return;
+                                    final success = await provider
+                                        .createAndSelectVehicleCategory(name);
+                                    if (!success && context.mounted) {
+                                      CustomSnackbar.showError(
+                                        context,
+                                        provider.saveErrorMessage ??
+                                            "Failed to create category",
+                                      );
+                                    }
+                                  },
+                                ),
+                                if (provider.supportsOrderDate) ...[
+                                  const SizedBox(height: 10),
+                                  MoboDateField(
+                                    label: "Order Date",
+                                    hintText: "Choose Order Date",
+                                    isDark: isDarkTheme,
+                                    value: _parseControllerDate(
+                                      provider.orderDateController.text,
+                                    ),
+                                    firstDate: DateTime(2000),
+                                    lastDate: DateTime(2100),
+                                    onChanged: provider.setOrderDate,
+                                  ),
+                                ],
+
+                                const SizedBox(height: 10),
+                                MoboDateField(
+                                  label: "Registration Date",
+                                  hintText: "Choose Registration Date",
+                                  isDark: isDarkTheme,
+                                  value: _parseControllerDate(
+                                    provider.registrationDateController.text,
+                                  ),
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime(2100),
+                                  onChanged: provider.setRegistrationDate,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboDateField(
+                                  label: "Cancellation Date",
+                                  hintText: "Choose Cancellation Date",
+                                  isDark: isDarkTheme,
+                                  value: _parseControllerDate(
+                                    provider.cancellationDateController.text,
+                                  ),
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime(2100),
+                                  onChanged: provider.setCancellationDate,
+                                ),
+                                const SizedBox(height: 10),
+                                _widgetVehiclesTextFormFieldWidget(
+                                  maxLines: 1,
+                                  provider: provider,
+                                  "Chassis Number",
+                                  controller: provider.chassisNumberController,
+                                  icon: HugeIcons.strokeRoundedIdentityCard,
+                                  hintText: "Enter the Chassis number",
+                                  inputFormatters: [],
+                                  keyboardType: TextInputType.text,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                _widgetVehiclesTextFormFieldWidget(
+                                  maxLines: 1,
+                                  provider: provider,
+                                  "Last Odometer",
+                                  controller: provider.lastOdometerController,
+                                  icon: HugeIcons.strokeRoundedDashboardSpeed01,
+                                  hintText: "Enter the Last Odometer run",
+                                  inputFormatters: const [
+                                    NumberInputFormatter(),
+                                  ],
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                                const SizedBox(height: 10),
+                                MoboSearchSelectField<UserRecord>(
+                                  isDarkTheme: isDarkTheme,
+                                  subText: "Fleet Manager",
+                                  leadingIcon: HugeIcons.strokeRoundedUser,
+                                  controller: provider.fleetManagerController,
+                                  hintText: "Select Fleet Manager",
+                                  dropdownIcon: provider.showFleetManagerList
+                                      ? HugeIcons.strokeRoundedArrowUp01
+                                      : HugeIcons.strokeRoundedArrowDown01,
+                                  showDropdown: provider.showFleetManagerList,
+                                  isLoading: provider.isFleetManagerLoading,
+                                  onLoadMore: provider.loadMoreFleetManagers,
+                                  isLoadingMore: provider.isManagerLoadingMore,
+                                  items: provider.filteredFleetManagers,
+                                  onFieldTap: provider.toggleFleetManagerList,
+                                  onSearch: provider.updateFleetManagerSearch,
+                                  onItemTap: (UserRecord user) {
+                                    provider.selectFleetManager(user);
+                                  },
+                                  isItemSelected: (UserRecord user) =>
+                                      provider.selectedFleetManager?.id ==
+                                      user.id,
+                                  titleBuilder: (UserRecord user) => user.name,
+                                  emptyText: emptyPickerText(
+                                    'fleet managers',
+                                    failed: provider.fleetManagerError,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                _widgetVehiclesTextFormFieldWidget(
+                                  maxLines: 1,
+                                  provider: provider,
+                                  "Location",
+                                  controller: provider.locationController,
+                                  icon: HugeIcons.strokeRoundedLocation04,
+                                  hintText: "Enter the location",
+                                  inputFormatters: [],
+                                  keyboardType: TextInputType.text,
+                                  isDarkTheme: isDarkTheme,
+                                ),
+                              ],
+                            ),
+
+                            /// Gaps trimmed by what the tab bar's shadow room adds.
+                            const SizedBox(height: 14),
+                            VehicleInfoTabBar(isDarkTheme: isDarkTheme),
+                            const SizedBox(height: 0),
+                            if (provider.selectedVehicleDetailsIndex == 3)
+                              VehicleInfoTabContent(
+                                index: 3,
+                                editable: true,
+                                isDarkTheme: isDarkTheme,
+                                vehicleId: widget.vehicleId,
+                                pending: _pendingAttachments,
+                              )
+                            else
+                              MoboCard(
+                                margin: EdgeInsets.zero,
+
+                                /// The Note tab draws its own header and hairline
+                                /// edge to edge, like Attachments, so no card inset.
+                                padding: EdgeInsets.zero,
+                                child: VehicleInfoTabContent(
+                                  index: provider.selectedVehicleDetailsIndex,
+                                  editable: true,
+                                  isDarkTheme: isDarkTheme,
+                                  vehicleId: widget.vehicleId,
+                                ),
+                              ),
+                            const SizedBox(height: 10),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                /// Pinned to the bottom of the viewport instead of scrolling with
+                /// the form content, so it stays reachable without scrolling all
+                /// the way down — same placement as the reference app's sticky
+                /// save button (`bottomNavigationBar`, not inline form content).
+                bottomNavigationBar: notReady != null
+                    ? null
+                    : Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          10,
+                          16,
+                          MediaQuery.of(context).padding.bottom + 12,
+                        ),
+
+                        /// Listens to `vehicleController` directly rather than relying
+                        /// solely on the surrounding `Consumer` to repaint this button
+                        /// whenever the provider happens to call `notifyListeners()`.
+                        /// Selecting a vehicle from the "Model" field above does call
+                        /// it, but routing the button's own ready-state straight off
+                        /// the controller's `ValueListenable` means it can never fall
+                        /// out of sync with what the field is actually showing — it
+                        /// reflects the field's own text the instant it changes, same
+                        /// as any other form validation keyed off a controller.
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge(
+                            _trackedControllers(provider),
+                          ),
+                          builder: (context, _) {
+                            final vehicleValue =
+                                provider.vehicleController.value;
+
+                            /// Edit mode: stay disabled until something differs from
+                            /// the loaded record.
+                            final bool ready =
+                                vehicleValue.text.trim().isNotEmpty &&
+                                (!isEditMode || _hasUnsavedChanges());
+                            return MoboSubmitButton(
+                              key: const Key("add_edit_vehicle_key"),
+                              label: isEditMode ? "Update" : "Add Vehicle",
+                              loadingLabel: isEditMode
+                                  ? "Vehicle Updating"
+                                  : "Vehicle Adding",
+                              isLoading:
+                                  provider.isVehiclesDetailsUpdating ||
+                                  _isSubmitting,
+                              isReady: ready,
+                              onPressed: (isEditMode && !ready)
+                                  ? null
+                                  : _submit,
+                            );
+                          },
+                        ),
+                      ),
+              ),
             ),
           ),
         );
@@ -461,20 +745,29 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     );
   }
 
-  Widget _buildDriverAvatar(Driverfetch.Record driver) {
+  Widget _buildDriverAvatar(driver_fetch.Record driver) {
     Uint8List? imageBytes;
 
     if (driver.avatar128 != null && driver.avatar128!.isNotEmpty) {
       try {
         imageBytes = base64Decode(driver.avatar128!);
-      } catch (_) {}
+      } on FormatException {
+        // Not an image: the person icon below is shown.
+      }
     }
+
+    /// Guards against Odoo's `avatar_128` coming back as `false` (not simply
+    /// absent) or a stale/truncated sync — both read as "non-null" here but
+    /// aren't valid image data, which throws an uncaught "Invalid image
+    /// data" exception on every frame if handed straight to `MemoryImage`.
+    final safeBytes = safeImageBytes(imageBytes);
 
     return CircleAvatar(
       radius: 20,
       backgroundColor: AllDesigns.greyShade300Color,
-      backgroundImage: imageBytes != null ? MemoryImage(imageBytes) : null,
-      child: imageBytes == null
+      backgroundImage: safeBytes != null ? MemoryImage(safeBytes) : null,
+      onBackgroundImageError: safeBytes != null ? (_, __) {} : null,
+      child: safeBytes == null
           ? const Icon(Icons.person, color: Colors.black54)
           : null,
     );
@@ -485,27 +778,14 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     required List<Widget> children,
     required bool isDarkTheme,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDarkTheme
-            ? AllDesigns.greyShade800Color
-            : AllDesigns.whiteColor,
-
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            offset: const Offset(-1, 0),
-            spreadRadius: 1,
-            blurRadius: 2,
-            color: isDarkTheme ? Colors.black38 : Colors.grey.shade300,
-          ),
-        ],
-      ),
+    return MoboCard(
+      margin: EdgeInsets.zero,
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: buildText(
               title,
               fontSize: 16,
@@ -516,10 +796,13 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
             ),
           ),
 
-          Divider(color: Colors.grey.shade200, endIndent: 10, indent: 10),
+          Divider(
+            height: 1,
+            color: isDarkTheme ? Colors.grey[700] : Colors.grey.shade200,
+          ),
 
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(children: children),
           ),
         ],
@@ -527,294 +810,45 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     );
   }
 
-  Widget commonDropDownWidgetCard<T>({
-    required String headText,
-    required String subText,
-    List<List<dynamic>>? leadingIcon,
-    required TextEditingController controller,
-    required VoidCallback onFieldTap,
-    required ValueChanged<String> onSearch,
-    required String hintText,
-    required List<List<dynamic>> dropdownIcon,
-    required bool showDropdown,
-    required bool isLoading,
-    required List<T> items,
-    required String Function(T item) titleBuilder,
-    String Function(T item)? subtitleBuilder,
-    required void Function(T item) onItemTap,
-    bool? isModelEdit,
-    String emptyText = "No data found",
-    required bool isDarkTheme,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            buildText(
-              subText,
-              fontSize: 16,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade500Color,
-              fontWeight: FontWeight.w300,
-              letterSpacing: 0,
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: controller,
-              onTap: onFieldTap,
-              onChanged: (value) {
-                if (controller.text.isNotEmpty &&
-                    value.trim() == controller.text.trim()) {
-                  return;
-                }
-                onSearch(value);
-              },
-              decoration: InputDecoration(
-                prefixIcon: buildIcon(
-                  icon: leadingIcon ?? [],
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade700Color,
-                  size: 22,
-                ),
-                prefixIconConstraints: const BoxConstraints(
-                  minWidth: 22,
-                  minHeight: 22,
-                ),
-
-                suffixIcon: GestureDetector(
-                  onTap: onFieldTap,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: buildIcon(
-                      icon: dropdownIcon,
-                      color: isDarkTheme
-                          ? AllDesigns.whiteColor
-                          : AllDesigns.greyShade700Color,
-                      size: 22,
-                    ),
-                  ),
-                ),
-                suffixIconConstraints: const BoxConstraints(
-                  minWidth: 44,
-                  minHeight: 44,
-                ),
-
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 14,
-                  horizontal: 12,
-                ),
-                hintText: hintText,
-                hintStyle: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.normal,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade500Color,
-                  letterSpacing: 0,
-                ),
-                filled: true,
-                fillColor: AllDesigns.greyShade300Color.withOpacity(0.4),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-
-            if (showDropdown)
-              Padding(
-                padding: const EdgeInsets.only(left: 8, right: 8),
-                child: Container(
-                  height: 200,
-                  decoration: BoxDecoration(
-                    color: isDarkTheme
-                        ? AllDesigns.greyShade800Color
-                        : Colors.white,
-                    borderRadius: BorderRadius.only(
-                      bottomRight: Radius.circular(12),
-                      bottomLeft: Radius.circular(12),
-                    ),
-                    border: Border.all(color: AllDesigns.greyShade300Color),
-                  ),
-                  child: isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : items.isEmpty
-                      ? Center(
-                          child: Text(
-                            emptyText,
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                        )
-                      : ListView.separated(
-                          separatorBuilder: (context, _) => SizedBox(height: 5),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            return ListTile(
-                              onTap: () => onItemTap(item),
-                              leading: item is Driverfetch.Record
-                                  ? _buildDriverAvatar(item)
-                                  : null,
-                              title: Text(
-                                titleBuilder(item),
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              subtitle: subtitleBuilder == null
-                                  ? null
-                                  : Text(subtitleBuilder(item)),
-                            );
-                          },
-                        ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Widget buildEditTagsCard({
     required VehiclesDetailsProvider provider,
     required bool isDarkTheme,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        buildText(
-          "Tags",
-          fontSize: 16,
-          color: isDarkTheme
-              ? AllDesigns.whiteColor
-              : AllDesigns.greyShade500Color,
-          fontWeight: FontWeight.w300,
-        ),
-        const SizedBox(height: 10),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AllDesigns.greyShade300Color.withOpacity(0.4),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: provider.selectedTags.isEmpty
-              ? buildText(
-                  "No Tags",
-                  fontSize: 14,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade600Color,
-                )
-              : Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: provider.selectedTags.map((tag) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AllDesigns.greyShade300Color,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            tag.name,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          buildIcon(
-                            color: AllDesigns.blackColor,
-                            icon: HugeIcons.strokeRoundedCancel01,
-                            size: 14,
-                            onTap: () => provider.toggleTagSelection(tag),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-        ),
-
-        const SizedBox(height: 12),
-        GestureDetector(
-          onTap: provider.toggleTagsList,
-          child: Container(
-            padding: EdgeInsets.symmetric(vertical: 0, horizontal: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isDarkTheme ? AllDesigns.white : AllDesigns.blackColor,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                buildIcon(
-                  icon: HugeIcons.strokeRoundedAdd01,
-                  color: isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade900Color,
-                  size: 18,
-                ),
-                const SizedBox(width: 6),
-                buildText(
-                  "Add Tags",
-                  fontSize: 14,
-                  color: provider.showTagsList
-                      ? AllDesigns.appColor
-                      : isDarkTheme
-                      ? AllDesigns.whiteColor
-                      : AllDesigns.greyShade700Color,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (provider.showTagsList)
-          Container(
-            margin: EdgeInsets.only(top: 10),
-            height: 200,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AllDesigns.greyShade300Color),
-            ),
-            child: provider.isTagsLoading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.separated(
-                    itemCount: provider.filteredTags.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 0),
-                    itemBuilder: (context, index) {
-                      final tag = provider.filteredTags[index];
-                      final isSelected = provider.selectedTags.any(
-                        (t) => t.id == tag.id,
-                      );
-                      return ListTile(
-                        tileColor: Colors.transparent,
-                        onTap: () => provider.toggleTagSelection(tag),
-                        title: Text(tag.name),
-                        trailing: isSelected
-                            ? buildIcon(
-                                icon: HugeIcons.strokeRoundedTick02,
-                                color: AllDesigns.appColor,
-                                size: 30,
-                              )
-                            : null,
-                      );
-                    },
-                  ),
-          ),
-      ],
+    /// Tags are a multi-select: primary pill chips in the closed field,
+    /// and a searchable panel with square checkboxes when open.
+    return MoboMultiSelectField<FleetTagItem>(
+      label: "Tags",
+      popupTitle: "Select Tags",
+      hintText: "No tags selected",
+      searchHintText: "Search...",
+      selected: provider.selectedTags,
+      options: provider.filteredTags,
+      labelBuilder: (tag) => tag.name,
+      isSelected: (tag) => provider.selectedTags.any((t) => t.id == tag.id),
+      onToggle: provider.toggleTagSelection,
+      onRemove: provider.toggleTagSelection,
+      onTogglePanel: provider.toggleTagsList,
+      isOpen: provider.showTagsList,
+      isLoading: provider.isTagsLoading,
+      onSearch: provider.updateTagsSearch,
+      emptyText: provider.tagsError
+          ? emptyPickerText('tags', failed: true)
+          : "No tags found",
+      createNewLabel: "Create new tag",
+      onCreateNew: () async {
+        final result = await showCreateTagDialog(context);
+        if (result == null) return;
+        final success = await provider.createAndSelectTag(
+          result['name'] as String,
+          result['color'] as int,
+        );
+        if (!success && mounted) {
+          CustomSnackbar.showError(
+            context,
+            provider.saveErrorMessage ?? "Failed to create tag",
+          );
+        }
+      },
     );
   }
 
@@ -847,6 +881,7 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
           maxLines: maxLines,
           inputFormatters: inputFormatters,
           keyboardType: keyboardType,
+          style: AppTheme.fieldValueStyle(isDarkTheme),
           decoration: InputDecoration(
             prefixIcon: icon == null
                 ? null
@@ -868,78 +903,20 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
               horizontal: 12,
             ),
             hintText: hintText,
-            hintStyle: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.normal,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade500Color,
-              letterSpacing: 0,
-            ),
+            hintStyle: AppTheme.fieldHintStyle(isDarkTheme),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               borderSide: BorderSide.none,
             ),
-            filled: true,
-            fillColor: AllDesigns.greyShade300Color.withOpacity(0.4),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _widgetVehiclesDatePicker({
-    required TextEditingController controller,
-    required VehiclesDetailsProvider provider,
-    required String text,
-    required bool isDarkTheme,
-    required String hintText,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        buildText(
-          text,
-          fontSize: 14,
-          color: AllDesigns.greyShade500Color,
-          fontWeight: FontWeight.w500,
-          letterSpacing: 0,
-        ),
-        const SizedBox(height: 10),
-        TextFormField(
-          controller: controller,
-          readOnly: true,
-
-          onTap: () {
-            provider.chooseDate(context, controller);
-          },
-          decoration: InputDecoration(
-            hintText: hintText,
-            hintStyle: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.normal,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade500Color,
-              letterSpacing: 0,
-            ),
-            prefixIcon: buildIcon(
-              icon: HugeIcons.strokeRoundedCalendar03,
-              color: isDarkTheme
-                  ? AllDesigns.whiteColor
-                  : AllDesigns.greyShade700Color,
-              size: 22,
-            ),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 22,
-              minHeight: 22,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(
+                color: AppTheme.primaryColor,
+                width: 2,
+              ),
             ),
             filled: true,
-            fillColor: AllDesigns.greyShade300Color.withOpacity(0.4),
+            fillColor: AppTheme.inputFill(isDarkTheme),
           ),
         ),
       ],
@@ -955,9 +932,13 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     TextAlign? textAlign,
     int? maxLines,
     TextOverflow? overflow,
+
+    /// Appends the red bold " *" required marker.
+    bool isRequired = false,
   }) {
-    return Text(
+    return buildFieldLabel(
       text,
+      isRequired: isRequired,
       textAlign: textAlign,
       maxLines: maxLines,
       overflow: overflow,
@@ -995,28 +976,30 @@ class _EditVehiclesDetailsPageState extends State<EditVehiclesDetailsPage> {
     List<TextInputFormatter>? inputFormatters,
     String? hintText,
   }) {
+    final bool isDarkTheme = Theme.of(context).brightness == Brightness.dark;
     return TextFormField(
       controller: controller,
       readOnly: readOnly,
       maxLines: maxLines,
       inputFormatters: inputFormatters,
       keyboardType: keyboardType,
+      style: AppTheme.fieldValueStyle(isDarkTheme),
       decoration: InputDecoration(
         hintText: hintText,
-        hintStyle: TextStyle(color: AllDesigns.greyShade500Color, fontSize: 14),
+        hintStyle: AppTheme.fieldHintStyle(isDarkTheme),
         filled: true,
-        fillColor: AllDesigns.greyShade300Color.withOpacity(0.4),
+        fillColor: AppTheme.inputFill(isDarkTheme),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: AllDesigns.appColor),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: const BorderSide(color: AppTheme.primaryColor, width: 2),
         ),
       ),
     );

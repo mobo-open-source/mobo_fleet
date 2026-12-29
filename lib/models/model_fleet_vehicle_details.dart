@@ -1,3 +1,4 @@
+/// The answer to reading one vehicle in full.
 class ModelFleetVehicleDetails {
   final int length;
   final List<VehicleItem> records;
@@ -24,6 +25,7 @@ DateTime? safeDate(dynamic value) {
   return DateTime.tryParse(value.toString());
 }
 
+/// Every detail of a vehicle (`fleet.vehicle`).
 class VehicleItem {
   final int id;
   final String licensePlate;
@@ -214,8 +216,14 @@ class VehicleItem {
       modelYear: safeString(json['model_year']),
       seats: json['seats'] ?? 0,
       doors: json['doors'] ?? 0,
-      planToChangeCar: json['plan_to_change_car'] ?? false,
-      planToChangeBike: json['plan_to_change_bike'] ?? false,
+
+      /// Odoo 20 merged the car/bike flags into `plan_to_change_vehicle`.
+      planToChangeCar:
+          json['plan_to_change_car'] ?? json['plan_to_change_vehicle'] ?? false,
+      planToChangeBike:
+          json['plan_to_change_bike'] ??
+          json['plan_to_change_vehicle'] ??
+          false,
       trailerHook: json['trailer_hook'] ?? false,
       frameType: safeString(json['frame_type']),
       frameSize: (json['frame_size'] as num?)?.toDouble() ?? 0.0,
@@ -225,6 +233,7 @@ class VehicleItem {
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;
@@ -258,6 +267,7 @@ class ListConvert {
   }
 }
 
+/// A tag on a vehicle.
 class TagItem {
   final int id;
   final String name;

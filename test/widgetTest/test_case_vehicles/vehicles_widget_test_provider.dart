@@ -56,15 +56,6 @@ class FakeVehiclesPageProvider extends VehiclesProvider {
   }
 
   @override
-  Future<void> fetchUserDetails() async {}
-
-  @override
-  Future<void> filterVehicleModel() async {}
-
-  @override
-  Future<void> filterDriverModel() async {}
-
-  @override
   Future<void> fetchVehiclesPageData() async {
     isLoading = false;
     notifyListeners();
@@ -97,8 +88,13 @@ class FakeVehiclesPageProvider extends VehiclesProvider {
     notifyListeners();
   }
 
+  /// Mirrors the real app's server-side total, which the pagination row
+  /// keys off of (shown only above 20 records) — independent of how many
+  /// mock rows are actually in [filteredVehicles] for rendering.
+  int fakeTotalCount = 25;
+
   @override
-  int get totalCount => filteredVehicles.length;
+  int get totalCount => fakeTotalCount;
 
   @override
   int get currentPage => 0;

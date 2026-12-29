@@ -1,18 +1,14 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
 import 'package:mobo_projects/features/dashboard/dashboard_page.dart';
 import 'package:mobo_projects/features/dashboard/dashboard_provider.dart';
-import 'package:mobo_projects/features/company/providers/company_provider.dart';
 import 'package:provider/provider.dart';
-import '../test_case_fleet_permission/fleetPermission_provider.dart';
+import '../test_case_fleet_permission/fleet_permission_provider.dart';
 import 'dashboard_widget_test_provider.dart';
 
 void main() {
   final fakeProvider = FakeDashboardProvider();
-  final companyProvider = CompanyProvider;
 
   Widget createTestWidget({
     required DashboardProvider provider,
@@ -92,7 +88,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Good Morning My_self!'), findsOneWidget);
+    expect(find.text('Good Morning, My_self!'), findsOneWidget);
     expect(find.text('Quick Stats'), findsOneWidget);
     expect(find.text('Cost Overview'), findsOneWidget);
     expect(find.text('Upcoming'), findsOneWidget);
@@ -170,12 +166,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Monthly Fleet cost'), findsOneWidget);
+    expect(find.text('Fleet Cost'), findsOneWidget);
     expect(find.text('Fuel Cost'), findsOneWidget);
-    expect(find.text('Service & Repair'), findsOneWidget);
-    expect(findTextContaining('2300'), findsOneWidget);
-    expect(findTextContaining('4500'), findsOneWidget);
-    expect(findTextContaining('3500'), findsOneWidget);
+    expect(find.text('Service & Repair'), findsWidgets);
+
+    /// Amounts are shown compact (2300 -> 2.3K).
+    expect(findTextContaining('2.3K'), findsWidgets);
+    expect(findTextContaining('4.5K'), findsWidgets);
+    expect(findTextContaining('3.5K'), findsWidgets);
   });
 
   testWidgets("Find upcoming", (WidgetTester tester) async {
@@ -191,13 +189,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Contract renewals'), findsOneWidget);
-    expect(find.text('Services due'), findsOneWidget);
+    expect(find.text('Services overdue'), findsOneWidget);
     expect(find.text('Insurance expiry'), findsOneWidget);
-    expect(
-      findText("4.0", 'test_case_upcoming_container_key'),
-      findsNWidgets(2),
-    );
-    expect(findText("2.0", 'test_case_upcoming_container_key'), findsOneWidget);
+    expect(findText("4", 'test_case_upcoming_container_key'), findsNWidgets(2));
+    expect(findText("2", 'test_case_upcoming_container_key'), findsOneWidget);
   });
 
   testWidgets("Shimmer working", (WidgetTester tester) async {
@@ -217,6 +212,48 @@ void main() {
       find.byKey(const Key('test_case_dashboard_shimmer_check')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('A failed load shows why, once, with a Retry', (tester) async {
+    final provider = FailingDashboardProvider();
+    await tester.pumpWidget(
+      createTestWidget(
+        provider: provider,
+        fleetPermissionProvider: FakeFleetPermissionProvider(canAccess: true),
+        isTest: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't load the dashboard"), findsOneWidget);
+    expect(find.text(FailingDashboardProvider.reason), findsOneWidget);
+    expect(provider.loads, 1);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(provider.loads, 2);
+  });
+
+  testWidgets('Old figures stay, marked as old', (tester) async {
+    final loaded = FakeDashboardProvider();
+    await loaded.fetchDashboardNewData();
+    final provider = FailingDashboardProvider()
+      ..modelFleetDashboardData = loaded.modelFleetDashboardData
+      ..userName = 'My_self'
+      ..loadError = FailingDashboardProvider.reason;
+    await tester.pumpWidget(
+      createTestWidget(
+        provider: provider,
+        fleetPermissionProvider: FakeFleetPermissionProvider(canAccess: true),
+        isTest: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Total vehicles'), findsOneWidget);
+    expect(
+      find.textContaining('These are the figures loaded before.'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets("Fleet permission Dashboard page", (WidgetTester tester) async {

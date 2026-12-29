@@ -15,7 +15,4 @@ class TestDriversProvider extends DriversPageProvider {
 
     setTotalCountForTest(100);
   }
-
-  @override
-  Future<void> _fetchPageDataOnly() async {}
 }

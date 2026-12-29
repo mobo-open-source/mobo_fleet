@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Tells the user that the server doesn't have the Fleet app installed.
 class ModuleCheckDialog extends StatelessWidget {
   const ModuleCheckDialog({super.key});
 
@@ -17,7 +19,7 @@ class ModuleCheckDialog extends StatelessWidget {
           children: [
             Row(
               children: const [
-                Icon(Icons.error_outline, color: Colors.red, size: 26),
+                Icon(Icons.error_outline, color: StatusColors.red, size: 26),
                 SizedBox(width: 10),
                 Text(
                   "Module Missing",

@@ -1,5 +1,6 @@
-import 'package:intl/intl.dart';
+import 'package:mobo_projects/core/utils/app_date.dart';
 
+/// One period a driver had a vehicle, for the driver's page.
 class ModelDrivingHistoryVehicles {
   final int id;
   final int vehicleId;
@@ -89,5 +90,5 @@ String parseM2OName(dynamic value) {
 
 String formatDate(DateTime? date) {
   if (date == null) return "";
-  return DateFormat('MMM dd yyyy').format(date);
+  return AppDate.format(date);
 }

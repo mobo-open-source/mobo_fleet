@@ -1,6 +1,5 @@
 import 'package:mobo_projects/models/model_driving_history.dart';
 import 'package:mobo_projects/models/model_fleet_dashboard_vehicle_data.dart';
-import 'package:mobo_projects/features/admin_permissioncheck/fleet_permission_provider.dart';
 import 'package:mobo_projects/features/drivers/drivers_page_provider.dart';
 
 class FakeDriversPageProvider extends DriversPageProvider {
@@ -25,7 +24,7 @@ class FakeDriversPageProvider extends DriversPageProvider {
   }
 
   @override
-  Future<void> fetchVehicles({bool force = false}) async {
+  Future<void> fetchDriverDetails(int driverId, {bool silent = false}) async {
     modelFleetDashboardVehicleData = ModelFleetDashboardVehicleData.fromJson([
       {
         "id": 1,
@@ -34,13 +33,6 @@ class FakeDriversPageProvider extends DriversPageProvider {
         "driver": [10, "Alex"],
       },
     ]);
-    notifyListeners();
-
-    notifyListeners();
-  }
-
-  @override
-  Future<void> fetchDrivingHistory({bool force = false}) async {
     modelDrivingHistory = ModelDrivingHistory.fromJson({
       "length": 1,
       "records": [

@@ -1,320 +1,532 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_projects/shared/widgets/filters/filter_sheet_parts.dart';
 import 'package:mobo_projects/features/activity/activity_page_provider.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 import 'package:provider/provider.dart';
-import '../../core/designs/custom_designs.dart';
 
-class ActivityPageFilterBottomSheet extends StatelessWidget {
+/// "Filter & Group By" bottom sheet for the activity log tabs (fuel/
+/// odometer/service/contract) — a drag handle, header, Filter/Group By tabs,
+/// sectioned choice chips, and a Clear All/Apply footer, matching the shared
+/// filter+group-by shell used across the app's list screens.
+///
+/// Every tab has both a Filter and a Group By tab. Fuel shares Service's
+/// "Archived" filter (both read `fleet.vehicle.log.services.active`); Service
+/// and Contract each have their own filter sets; Odometer's one filter,
+/// "No Driver", is the one meaningful thing left to filter on a model with
+/// no `active`/`state` field of its own.
+class ActivityPageFilterBottomSheet extends StatefulWidget {
   final bool isDarkTheme;
   final int activityIndex;
+
+  /// True when hosted in a centred dialog (landscape) rather than slid up
+  /// from the bottom — drops the drag handle, rounds all four corners and
+  /// stops pinning the height to 80 percent of the screen.
+  final bool isDialog;
 
   const ActivityPageFilterBottomSheet({
     super.key,
     required this.isDarkTheme,
     required this.activityIndex,
+    this.isDialog = false,
   });
 
   @override
+  State<ActivityPageFilterBottomSheet> createState() =>
+      _ActivityPageFilterBottomSheetState();
+}
+
+class _ActivityPageFilterBottomSheetState
+    extends State<ActivityPageFilterBottomSheet>
+    with TickerProviderStateMixin {
+  bool get _isFuel => widget.activityIndex == 0;
+  bool get _isOdometer => widget.activityIndex == 1;
+  bool get _isService => widget.activityIndex == 2;
+
+  late final TabController _tabController;
+  late FuelGroupBy _fuelGroupBy;
+  late OdometerGroupBy _odometerGroupBy;
+  late ServiceGroupBy _serviceGroupBy;
+  late ContractGroupBy _contractGroupBy;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() => setState(() {}));
+    final provider = context.read<ActivityPageProvider>();
+    _fuelGroupBy = provider.fuelGroupBy;
+    _odometerGroupBy = provider.odometerGroupBy;
+    _serviceGroupBy = provider.serviceGroupBy;
+    _contractGroupBy = provider.contractGroupBy;
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _clearAll(ActivityPageProvider provider) {
+    Navigator.pop(context);
+    if (_isFuel) {
+      provider.clearFuelFilters();
+      provider.setFuelGroupBy(FuelGroupBy.none);
+      provider.resetFuelPagination();
+      provider.fetchFuelLogActivity(resetPage: true);
+    } else if (_isOdometer) {
+      provider.clearOdometerFilters();
+      provider.setOdometerGroupBy(OdometerGroupBy.none);
+      provider.resetOdometerPagination();
+      provider.fetchOdometerActivityDetails(resetPage: true);
+    } else if (_isService) {
+      provider.clearServiceFilters();
+      provider.setServiceGroupBy(ServiceGroupBy.none);
+      provider.resetServicePagination();
+      provider.fetchServiceActivityDetails(resetPage: true);
+    } else {
+      provider.clearContractFilters();
+      provider.setContractGroupBy(ContractGroupBy.none);
+      provider.resetContractPagination();
+      provider.fetchContractActivityDetails(resetPage: true);
+    }
+  }
+
+  void _apply(ActivityPageProvider provider) {
+    Navigator.pop(context);
+    if (_isFuel) {
+      provider.setFuelGroupBy(_fuelGroupBy);
+      provider.resetFuelPagination();
+      provider.fetchFuelLogActivity(resetPage: true);
+    } else if (_isOdometer) {
+      provider.setOdometerGroupBy(_odometerGroupBy);
+      provider.resetOdometerPagination();
+      provider.fetchOdometerActivityDetails(resetPage: true);
+    } else if (_isService) {
+      provider.setServiceGroupBy(_serviceGroupBy);
+      provider.resetServicePagination();
+      provider.fetchServiceActivityDetails(resetPage: true);
+    } else {
+      provider.setContractGroupBy(_contractGroupBy);
+      provider.resetContractPagination();
+      provider.fetchContractActivityDetails(resetPage: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isDark = widget.isDarkTheme;
     final provider = context.watch<ActivityPageProvider>();
 
-    final bool isService = activityIndex == 2;
-    final bool isContract = activityIndex == 3;
-
-    final serviceFilters = provider.serviceFilterDomains;
-    final contractFilters = provider.contractFilterDomains;
-    final contractExtraFilters = provider.contractFilterDomains1;
-
-    final activeFilters = isService
-        ? provider.selectedServiceFilters
-        : provider.selectedContractFilters;
-
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.8,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Container(
+      height: widget.isDialog
+          ? MediaQuery.of(context).size.height - 48
+          : MediaQuery.of(context).size.height * 0.8,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
+        borderRadius: widget.isDialog
+            ? BorderRadius.circular(16)
+            : const BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.isDialog)
+            const SizedBox(height: 8)
+          else
+            _buildHandle(isDark),
+          _buildHeader(isDark),
+          _buildTabBar(isDark),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
               children: [
-                _title("Filter", isDarkTheme),
-                InkWell(
-                  onTap: () async {
-                    if (isService) {
-                      provider.clearServiceFilters();
-                      provider.resetServicePagination();
-                      await provider.fetchServiceActivityDetails(
-                        resetPage: true,
-                      );
-                      Navigator.pop(context);
-                    } else {
-                      provider.clearContractFilters();
-                      provider.resetContractPagination();
-                      await provider.fetchContractActivityDetails(
-                        resetPage: true,
-                      );
-                      Navigator.pop(context);
-                    }
-                  },
-                  child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedCancel01,
-                    size: 26,
-                    color: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.greyShade700Color,
-                  ),
-                ),
+                _buildFilterTab(isDark, provider),
+                _buildGroupByTab(isDark),
               ],
             ),
+          ),
+          _buildBottomActions(isDark, provider),
+        ],
+      ),
+    );
+  }
 
-            const SizedBox(height: 20),
+  Widget _buildTabBar(bool isDark) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey[900] : Colors.grey[100],
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: TabBar(
+        controller: _tabController,
+        indicator: BoxDecoration(
+          color: AppTheme.primaryColor,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        indicatorPadding: const EdgeInsets.all(4),
+        indicatorSize: TabBarIndicatorSize.tab,
+        dividerColor: Colors.transparent,
+        labelColor: Colors.white,
+        unselectedLabelColor: isDark ? Colors.grey[500] : Colors.grey[600],
+        labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        unselectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w500,
+          fontSize: 14,
+        ),
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: WidgetStateProperty.all(Colors.transparent),
+        tabs: const [
+          Tab(height: 48, text: 'Filter'),
+          Tab(height: 48, text: 'Group By'),
+        ],
+        onTap: (_) => setState(() {}),
+      ),
+    );
+  }
 
-            _sectionTitle("Active filters", isDarkTheme),
-            const SizedBox(height: 10),
+  Widget _buildGroupByTab(bool isDark) {
+    final List<_GroupByOption> options;
+    if (_isFuel) {
+      options = FuelGroupBy.values
+          .map(
+            (o) => _GroupByOption(
+              label: o.label,
+              subtitle: o.subtitle,
+              selected: o == _fuelGroupBy,
+              onSelect: () => setState(() => _fuelGroupBy = o),
+            ),
+          )
+          .toList();
+    } else if (_isOdometer) {
+      options = OdometerGroupBy.values
+          .map(
+            (o) => _GroupByOption(
+              label: o.label,
+              subtitle: o.subtitle,
+              selected: o == _odometerGroupBy,
+              onSelect: () => setState(() => _odometerGroupBy = o),
+            ),
+          )
+          .toList();
+    } else if (_isService) {
+      options = ServiceGroupBy.values
+          .map(
+            (o) => _GroupByOption(
+              label: o.label,
+              subtitle: o.subtitle,
+              selected: o == _serviceGroupBy,
+              onSelect: () => setState(() => _serviceGroupBy = o),
+            ),
+          )
+          .toList();
+    } else {
+      options = ContractGroupBy.values
+          .map(
+            (o) => _GroupByOption(
+              label: o.label,
+              subtitle: o.subtitle,
+              selected: o == _contractGroupBy,
+              onSelect: () => setState(() => _contractGroupBy = o),
+            ),
+          )
+          .toList();
+    }
 
-            activeFilters.isEmpty
-                ? Text(
-                    "No active filters",
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDarkTheme
-                          ? AllDesigns.greyShade400Color
-                          : AllDesigns.greyShade600Color,
-                    ),
-                  )
-                : Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: activeFilters.map((filter) {
-                      return Chip(
-                        label: Text(filter),
-                        backgroundColor: AllDesigns.red50,
-                        labelStyle: const TextStyle(
-                          color: AllDesigns.appColor,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-
-            const SizedBox(height: 10),
-
-            _sectionTitle("Filters", isDarkTheme),
-            const SizedBox(height: 12),
-
-            if (isService)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: serviceFilters.keys.map((filter) {
-                    final selected = provider.isServiceFilterSelected(filter);
-                    return GestureDetector(
-                      onTap: () => provider.toggleServiceFilter(filter),
-                      child: _FilterCard(
-                        label: filter,
-                        selected: selected,
-                        isDarkTheme: isDarkTheme,
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-
-            if (isContract) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: contractFilters.keys.map((filter) {
-                    final selected = provider.isContractFilterSelected(filter);
-                    return GestureDetector(
-                      onTap: () => provider.toggleContractFilter(filter),
-                      child: _FilterCard(
-                        label: filter,
-                        selected: selected,
-                        isDarkTheme: isDarkTheme,
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Group by',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : Colors.grey[800],
+            ),
+          ),
+          const SizedBox(height: 20),
+          for (var i = 0; i < options.length; i++) ...[
+            _buildGroupByTile(options[i], isDark),
+            if (i == 0) ...[
               const SizedBox(height: 10),
-              const Divider(),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: contractExtraFilters.keys.map((filter) {
-                    final selected = provider.isContractFilterSelected(filter);
-                    return GestureDetector(
-                      onTap: () => provider.toggleContractFilter(filter),
-                      child: _FilterCard(
-                        label: filter,
-                        selected: selected,
-                        isDarkTheme: isDarkTheme,
-                      ),
-                    );
-                  }).toList(),
-                ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: isDark ? Colors.grey[700] : Colors.grey[300],
               ),
+              const SizedBox(height: 10),
             ],
-
-            const Spacer(),
-            Row(
-              children: [
-                Expanded(
-                  child: _actionButton(
-                    text: "Clear All",
-                    color: isDarkTheme
-                        ? Colors.grey.shade900
-                        : AllDesigns.whiteColor,
-                    textColor: isDarkTheme
-                        ? AllDesigns.whiteColor
-                        : AllDesigns.blackColor,
-                    borderColor: AllDesigns.whiteColor,
-                    onTap: () async {
-                      if (isService) {
-                        provider.clearServiceFilters();
-                        provider.resetServicePagination();
-                        await provider.fetchServiceActivityDetails(
-                          resetPage: true,
-                        );
-                      } else {
-                        provider.clearContractFilters();
-                        provider.resetContractPagination();
-                        await provider.fetchContractActivityDetails(
-                          resetPage: true,
-                        );
-                      }
-                      Navigator.pop(context);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: _actionButton(
-                    text: "Apply",
-                    color: AllDesigns.appColor,
-                    textColor: Colors.white,
-                    borderColor: AllDesigns.appColor,
-                    onTap: () async {
-                      if (isService) {
-                        provider.resetServicePagination();
-                        await provider.fetchServiceActivityDetails(
-                          resetPage: true,
-                        );
-                      } else {
-                        provider.resetContractPagination();
-                        await provider.fetchContractActivityDetails(
-                          resetPage: true,
-                        );
-                      }
-                      Navigator.pop(context);
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 15),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGroupByTile(_GroupByOption option, bool isDark) {
+    return GroupOptionTile(
+      title: option.label,
+      description: option.subtitle,
+      selected: option.selected,
+      onTap: option.onSelect,
+    );
+  }
+
+  Widget _buildHandle(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      child: Center(
+        child: Container(
+          width: 40,
+          height: 4,
+          decoration: BoxDecoration(
+            color: isDark ? Colors.grey[700] : Colors.grey[300],
+            borderRadius: BorderRadius.circular(2),
+          ),
         ),
       ),
     );
   }
-}
 
-Widget _title(String text, bool isDarkTheme) {
-  return Text(
-    text,
-    style: TextStyle(
-      fontSize: 20,
-      fontWeight: FontWeight.w700,
-      color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.blackColor,
-    ),
-  );
-}
-
-Widget _sectionTitle(String text, bool isDarkTheme) {
-  return Text(
-    text,
-    style: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w700,
-      color: isDarkTheme ? AllDesigns.whiteColor : AllDesigns.appColor,
-    ),
-  );
-}
-
-Widget _actionButton({
-  required String text,
-  required Color color,
-  required Color textColor,
-  required Color borderColor,
-  required VoidCallback onTap,
-}) {
-  return GestureDetector(
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        text,
-        style: TextStyle(color: textColor, fontWeight: FontWeight.w500),
-      ),
-    ),
-  );
-}
-
-class _FilterCard extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final bool isDarkTheme;
-
-  const _FilterCard({
-    required this.label,
-    required this.selected,
-    required this.isDarkTheme,
-  });
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildHeader(bool isDark) {
     return Container(
-      margin: const EdgeInsets.only(right: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(16, 0, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Filter & Group By',
+              style: TextStyle(
+                color: isDark ? Colors.white : Colors.black87,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedCancel01,
+              color: isDark ? Colors.white : Colors.black87,
+            ),
+            splashRadius: 20,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterTab(bool isDark, ActivityPageProvider provider) {
+    final activeFilters = _isFuel
+        ? provider.selectedFuelFilters
+        : _isOdometer
+        ? provider.selectedOdometerFilters
+        : _isService
+        ? provider.selectedServiceFilters
+        : provider.selectedContractFilters;
+
+    VoidCallback toggleFor(String filter) {
+      if (_isFuel) return () => provider.toggleFuelFilter(filter);
+      if (_isOdometer) return () => provider.toggleOdometerFilter(filter);
+      if (_isService) return () => provider.toggleServiceFilter(filter);
+      return () => provider.toggleContractFilter(filter);
+    }
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (activeFilters.isNotEmpty) ...[
+            Text(
+              'Active Filters',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: activeFilters
+                  .map((f) => _buildActiveChip(f, isDark, toggleFor(f)))
+                  .toList(),
+            ),
+            const SizedBox(height: 4),
+          ],
+          if (_isFuel)
+            _buildSection(
+              'Filters',
+              provider.fuelFilterDomains.keys.toList(),
+              isDark,
+              provider.isFuelFilterSelected,
+              provider.toggleFuelFilter,
+            )
+          else if (_isOdometer)
+            _buildSection(
+              'Filters',
+              provider.odometerFilterDomains.keys.toList(),
+              isDark,
+              provider.isOdometerFilterSelected,
+              provider.toggleOdometerFilter,
+            )
+          else if (_isService)
+            _buildSection(
+              'Filters',
+              provider.serviceFilterDomains.keys.toList(),
+              isDark,
+              provider.isServiceFilterSelected,
+              provider.toggleServiceFilter,
+            )
+          else ...[
+            _buildSection(
+              'Status',
+              provider.contractFilterDomains.keys.toList(),
+              isDark,
+              provider.isContractFilterSelected,
+              provider.toggleContractFilter,
+            ),
+            _buildSection(
+              'Filters',
+              provider.contractFilterDomains1.keys.toList(),
+              isDark,
+              provider.isContractFilterSelected,
+              provider.toggleContractFilter,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveChip(String label, bool isDark, VoidCallback onRemove) =>
+      ActiveFilterCapsule(label: label, onRemove: onRemove);
+
+  Widget _buildSection(
+    String title,
+    List<String> items,
+    bool isDark,
+    bool Function(String) isSelected,
+    void Function(String) onToggle,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(0, 24, 0, 12),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: items.map((label) {
+            final selected = isSelected(label);
+            return FilterOptionChip(
+              label: label,
+              selected: selected,
+              onTap: () => onToggle(label),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomActions(bool isDark, ActivityPageProvider provider) {
+    return Container(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 20,
+        bottom: 20 + MediaQuery.of(context).padding.bottom,
+      ),
       decoration: BoxDecoration(
-        color: selected
-            ? AllDesigns.appColor
-            : AllDesigns.appColor.withOpacity(.12),
-        borderRadius: BorderRadius.circular(12),
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
+        border: Border(
+          top: BorderSide(
+            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
+            width: 1,
+          ),
+        ),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          if (selected)
-            HugeIcon(
-              icon: HugeIcons.strokeRoundedTick02,
-              size: 18,
-              color: Colors.white,
+          Expanded(
+            child: SizedBox(
+              height: 52,
+              child: OutlinedButton(
+                onPressed: () => _clearAll(provider),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryColor,
+                  side: BorderSide(color: AppTheme.primaryColor, width: 1.5),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Clear All',
+                  style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+                ),
+              ),
             ),
-          if (selected) const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : AllDesigns.greyShade700Color,
-              fontWeight: FontWeight.w500,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: SizedBox(
+              height: 52,
+              child: ElevatedButton(
+                onPressed: () => _apply(provider),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  elevation: 0,
+                ),
+                child: const Text(
+                  'Apply',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// A single Group By radio choice, erasing which of the four per-tab
+/// `*GroupBy` enums it actually came from so [_buildGroupByTile] can render
+/// any of them identically.
+class _GroupByOption {
+  final String label;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  const _GroupByOption({
+    required this.label,
+    required this.subtitle,
+    required this.selected,
+    required this.onSelect,
+  });
 }

@@ -1,3 +1,4 @@
+/// The fuel logs shown on the activity page.
 class ModelActivityFuelLog {
   final int length;
   final List<ServiceLog> records;
@@ -21,6 +22,7 @@ class ModelActivityFuelLog {
   }
 }
 
+/// One fuel log, which Odoo stores as a service.
 class ServiceLog {
   final int id;
   final String date;

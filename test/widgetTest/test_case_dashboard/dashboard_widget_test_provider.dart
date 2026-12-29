@@ -17,9 +17,9 @@ class FakeDashboardProvider extends DashboardProvider {
   }
 
   @override
-  Future<void> fetchDashboardNewData(
-    BuildContext context, {
+  Future<void> fetchDashboardNewData({
     bool forceRefresh = false,
+    bool silent = false,
   }) async {
     isDashboardDataLoading = false;
     modelFleetDashboardData = ModelFleetDashboardData(
@@ -33,6 +33,7 @@ class FakeDashboardProvider extends DashboardProvider {
         monthlyFleetCost: 2300,
         fuelCost: 4500,
         serviceAndRepairCost: 3500,
+        month: PeriodCost(fleet: 2300, fuel: 4500, service: 3500),
       ),
       upcoming: Upcoming(
         contractRenewal: 4,
@@ -44,6 +45,29 @@ class FakeDashboardProvider extends DashboardProvider {
     userName = "My_self";
     greetings = "Morning";
 
+    notifyListeners();
+  }
+}
+
+/// Fails every load with [reason], leaving the figures there are alone.
+class FailingDashboardProvider extends DashboardProvider {
+  int loads = 0;
+  static const String reason = 'Cannot reach the server.';
+
+  @override
+  Future<void> refreshDashboard(BuildContext context) =>
+      fetchDashboardNewData(forceRefresh: true);
+
+  @override
+  Future<void> loadUser() async => userName = 'My_self';
+
+  @override
+  Future<void> fetchDashboardNewData({
+    bool forceRefresh = false,
+    bool silent = false,
+  }) async {
+    loads++;
+    loadError = reason;
     notifyListeners();
   }
 }

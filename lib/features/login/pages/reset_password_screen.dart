@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../shared/widgets/loaders/loading_widget.dart';
 import '../../../core/services/reset_password_service.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Asks for the email address a password reset link is sent to.
 class ResetPasswordScreen extends StatefulWidget {
   final String? url;
   final String? database;
@@ -104,9 +105,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         });
         _successAnimationController.forward();
         await HapticFeedback.selectionClick();
-      } else if (result['requiresWebView'] == true) {
-        /// Navigate to WebView for reCAPTCHA-enabled servers
-        await HapticFeedback.lightImpact();
       } else {
         setState(() {
           _errorMessage = result['message'];
@@ -133,10 +131,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final screenHeight = MediaQuery.of(context).size.height;
 
-    return WillPopScope(
-      onWillPop: () async => !_isLoading,
+    return PopScope(
+      canPop: !_isLoading,
       child: Scaffold(
         body: Stack(
           children: [
@@ -151,8 +148,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                     fit: BoxFit.cover,
                     colorFilter: ColorFilter.mode(
                       isDark
-                          ? Colors.black.withOpacity(1)
-                          : Colors.white.withOpacity(1),
+                          ? Colors.black.withValues(alpha: 1)
+                          : Colors.white.withValues(alpha: 1),
                       BlendMode.dstATop,
                     ),
                   ),
@@ -252,7 +249,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         const SizedBox(height: 24),
         Text(
           'Reset Password',
-          style: GoogleFonts.montserrat(
+          style: GoogleFonts.manrope(
             fontSize: 28,
             fontWeight: FontWeight.w600,
             color: Colors.white,
@@ -329,7 +326,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               hintStyle: GoogleFonts.manrope(
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
-                color: Colors.black.withOpacity(.4),
+                color: Colors.black.withValues(alpha: .4),
               ),
               prefixIcon: Padding(
                 padding: const EdgeInsets.all(12.0),
@@ -340,11 +337,26 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                     ? Colors.black26
                     : Colors.black54,
               ),
+
+              /// Flags an address the field can't accept. Deliberately *not*
+              /// the envelope from the prefix: the same glyph on both ends
+              /// reads as decoration rather than a warning, so a red copy of
+              /// it looked like a stray second icon instead of an error.
+              ///
+              /// Padding and size mirror the prefix so the two ends of the
+              /// field stay optically balanced, and the label is spoken,
+              /// since colour alone carries the meaning otherwise.
               suffixIcon: _emailHasError
-                  ? HugeIcon(
-                      icon: HugeIcons.strokeRoundedMail01,
-                      color: Colors.red,
-                      size: 20,
+                  ? Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Semantics(
+                        label: 'Invalid email address',
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedAlertCircle,
+                          color: StatusColors.red,
+                          size: 20,
+                        ),
+                      ),
                     )
                   : null,
               border: OutlineInputBorder(
@@ -360,7 +372,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               errorStyle: const TextStyle(color: Colors.white),
               errorBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.red[900]!, width: 1.0),
+                borderSide: BorderSide(color: StatusColors.red, width: 1.0),
               ),
               focusedErrorBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -408,7 +420,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.black,
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.black.withOpacity(.75),
+                disabledBackgroundColor: Colors.black.withValues(alpha: .75),
                 disabledForegroundColor: Colors.white,
                 overlayColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
@@ -430,8 +442,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                         ),
                         const SizedBox(width: 12),
                         const LoadingWidget(
+                          /// 48-high button leaves 24px of content.
                           color: Colors.white,
-                          size: 28,
+                          size: 24,
                           variant: LoadingVariant.staggeredDots,
                         ),
                       ],
@@ -454,17 +467,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     return Container(
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.1),
+        color: Colors.white.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.3)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
       ),
       child: Column(
         children: [
-          Icon(Icons.check_circle, color: Colors.green, size: 48),
+          Icon(Icons.check_circle, color: StatusColors.green, size: 48),
           const SizedBox(height: 16),
           Text(
             'Email Sent!',
-            style: GoogleFonts.montserrat(
+            style: GoogleFonts.manrope(
               fontSize: 18,
               fontWeight: FontWeight.w600,
               color: Colors.white,
@@ -494,7 +507,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: Colors.black.withOpacity(.75),
+          disabledBackgroundColor: Colors.black.withValues(alpha: .75),
           disabledForegroundColor: Colors.white,
           overlayColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,

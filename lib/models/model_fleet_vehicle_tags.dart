@@ -1,3 +1,4 @@
+/// The tags that can be put on a vehicle.
 class ModelFleetVehicleTags {
   final int length;
   final List<FleetTagItem> records;
@@ -28,6 +29,7 @@ class ModelFleetVehicleTags {
   }
 }
 
+/// One vehicle tag and its colour.
 class FleetTagItem {
   final int id;
   final String name;

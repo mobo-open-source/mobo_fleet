@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 
+import '../../core/theme/app_theme.dart';
+
+/// Empty state.
+///
+/// Title is 18/bold in the primary text colour; subtitle is 14/normal grey.
 class EmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
-  final String? lottieAsset;
 
-  /// e.g. assets/lottie/empty_box.json
+  /// e.g. assets/lotties/empty ghost.json
+  final String? lottieAsset;
   final IconData? icon;
   final String? actionLabel;
   final VoidCallback? onAction;
   final EdgeInsetsGeometry padding;
+  final double illustrationSize;
 
   const EmptyState({
     super.key,
@@ -21,36 +27,29 @@ class EmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.padding = const EdgeInsets.all(24),
+    this.illustrationSize = 220,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    Widget illustration;
-    if (lottieAsset != null && lottieAsset!.isNotEmpty) {
-      illustration = Lottie.asset(
-        lottieAsset!,
-        width: 220,
-        height: 220,
-        repeat: true,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stack) {
-          return Icon(
-            icon ?? Icons.inbox_outlined,
-            size: 96,
-            color: isDark ? Colors.grey[600] : Colors.grey[400],
-          );
-        },
-      );
-    } else {
-      illustration = Icon(
-        icon ?? Icons.inbox_outlined,
-        size: 96,
-        color: isDark ? Colors.grey[600] : Colors.grey[400],
-      );
-    }
+    Widget fallbackIcon() => Icon(
+      icon ?? Icons.inbox_outlined,
+      size: illustrationSize * 0.45,
+      color: isDark ? Colors.grey[600] : Colors.grey[400],
+    );
+
+    final Widget illustration = (lottieAsset != null && lottieAsset!.isNotEmpty)
+        ? Lottie.asset(
+            lottieAsset!,
+            width: illustrationSize,
+            height: illustrationSize,
+            repeat: true,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stack) => fallbackIcon(),
+          )
+        : fallbackIcon();
 
     return Padding(
       padding: padding,
@@ -60,37 +59,61 @@ class EmptyState extends StatelessWidget {
           children: [
             illustration,
             const SizedBox(height: 12),
+
+            /// Empty-state title.
             Text(
               title,
               textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
               ),
             ),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
+
+              /// Empty-state subtitle.
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.normal,
+                  color: isDark ? Colors.white60 : Colors.black54,
                 ),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),
-              OutlinedButton(
-                onPressed: onAction,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: theme.colorScheme.primary,
-                  side: BorderSide(
-                    color: theme.colorScheme.primary.withOpacity(0.4),
+
+              /// Outlined secondary button.
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: onAction,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.primaryColor,
+                    side: const BorderSide(
+                      color: AppTheme.primaryColor,
+                      width: 1.5,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  child: Text(
+                    actionLabel!,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                child: Text(actionLabel!),
               ),
             ],
           ],

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobo_projects/features/vehicles/vehicles_provider.dart';
 
 import 'vehicles_page_unit_test_provider.dart';
 
@@ -52,13 +51,15 @@ void main() {
     });
 
     test('Search controller', () async {
+      // Debouncing now lives in `MoboSearchField` itself, so the provider's
+      // search entry point is a direct call, not a controller listener.
       bool listenerCalled = false;
       provider.addListener(() {
         listenerCalled = true;
       });
-      provider.searchFilterController.text = "KA";
-      await Future.delayed(Duration.zero);
+      await provider.searchFilteredVehicles("KA");
       expect(listenerCalled, true);
+      expect(provider.fetchedCalled, true);
     });
 
     test('Clear all filters including search', () async {
@@ -66,7 +67,7 @@ void main() {
       provider.toggleFilter('Bike');
       provider.searchFilterController.text = "Abd";
       expect(provider.selectedFilters.isNotEmpty, true);
-      provider.clearAllFilter();
+      await provider.clearAllFilter();
       expect(provider.selectedFilters.isNotEmpty, false);
       expect(provider.searchFilterController.text, '');
     });

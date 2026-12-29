@@ -1,18 +1,25 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+/// The vehicles shown on the dashboard and in the vehicle list.
 class ModelFleetDashboardVehicleData {
   final int length;
   final List<FleetVehicle> records;
 
   ModelFleetDashboardVehicleData({required this.length, required this.records});
 
-  factory ModelFleetDashboardVehicleData.fromJson(List<Map<String, dynamic>> jsonList) {
+  factory ModelFleetDashboardVehicleData.fromJson(
+    List<Map<String, dynamic>> jsonList,
+  ) {
     final records = jsonList.map((e) => FleetVehicle.fromJson(e)).toList();
-    return ModelFleetDashboardVehicleData(length: records.length, records: records);
+    return ModelFleetDashboardVehicleData(
+      length: records.length,
+      records: records,
+    );
   }
 }
 
+/// One vehicle as a list shows it.
 class FleetVehicle {
   final int id;
   final String licensePlate;
@@ -20,6 +27,7 @@ class FleetVehicle {
   final List<dynamic> tags;
   final String model;
   final String category;
+  final String vehicleType;
   final String manager;
   final String driver;
   final String driverEmployee;
@@ -41,6 +49,7 @@ class FleetVehicle {
     required this.tags,
     required this.model,
     required this.category,
+    this.vehicleType = '',
     required this.manager,
     required this.driver,
     required this.driverEmployee,
@@ -91,6 +100,11 @@ class FleetVehicle {
           : json['category_id'] is List
           ? json['category_id'][1].toString()
           : "-",
+
+      vehicleType:
+          (json['vehicle_type'] == null || json['vehicle_type'] == false)
+          ? ''
+          : json['vehicle_type'].toString(),
 
       manager: (json['manager_id'] == null || json['manager_id'] == false)
           ? "-"
@@ -150,6 +164,8 @@ class FleetVehicle {
           ? "-"
           : json['state_id'] is List
           ? json['state_id'][1].toString()
+          : json['state_id'] is Map
+          ? (json['state_id']['display_name'] ?? "-").toString()
           : "-",
 
       contractRenewalDueSoon:

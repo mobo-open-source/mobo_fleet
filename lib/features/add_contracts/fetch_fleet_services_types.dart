@@ -1,15 +1,14 @@
 import 'package:mobo_projects/models/model_service_type_list.dart';
 import 'package:mobo_projects/core/services/odoo_session_manager.dart';
 
-/// Fetch Fleet Service Types
+/// Looks up service types (`fleet.service.type`) for the log forms' pickers.
 class FetchFleetServicesTypes {
   static Future<ModelServiceTypeList> fetchServiceTypes({
     String? query,
     String? category,
+    int offset = 0,
   }) async {
-    final odooClient = await OdooSessionManager.callKwWithCompany;
-
-    final List<dynamic> response = await odooClient({
+    final List<dynamic> response = await OdooSessionManager.callKwWithCompany({
       'model': 'fleet.service.type',
       'method': 'search_read',
       'args': [],
@@ -23,6 +22,7 @@ class FetchFleetServicesTypes {
         ],
         'fields': ['id', 'name', 'category'],
         'limit': 20,
+        'offset': offset,
       },
     });
 

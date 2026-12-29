@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
 
+/// Shows one image on the whole screen.
 class FullImageScreen extends StatefulWidget {
   final Uint8List imageBytes;
   final String? title;
@@ -37,11 +39,13 @@ class _FullImageScreenState extends State<FullImageScreen> {
     } else if (_doubleTapDetails != null) {
       final position = _doubleTapDetails!.localPosition;
       _transformationController.value = Matrix4.identity()
-        ..translate(
+        ..translateByDouble(
           -position.dx * (_zoomScale - 1),
           -position.dy * (_zoomScale - 1),
+          0,
+          1,
         )
-        ..scale(_zoomScale);
+        ..scaleByDouble(_zoomScale, _zoomScale, _zoomScale, 1);
     }
   }
 
@@ -87,8 +91,8 @@ class _FullImageScreenState extends State<FullImageScreen> {
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: HugeIcon(icon:
-            HugeIcons.strokeRoundedArrowLeft01,
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
             color: isDark ? Colors.white : Colors.black,
           ),
         ),
@@ -115,7 +119,9 @@ class _FullImageScreenState extends State<FullImageScreen> {
                     errorBuilder: (context, error, stackTrace) => Center(
                       child: Icon(
                         Icons.error,
-                        color: isDark ? Colors.red[300] : Colors.red,
+                        color: isDark
+                            ? StatusColors.errorIcon
+                            : StatusColors.red,
                         size: 48,
                       ),
                     ),

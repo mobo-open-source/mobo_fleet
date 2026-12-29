@@ -1,17 +1,47 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-class CustomTextField extends StatelessWidget {
+import '../../../core/theme/app_theme.dart';
+
+/// Standard Mobo form field.
+///
+/// A filled container with a transparent resting border that turns red on
+/// error, a label above it, and the error message rendered as a custom `Text`
+/// below the field rather than through the built-in `errorText`.
+class CustomTextField extends StatefulWidget {
   final TextEditingController controller;
   final String labelText;
   final String? hintText;
   final String? Function(String?)? validator;
   final bool isDark;
+
+  /// Draws a visible resting border (grey) instead of a transparent one.
   final bool showBorder;
+
+  /// Renders the label bold. Plain weight otherwise.
+  final bool emphasizeLabel;
+
+  /// Appends the red bold `" *"` required marker to the label.
+  final bool isRequired;
+
+  /// Externally supplied error message. Takes precedence over [validator].
+  final String? errorText;
+
   final TextInputType? keyboardType;
   final int? maxLines;
+  final int? minLines;
+  final int? maxLength;
   final Widget? suffixIcon;
+  final Widget? prefixIcon;
   final ValueChanged<String>? onChanged;
+  final VoidCallback? onTap;
+  final bool readOnly;
+  final bool enabled;
+  final bool obscureText;
+  final TextCapitalization textCapitalization;
+  final AutovalidateMode? autovalidateMode;
+  final FocusNode? focusNode;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
 
   const CustomTextField({
     required this.controller,
@@ -20,86 +50,194 @@ class CustomTextField extends StatelessWidget {
     this.validator,
     this.isDark = false,
     this.showBorder = false,
+    this.emphasizeLabel = false,
+    this.isRequired = false,
+    this.errorText,
     this.keyboardType,
     this.maxLines = 1,
+    this.minLines,
+    this.maxLength,
     this.suffixIcon,
+    this.prefixIcon,
     this.onChanged,
+    this.onTap,
+    this.readOnly = false,
+    this.enabled = true,
+    this.obscureText = false,
+    this.textCapitalization = TextCapitalization.none,
+    this.autovalidateMode,
+    this.focusNode,
+    this.textInputAction,
+    this.onFieldSubmitted,
     super.key,
   });
 
   @override
+  State<CustomTextField> createState() => _CustomTextFieldState();
+}
+
+class _CustomTextFieldState extends State<CustomTextField> {
+  String? _validatorError;
+
+  /// Only set (and disposed) when the caller doesn't supply their own
+  /// [CustomTextField.focusNode] — this field needs *a* node either way to
+  /// know when it's focused, since the wrapping [Container] (not the
+  /// [TextFormField] itself, whose own border is disabled) is what actually
+  /// draws the focus ring.
+  FocusNode? _ownedFocusNode;
+  FocusNode get _focusNode => widget.focusNode ?? _ownedFocusNode!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusNode == null) _ownedFocusNode = FocusNode();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(CustomTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusNode != oldWidget.focusNode) {
+      (oldWidget.focusNode ?? _ownedFocusNode)?.removeListener(
+        _handleFocusChange,
+      );
+      if (widget.focusNode == null) _ownedFocusNode ??= FocusNode();
+      _focusNode.addListener(_handleFocusChange);
+    }
+  }
+
+  void _handleFocusChange() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _ownedFocusNode?.dispose();
+    super.dispose();
+  }
+
+  /// The visible error message, whichever source it came from.
+  String? get _error => widget.errorText ?? _validatorError;
+
+  bool get _hasError => _error != null && _error!.isNotEmpty;
+
+  Color get _borderColor {
+    /// An error always wins — a focused-but-invalid field should still read
+    /// as invalid, not simply "in progress."
+    if (_hasError) return StatusColors.red;
+    if (_focusNode.hasFocus) return AppTheme.primaryColor;
+    if (widget.showBorder) {
+      return widget.isDark ? Colors.grey[700]! : Colors.grey[300]!;
+    }
+    return widget.isDark ? Colors.grey[700]! : Colors.transparent;
+  }
+
+  double get _borderWidth => _focusNode.hasFocus && !_hasError ? 2 : 1;
+
+  @override
   Widget build(BuildContext context) {
+    final isDark = widget.isDark;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          labelText,
-          style: TextStyle(
-            fontFamily: GoogleFonts.manrope(
-              fontWeight: FontWeight.w400,
-            ).fontFamily,
-            color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
+        /// Label above the field, required marker in red bold.
+        Text.rich(
+          TextSpan(
+            text: widget.labelText,
+            style: AppTheme.fieldLabelStyle(isDark).copyWith(
+              fontWeight: widget.emphasizeLabel
+                  ? FontWeight.bold
+                  : FontWeight.w500,
+            ),
+            children: widget.isRequired
+                ? const <InlineSpan>[
+                    TextSpan(
+                      text: ' *',
+                      style: TextStyle(
+                        color: StatusColors.red,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ]
+                : null,
           ),
         ),
         const SizedBox(height: 8),
-        TextFormField(
-          style: TextStyle(
-            fontFamily: GoogleFonts.manrope(
-              fontWeight: FontWeight.w600,
-            ).fontFamily,
-            color: isDark ? Colors.white70 : const Color(0xff000000),
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            color: AppTheme.inputFill(isDark),
+            border: Border.all(color: _borderColor, width: _borderWidth),
           ),
-          controller: controller,
-          onChanged: onChanged,
-          keyboardType: keyboardType ?? TextInputType.text,
-          maxLines: maxLines,
-          decoration: InputDecoration(
-            hintText: hintText,
-            hintStyle: TextStyle(
-              fontFamily: GoogleFonts.manrope(
-                fontWeight: FontWeight.w400,
-              ).fontFamily,
-              color: isDark ? Colors.white38 : Colors.grey[500],
-              fontStyle: FontStyle.italic,
-              fontSize: 14,
-            ),
-            prefixText: '',
-            suffixIcon: suffixIcon,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: showBorder ? _getBorderColor() : Colors.transparent,
-                width: 2,
+          child: TextFormField(
+            controller: widget.controller,
+            focusNode: _focusNode,
+            onChanged: widget.onChanged,
+            onTap: widget.onTap,
+            readOnly: widget.readOnly,
+            enabled: widget.enabled,
+            obscureText: widget.obscureText,
+            keyboardType: widget.keyboardType ?? TextInputType.text,
+            textCapitalization: widget.textCapitalization,
+            textInputAction: widget.textInputAction,
+            onFieldSubmitted: widget.onFieldSubmitted,
+            maxLines: widget.obscureText ? 1 : widget.maxLines,
+            minLines: widget.minLines,
+            maxLength: widget.maxLength,
+            autovalidateMode: widget.autovalidateMode,
+            cursorColor: AppTheme.primaryColor,
+            style: AppTheme.fieldValueStyle(isDark),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: widget.hintText,
+              prefixIcon: widget.prefixIcon,
+              suffixIcon: widget.suffixIcon,
+              filled: false,
+              counterText: '',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 14,
               ),
+
+              /// The message is rendered below by hand, so collapse the
+              /// built-in slot instead of showing it twice.
+              errorStyle: const TextStyle(height: 0, fontSize: 0),
+              hintStyle: AppTheme.fieldHintStyle(isDark),
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: showBorder
-                    ? Theme.of(context).primaryColor
-                    : Colors.transparent,
-                width: 1,
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: Theme.of(context).primaryColor,
-                width: 1,
-              ),
-            ),
-            filled: true,
-            fillColor: isDark
-                ? const Color(0xFF2A2A2A)
-                : const Color(0xffF8FAFB),
+            validator: widget.validator == null
+                ? null
+                : (value) {
+                    final message = widget.validator!(value);
+                    if (message != _validatorError) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          setState(() => _validatorError = message);
+                        }
+                      });
+                    }
+                    return message;
+                  },
           ),
-          validator: validator,
         ),
+
+        /// Custom error text, never the built-in one.
+        if (_hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: StatusColors.red, fontSize: 12),
+            ),
+          ),
       ],
     );
-  }
-
-  Color _getBorderColor() {
-    return isDark ? Colors.grey[700]! : Colors.grey[400]!;
   }
 }
