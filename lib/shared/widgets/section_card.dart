@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+
+/// Settings-style section card, matching the Sales app's settings screen.
+///
+/// Flat-card shell (radius 12, [AppShadows.cardShadow], no border) with a
+/// plain title — no icon rendered in the header, even though [icon] is
+/// accepted, so a caller passing one behaves the same as Sales' own section
+/// header (which likewise never surfaces the icon it is given).
 class SectionCard extends StatelessWidget {
   final String title;
   final List<List<dynamic>> icon;
@@ -17,23 +25,12 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? Colors.grey[900] : Colors.white;
-    final borderColor = isDark ? Colors.grey[800]! : Colors.grey[200]!;
 
     return Container(
       decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withOpacity(0.05)
-                : Colors.black.withOpacity(0.05),
-            blurRadius: 16,
-            spreadRadius: 2,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: AppTheme.surface(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        boxShadow: AppShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,13 +45,13 @@ class SectionCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black87,
+                      color: isDark ? Colors.white : Colors.black,
                     ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),
                 ),
-                if (headerTrailing != null) ...[headerTrailing!],
+                if (headerTrailing != null) headerTrailing!,
               ],
             ),
           ),

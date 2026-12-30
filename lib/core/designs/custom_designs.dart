@@ -1,42 +1,66 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'theme_data.dart';
 
+import '../theme/app_theme.dart';
+
+/// Feature-level colour aliases.
+///
+/// Every semantic entry delegates to [AppTheme] / [StatusColors] so the app has
+/// a single palette — no raw Material colour is introduced here.
+/// The neutral `grey*` steps stay on the Material scale because the style guide
+/// itself specifies neutrals as `grey[200]`, `grey[850]`, and so on.
 class AllDesigns {
-  /// All design colors for this app
+  const AllDesigns._();
+
+  /// Brand
   static const Color appColor = AppTheme.primaryColor;
   static const Color whiteColor = AppTheme.secondaryColor;
-  static const Color blackColor = Colors.black;
 
-  static Color white = Colors.white;
+  /// Primary text is #101010, not pure black.
+  static const Color blackColor = AppTheme.textPrimary;
 
-  static Color grey = Colors.grey;
-  static Color grey50 = Colors.grey.shade50;
-  static Color greyShade100Color = Colors.grey.shade100;
-  static Color greyShade300Color = Colors.grey.shade300;
-  static Color greyShade400Color = Colors.grey.shade400;
-  static Color greyShade500Color = Colors.grey.shade500;
-  static Color greyShade600Color = Colors.grey.shade600;
-  static Color greyShade700Color = Colors.grey.shade700;
-  static Color greyShade800Color = Colors.grey.shade800;
-  static Color greyShade900Color = Colors.grey.shade900;
+  static const Color white = AppTheme.white;
 
-  static Color yellow500 = Colors.yellow.shade500;
+  /// Pale primary tint used behind tag chips.
+  static const Color primaryTint = AppTheme.primaryTint;
 
-  static Color red = Colors.red;
-  static Color red50 = Colors.red.shade50;
-  static Color red500 = Colors.red.shade500;
+  /// Neutrals
+  static const Color grey = Colors.grey;
+  static final Color grey50 = Colors.grey.shade50;
+  static final Color greyShade100Color = Colors.grey.shade100;
+  static final Color greyShade300Color = Colors.grey.shade300;
+  static final Color greyShade400Color = Colors.grey.shade400;
+  static final Color greyShade500Color = Colors.grey.shade500;
+  static final Color greyShade600Color = Colors.grey.shade600;
+  static final Color greyShade700Color = Colors.grey.shade700;
+  static final Color greyShade800Color = Colors.grey.shade800;
+  static final Color greyShade900Color = Colors.grey.shade900;
 
-  static Color black12 = Colors.black12;
-  static Color black26 = Colors.black26;
-  static Color black54 = Colors.black54;
+  static const Color divider = AppTheme.divider;
 
-  static Color green = Colors.green;
-  static Color green50 = Colors.green.shade50;
-  static Color green600 = Colors.green.shade600;
+  static const Color black12 = Colors.black12;
+  static const Color black26 = Colors.black26;
+  static const Color black54 = Colors.black54;
 
-  static Color blue = Colors.blue;
-  static Color blue50 = Colors.blue.shade50;
+  /// Status/semantic colours.
+  static const Color red = StatusColors.red;
+  static const Color red500 = StatusColors.red;
+  static final Color red50 = StatusColors.red.withValues(alpha: 0.12);
+
+  static const Color green = StatusColors.green;
+  static const Color green600 = StatusColors.green;
+  static final Color green50 = StatusColors.green.withValues(alpha: 0.12);
+
+  static const Color blue = StatusColors.blue;
+  static final Color blue50 = StatusColors.blue.withValues(alpha: 0.12);
+
+  static const Color orange = StatusColors.orange;
+  static final Color orange50 = StatusColors.orange.withValues(alpha: 0.12);
+
+  static const Color teal = StatusColors.teal;
+
+  /// Kept for older call sites; prefer [StatusColors.orange] for "draft".
+  static const Color yellow500 = StatusColors.orange;
 }
 
 /// Image converter
@@ -47,35 +71,33 @@ class AssetImageConvert {
   static const AssetImage emptyImage = AssetImage("assets/empty.jpg");
 }
 
-/// Font style - Monserrat
-TextStyle monserratGoogleStyle({
-  required double? fontSize,
-  required FontWeight fontWeight,
-  required Color color,
-  required double? letterSpacing,
+/// App-wide font helper. Manrope is the only UI family the style guide
+/// allows, so this is the single place a text style should be built from.
+TextStyle moboTextStyle({
+  double? fontSize,
+  FontWeight fontWeight = FontWeight.normal,
+  Color? color,
+  double? letterSpacing,
+  double? height,
+  FontStyle? fontStyle,
 }) {
-  return GoogleFonts.montserrat(
+  return GoogleFonts.manrope(
     fontSize: fontSize,
     color: color,
     fontWeight: fontWeight,
     letterSpacing: letterSpacing,
+    height: height,
+    fontStyle: fontStyle,
   );
 }
 
-/// Font style - Custom font
-TextStyle myCustomStyle({
-  required double? fontSize,
-  required FontWeight fontWeight,
-  required Color color,
-  required double? letterSpacing,
-}) {
-  return TextStyle(
-    fontFamily: 'MyCustomFont',
-    fontSize: fontSize,
-    color: color,
-    fontWeight: fontWeight,
-    letterSpacing: letterSpacing,
-  );
+/// Shell tab indexes — the order of `BottomNavigationBarPage.screens`.
+/// Named so a jump between tabs reads as a destination rather than a number.
+class FleetTabs {
+  static const int dashboard = 0;
+  static const int vehicles = 1;
+  static const int drivers = 2;
+  static const int activity = 3;
 }
 
 /// Activity tabs index

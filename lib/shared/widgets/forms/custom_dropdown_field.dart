@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
 
+import '../../../core/theme/app_theme.dart';
+
+/// Single-select dropdown styled like the standard form field.
+///
+/// Same filled container as [CustomTextField]: radius 12, `#F2F4F6`/`grey[850]`
+/// fill, transparent resting border, primary focus ring.
 class CustomDropdownField extends StatelessWidget {
   final String? value;
   final String labelText;
@@ -9,100 +15,125 @@ class CustomDropdownField extends StatelessWidget {
   final String? Function(String?)? validator;
   final bool isDark;
   final List<DropdownMenuItem<String>> items;
+
+  /// Draws a visible grey resting border instead of a transparent one.
   final bool showBorder;
+
+  /// Renders the label bold.
+  final bool emphasizeLabel;
+
+  /// Appends the red bold `" *"` required marker to the label.
+  final bool isRequired;
 
   const CustomDropdownField({
     required this.value,
     required this.labelText,
     required this.onChanged,
-    this.validator,
     required this.items,
+    this.validator,
     this.hintText,
     this.isDark = false,
     this.showBorder = false,
+    this.emphasizeLabel = false,
+    this.isRequired = false,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
+    final Color restingBorder = showBorder
+        ? (isDark ? Colors.grey[700]! : Colors.grey[300]!)
+        : Colors.transparent;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          labelText,
-          style: TextStyle(
-            fontFamily: GoogleFonts.manrope(
-              fontWeight: FontWeight.w400,
-            ).fontFamily,
-            color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
+        Text.rich(
+          TextSpan(
+            text: labelText,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: emphasizeLabel ? FontWeight.bold : FontWeight.normal,
+              color: AppTheme.labelColor(isDark),
+            ),
+            children: isRequired
+                ? const <InlineSpan>[
+                    TextSpan(
+                      text: ' *',
+                      style: TextStyle(
+                        color: StatusColors.red,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ]
+                : null,
           ),
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: value,
+          initialValue: value,
           isExpanded: true,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          icon: const HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowDown01,
+            size: 18,
+            color: AppTheme.primaryColor,
+          ),
           hint: hintText != null
               ? Text(
                   hintText!,
                   style: TextStyle(
-                    fontFamily: GoogleFonts.manrope(
-                      fontWeight: FontWeight.w400,
-                    ).fontFamily,
-                    color: isDark ? Colors.white54 : Colors.grey[600],
-                    fontStyle: FontStyle.italic,
+                    fontWeight: FontWeight.w400,
+                    color: AppTheme.hintColor(isDark),
                   ),
                   overflow: TextOverflow.ellipsis,
                 )
               : null,
           decoration: InputDecoration(
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: showBorder ? _getBorderColor() : Colors.transparent,
-                width: showBorder ? 2 : 0,
-              ),
+            filled: true,
+            fillColor: AppTheme.inputFill(isDark),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 14,
             ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: Theme.of(context).primaryColor,
-                width: showBorder ? 2 : 0,
-              ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide(color: restingBorder, width: 1),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: showBorder ? _getBorderColor() : Colors.transparent,
-                width: showBorder ? 2 : 0,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide(color: restingBorder, width: 1),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(
+                color: AppTheme.primaryColor,
+                width: 1.5,
               ),
             ),
-            filled: true,
-            fillColor: isDark
-                ? const Color(0xFF2A2A2A)
-                : const Color(0xffF8FAFB),
-            labelStyle: TextStyle(
-              fontFamily: GoogleFonts.manrope(
-                fontWeight: FontWeight.w400,
-              ).fontFamily,
-              color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: StatusColors.red, width: 1),
             ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: StatusColors.red, width: 2),
+            ),
+            errorStyle: const TextStyle(color: StatusColors.red, fontSize: 12),
           ),
+
+          /// Selected item text is w600/16.
           style: TextStyle(
-            fontFamily: GoogleFonts.manrope(
-              fontWeight: FontWeight.w600,
-            ).fontFamily,
-            color: isDark ? Colors.white70 : const Color(0xff000000),
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : Colors.black87,
           ),
-          dropdownColor: isDark ? const Color(0xFF2A2A2A) : Colors.white,
+          dropdownColor: isDark ? AppTheme.darkPopupSurface : Colors.white,
           items: items,
           onChanged: onChanged,
           validator: validator,
         ),
       ],
     );
-  }
-
-  Color _getBorderColor() {
-    return isDark ? Colors.grey[700]! : Colors.grey[400]!;
   }
 }

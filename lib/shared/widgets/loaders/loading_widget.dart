@@ -62,15 +62,18 @@ class LoadingWidget extends StatelessWidget {
           label: 'Loading overlay',
           child: ModalBarrier(
             dismissible: barrierDismissible,
-            color: Colors.black.withOpacity(0.2),
+            color: Colors.black.withValues(alpha: 0.2),
           ),
         ),
+
         /// Centered card
         Center(
           child: Card(
             color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
             elevation: 8,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
               child: Column(
@@ -100,23 +103,30 @@ class LoadingWidget extends StatelessWidget {
   }
 
   Widget _buildLoader(Color resolvedColor, bool isDark) {
+    /// Inline loaders are dropped into tight boxes — a fixed-height button
+    /// child, a list trailing slot — where the requested [size] may not fit.
+    /// Scaling down keeps the animation visible instead of overflowing the
+    /// parent; with room to spare it renders at its natural size.
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildAnimated(resolvedColor, isDark),
-          if (message != null && message!.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              message!,
-              style: TextStyle(
-                color: isDark ? Colors.grey[300] : Colors.black87,
-                fontSize: 14,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildAnimated(resolvedColor, isDark),
+            if (message != null && message!.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                message!,
+                style: TextStyle(
+                  color: isDark ? Colors.grey[300] : Colors.black87,
+                  fontSize: 14,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -124,20 +134,27 @@ class LoadingWidget extends StatelessWidget {
   Widget _buildAnimated(Color resolvedColor, bool isDark) {
     if (reduceMotion) {
       /// Static, low-motion fallback
-      return Icon(Icons.hourglass_empty_rounded, color: resolvedColor, size: size);
+      return Icon(
+        Icons.hourglass_empty_rounded,
+        color: resolvedColor,
+        size: size,
+      );
     }
 
     switch (variant) {
       case LoadingVariant.fourRotatingDots:
-        return LoadingAnimationWidget.fourRotatingDots(color: resolvedColor, size: size);
+        return LoadingAnimationWidget.fourRotatingDots(
+          color: resolvedColor,
+          size: size,
+        );
       case LoadingVariant.staggeredDots:
-        return LoadingAnimationWidget.staggeredDotsWave(color: resolvedColor, size: size);
+        return LoadingAnimationWidget.staggeredDotsWave(
+          color: resolvedColor,
+          size: size,
+        );
     }
   }
 }
 
 /// Supported animation variants for LoadingWidget
-enum LoadingVariant {
-  staggeredDots,
-  fourRotatingDots,
-}
+enum LoadingVariant { staggeredDots, fourRotatingDots }

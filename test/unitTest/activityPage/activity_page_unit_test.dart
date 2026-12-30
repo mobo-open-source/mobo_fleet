@@ -43,7 +43,7 @@ void main() {
 
   test('Service pagination', () async {
     provider.resetServicePagination();
-    provider.ServiceTotalCount(80);
+    provider.serviceTotal(80);
     expect(provider.canServiceNext, true);
     await provider.nextServicePage();
     expect(provider.canServicePrevious, true);

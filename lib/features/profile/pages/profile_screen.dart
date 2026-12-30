@@ -1,13 +1,11 @@
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:mobo_projects/features/profile/pages/profile_detail_screen.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:provider/provider.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../../core/providers/logout_view_model.dart';
+import '../../../core/utils/responsive_utils.dart';
 import '../providers/profile_provider.dart';
 import '../../settings/pages/settings_screen.dart';
 import '../../../shared/widgets/action_tile.dart';
@@ -15,6 +13,7 @@ import '../../../shared/widgets/connection_status_widget.dart';
 import '../widgets/profile_header_card.dart';
 import '../widgets/switch_account_widget.dart';
 
+/// The account page: profile, settings, account switching and logout.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -23,8 +22,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final ImagePicker _picker = ImagePicker();
-
   @override
   void initState() {
     super.initState();
@@ -33,124 +30,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  Future<void> _pickImageFromSource(ImageSource source) async {
-    try {
-      final picked = await _picker.pickImage(
-        source: source,
-        imageQuality: 80,
-        maxWidth: 600,
-      );
-      if (picked == null || !mounted) return;
-
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-
-      final base64Image = base64Encode(bytes);
-      await context.read<ProfileProvider>().updateProfileImage(base64Image);
-
-      if (mounted) {
-        CustomSnackbar.show(
-          context: context,
-          title: 'Success',
-          message: 'Profile image updated successfully',
-          type: SnackbarType.success,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        CustomSnackbar.show(
-          context: context,
-          title: 'Error',
-          message: 'Failed to update image: $e',
-          type: SnackbarType.error,
-        );
-      }
-    }
-  }
-
-  void _showImageSourceActionSheet() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 8),
-          Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.grey[700] : Colors.grey[300],
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          InkWell(
-            onTap: () {
-              Navigator.pop(context);
-              _pickImageFromSource(ImageSource.camera);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Row(
-                children: [
-                  HugeIcon(
-                    icon: HugeIcons.strokeRoundedCamera02,
-                    size: 24,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                  const SizedBox(width: 16),
-                  const Text('Take Photo', style: TextStyle(fontSize: 16)),
-                ],
-              ),
-            ),
-          ),
-          Divider(
-            height: 1,
-            thickness: 1,
-            color: isDark ? Colors.grey[800] : Colors.grey[200],
-          ),
-          InkWell(
-            onTap: () {
-              Navigator.pop(context);
-              _pickImageFromSource(ImageSource.gallery);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Row(
-                children: [
-                  HugeIcon(
-                    icon: HugeIcons.strokeRoundedImageCrop,
-                    size: 24,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                  const SizedBox(width: 16),
-                  const Text(
-                    'Choose from Gallery',
-                    style: TextStyle(fontSize: 16),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
+  /// Loads the profile again. What was shown stays when that fails.
+  Future<void> _refresh() async {
+    final provider = context.read<ProfileProvider>();
+    await provider.fetchUserProfile(forceRefresh: true);
+    if (!mounted || provider.error == null || provider.userData == null) return;
+    CustomSnackbar.showError(context, provider.error!);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    double rs(double size) {
-      final w = MediaQuery.of(context).size.width;
-      final scale = (w / 390.0).clamp(0.85, 1.2);
-      return size * scale;
-    }
 
     return Scaffold(
       appBar: AppBar(
@@ -159,7 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: isDark ? Colors.white : Colors.black,
-            fontSize: rs(22),
+            fontSize: 22,
           ),
         ),
         leading: IconButton(
@@ -167,11 +57,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: HugeIcon(
             icon: HugeIcons.strokeRoundedArrowLeft01,
             color: isDark ? Colors.white : Colors.black,
+            size: 28,
           ),
         ),
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
+        backgroundColor: isDark ? Colors.grey[900] : Colors.grey[50],
+        elevation: 0,
       ),
-      backgroundColor: isDark ? Colors.grey[900] : Colors.white,
+      backgroundColor: isDark ? Colors.grey[900] : Colors.grey[50],
       body: Consumer<ProfileProvider>(
         builder: (context, provider, child) {
           /// Do not show shimmer when offline
@@ -181,45 +73,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           if (provider.userData == null) {
             return ConnectionStatusWidget(
-              serverUnreachable: true,
-              onRetry: () => provider.fetchUserProfile(forceRefresh: true),
+              serverUnreachable: provider.isConnectivityFailure,
+              customMessage: provider.error,
+              onRetry: _refresh,
             );
           }
 
           return RefreshIndicator(
-            onRefresh: () => provider.fetchUserProfile(forceRefresh: true),
+            onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 12),
-                  ProfileHeaderCard(
-                    name:
-                        provider.userData!['name']?.toString() ??
-                        'Unknown User',
-                    email: provider.normalizeForEdit(
-                      provider.userData!['email'],
+              child: ResponsiveUtils.constrainedContent(
+                context,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 12),
+                    ProfileHeaderCard(
+                      name:
+                          provider.userData!['name']?.toString() ??
+                          'Unknown User',
+                      email: provider.normalizeForEdit(
+                        provider.userData!['email'],
+                      ),
+                      jobFunction: provider.normalizeForEdit(
+                        provider.userData!['function'],
+                      ),
+                      avatar: provider.userAvatar,
+                      showCameraButton: false,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ProfileDetailScreen(),
+                          ),
+                        );
+                      },
                     ),
-                    jobFunction: provider.normalizeForEdit(
-                      provider.userData!['function'],
-                    ),
-                    avatar: provider.userAvatar,
-                    onCameraPressed: _showImageSourceActionSheet,
-                    showCameraButton: false, /// Hide camera button for now
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ProfileDetailScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-
-                  _buildQuickActionsSection(context),
-                  const SizedBox(height: 20),
-                ],
+                    const SizedBox(height: 12),
+                    _buildQuickActionsSection(context),
+                    const SizedBox(height: 20),
+                  ],
+                ),
               ),
             ),
           );
@@ -230,71 +124,70 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _buildQuickActionsSection(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? Colors.grey[900] : Colors.white;
+    final cardColor = isDark ? Colors.grey[850] : Colors.white;
+    final dividerColor = isDark ? Colors.grey[800]! : Colors.grey[200]!;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withOpacity(0.08)
-              : Colors.black.withOpacity(0.06),
-        ),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
-          if (!isDark)
-            BoxShadow(
-              blurRadius: 16,
-              spreadRadius: 2,
-              offset: const Offset(0, 6),
-              color: Colors.black.withOpacity(0.06),
-            ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
         ],
       ),
-      child: Column(
-        children: [
-          ActionTile(
-            title: 'Settings',
-            subtitle: 'App preferences and sync options',
-            icon: HugeIcons.strokeRoundedSettings01,
-            onTap: () async {
-              try {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const SettingsScreen(),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          children: [
+            ActionTile(
+              title: 'Settings',
+              subtitle: 'App preferences and sync options',
+              icon: HugeIcons.strokeRoundedSettings02,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const SettingsScreen()),
+              ),
+            ),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: dividerColor,
+              indent: 20,
+              endIndent: 20,
+            ),
+            const SwitchAccountWidget(),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: dividerColor,
+              indent: 20,
+              endIndent: 20,
+            ),
+
+            /// Scope a local provider to guarantee availability even after hot-reload
+            Builder(
+              builder: (outerCtx) => ChangeNotifierProvider<LogoutViewModel>(
+                create: (_) => LogoutViewModel(),
+                child: Builder(
+                  builder: (ctx) => ActionTile(
+                    title: 'Logout',
+                    subtitle: 'Sign out from this device',
+                    icon: HugeIcons.strokeRoundedLogout02,
+                    destructive: true,
+                    trailing: const SizedBox.shrink(),
+                    onTap: () => ctx.read<LogoutViewModel>().confirmLogout(ctx),
                   ),
-                );
-              } catch (_) {}
-            },
-          ),
-          Divider(
-            height: 1,
-            color: isDark ? Colors.grey[800] : Colors.grey[200],
-          ),
-          const SwitchAccountWidget(),
-          Divider(
-            height: 1,
-            color: isDark ? Colors.grey[800] : Colors.grey[200],
-          ),
-          /// Scope a local provider to guarantee availability even after hot-reload
-          Builder(
-            builder: (outerCtx) => ChangeNotifierProvider<LogoutViewModel>(
-              create: (_) => LogoutViewModel(),
-              child: Builder(
-                builder: (ctx) => ActionTile(
-                  title: 'Logout',
-                  subtitle: 'Sign out from this device',
-                  icon: HugeIcons.strokeRoundedLogout05,
-                  destructive: true,
-                  trailing: const SizedBox.shrink(),
-                  onTap: () => ctx.read<LogoutViewModel>().confirmLogout(ctx),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -307,28 +200,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      child: Shimmer.fromColors(
-        baseColor: shimmerBase,
-        highlightColor: shimmerHighlight,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            /// Header card shimmer
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 16,
-                    spreadRadius: 2,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          /// Header card shimmer. Shimmer wraps only the bone shapes
+          /// inside, not the card container itself — the card keeps its
+          /// real (dark-mode-aware) background so it reads as "a card
+          /// full of grey placeholder shapes" instead of one flat block,
+          /// which is what happens in light mode when the card's own
+          /// white background and the bone shapes' white fill share the
+          /// same color inside a single shimmer mask.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 16,
+                  spreadRadius: 2,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Shimmer.fromColors(
+              baseColor: shimmerBase,
+              highlightColor: shimmerHighlight,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -349,30 +248,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          height: 18,
-                          width: 180,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: placeholderColor,
-                            borderRadius: BorderRadius.circular(6),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: 0.85,
+                            child: Container(
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: placeholderColor,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
                           ),
                         ),
-                        Container(
-                          height: 14,
-                          width: 160,
-                          margin: const EdgeInsets.only(bottom: 6),
-                          decoration: BoxDecoration(
-                            color: placeholderColor,
-                            borderRadius: BorderRadius.circular(6),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: 0.65,
+                            child: Container(
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: placeholderColor,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
                           ),
                         ),
-                        Container(
-                          height: 12,
-                          width: 120,
-                          decoration: BoxDecoration(
-                            color: placeholderColor,
-                            borderRadius: BorderRadius.circular(6),
+                        FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: 0.45,
+                          child: Container(
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: placeholderColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
                           ),
                         ),
                       ],
@@ -381,19 +293,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            /// Quick actions shimmer
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withOpacity(0.08)
-                      : Colors.black.withOpacity(0.06),
-                ),
+          ),
+          const SizedBox(height: 20),
+
+          /// Quick actions shimmer — same reasoning as above: shimmer
+          /// wraps only the bone shapes, the card keeps its real
+          /// background.
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
               ),
+            ),
+            child: Shimmer.fromColors(
+              baseColor: shimmerBase,
+              highlightColor: shimmerHighlight,
               child: Column(
                 children: List.generate(2, (index) {
                   return Padding(
@@ -413,21 +332,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                height: 14,
-                                width: 120,
-                                margin: const EdgeInsets.only(bottom: 6),
-                                decoration: BoxDecoration(
-                                  color: placeholderColor,
-                                  borderRadius: BorderRadius.circular(6),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: 0.5,
+                                  child: Container(
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color: placeholderColor,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
                                 ),
                               ),
-                              Container(
-                                height: 12,
-                                width: 180,
-                                decoration: BoxDecoration(
-                                  color: placeholderColor,
-                                  borderRadius: BorderRadius.circular(6),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: 0.8,
+                                child: Container(
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: placeholderColor,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
                                 ),
                               ),
                             ],
@@ -439,8 +366,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 }),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

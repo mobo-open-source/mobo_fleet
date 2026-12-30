@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:mobo_projects/features/add_contracts/add_contracts_log_provider.dart';
 
 class TestAddContractsLogProvider extends AddContractsLogProvider {
@@ -10,7 +9,8 @@ class TestAddContractsLogProvider extends AddContractsLogProvider {
   Future<bool> createContractLog() async {
     if (isSaveLoading) return false;
 
-    if (selectedVehicleId == null || contractStartDateTxtController.text.isEmpty) {
+    if (selectedVehicleId == null ||
+        contractStartDateTxtController.text.isEmpty) {
       validationFailed = true;
       return false;
     }

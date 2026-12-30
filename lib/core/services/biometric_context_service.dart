@@ -1,5 +1,3 @@
-import 'dart:developer';
-
 /// Service to manage biometric authentication context
 /// Prevents biometric prompts during account operations and provides grace periods
 class BiometricContextService {

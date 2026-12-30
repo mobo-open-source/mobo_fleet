@@ -1,3 +1,4 @@
+/// The vehicle categories.
 class ModelFetchVehicleCategory {
   final int length;
   final List<VehicleCategoryItem> records;
@@ -14,6 +15,7 @@ class ModelFetchVehicleCategory {
   }
 }
 
+/// One vehicle category.
 class VehicleCategoryItem {
   final int id;
   final int sequence;

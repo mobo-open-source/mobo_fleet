@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../shared/widgets/toggles/mobo_toggle.dart';
 
+/// A setting that is turned on or off.
 class SwitchTile extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -22,27 +23,43 @@ class SwitchTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return ListTile(
-      leading: HugeIcon(
-        icon: icon,
-        color: isDark ? Colors.grey[400] : Colors.grey[600],
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: FontWeight.w500,
-          color: isDark ? Colors.white : Colors.black87,
+    /// Wrapped in its own Material so the ListTile paints its ink on a
+    /// surface above the enclosing card's decorated background.
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        leading: SizedBox(
+          width: 36,
+          height: 36,
+          child: Center(
+            child: HugeIcon(
+              icon: icon,
+              color: isDark ? Colors.grey[400] : Colors.black,
+              size: 30,
+            ),
+          ),
         ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(
-          fontSize: 13,
-          color: isDark ? Colors.grey[400] : Colors.grey[600],
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
         ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 14,
+            color: isDark ? Colors.grey[400] : Colors.grey[600],
+            height: 1.3,
+          ),
+        ),
+        trailing: MoboToggle(value: value, onChanged: onChanged),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       ),
-      trailing: MoboToggle(value: value, onChanged: onChanged),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
     );
   }
 }

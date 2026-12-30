@@ -1,0 +1,489 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:loading_animation_widget/loading_animation_widget.dart';
+import 'package:mobo_projects/app_entry.dart';
+import 'package:mobo_projects/core/exceptions/app_exceptions.dart';
+import 'package:mobo_projects/core/providers/clear_provider.dart';
+import 'package:mobo_projects/core/services/odoo_session_manager.dart';
+import 'package:mobo_projects/core/utils/database_expiry.dart';
+import 'package:mobo_projects/core/utils/responsive_utils.dart';
+import 'package:mobo_projects/features/login/providers/login_provider.dart';
+import 'package:mobo_projects/features/login/services/odoo_totp_service.dart';
+import 'package:provider/provider.dart';
+
+import 'login_layout.dart';
+
+/// Why a verified 2FA login was refused, popped from [TotpPage] so the screen
+/// that opened it decides how to show it: the credentials screen returns to
+/// Server Setup, the account switcher shows a snackbar. (An access refusal
+/// such as a portal user is popped as its message `String` instead.)
+enum TotpRejection { databaseExpired }
+
+/// Two-factor (TOTP) step of login.
+///
+/// Talks to Odoo's own `/web/login/totp` endpoint over plain HTTP via
+/// [OdooTotpService] — see that class for why this contract is identical on
+/// Odoo 17, 18 and 19, and for what replaced the previous hidden-WebView
+/// implementation that used to drive this page by injecting JavaScript into
+/// Odoo's real login pages.
+class TotpPage extends StatefulWidget {
+  final String serverUrl;
+  final String database;
+  final String username;
+  final String password;
+  final String protocol;
+  final bool addaccount;
+
+  const TotpPage({
+    super.key,
+    required this.serverUrl,
+    required this.database,
+    required this.username,
+    required this.password,
+    required this.protocol,
+    required this.addaccount,
+  });
+
+  @override
+  State<TotpPage> createState() => _TotpPageState();
+}
+
+class _TotpPageState extends State<TotpPage> {
+  final _totpController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final _totpService = OdooTotpService();
+
+  String? _error;
+  bool _verifying = false;
+  bool _isButtonEnabled = false;
+
+  /// The MFA-pending `session_id` from the password step. Odoo requires the
+  /// code to be posted on the *same* session that holds `pre_uid`, so this
+  /// is established once up front and reused for each attempt.
+  String? _pendingSessionId;
+  Future<String?>? _pendingSessionFuture;
+
+  /// Set by [_startPendingSession] when the password step itself failed for
+  /// a reason worth telling apart from a generic connectivity problem (e.g.
+  /// the database has expired) -- surfaced by [_submitTotp] instead of its
+  /// default "could not reach the server" message.
+  String? _pendingSessionError;
+
+  @override
+  void initState() {
+    super.initState();
+    // Warm the pending session in the background so the first Authenticate
+    // press doesn't pay for it. Deliberately does NOT surface an error if
+    // it fails — the user hasn't done anything yet, so an error banner on
+    // arrival would be noise. A failure here is retried (and only then
+    // reported) when they actually submit a code, in _ensurePendingSession.
+    _pendingSessionFuture = _startPendingSession();
+  }
+
+  Future<String?> _startPendingSession() async {
+    try {
+      _pendingSessionError = null;
+      final sessionId = await _totpService.startMfaSession(
+        serverUrl: widget.serverUrl,
+        database: widget.database,
+        username: widget.username,
+        password: widget.password,
+      );
+      _pendingSessionId = sessionId;
+      return sessionId;
+    } on DatabaseExpiredException {
+      _pendingSessionError = DatabaseExpiredException.message;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Returns a usable MFA-pending session id, retrying the password step
+  /// once if the warm-up in initState didn't produce one.
+  Future<String?> _ensurePendingSession() async {
+    if (_pendingSessionId != null) return _pendingSessionId;
+
+    final warmed = await (_pendingSessionFuture ?? _startPendingSession());
+    if (warmed != null) return warmed;
+
+    // Retry once — the warm-up may have raced app start or a brief
+    // connectivity blip.
+    _pendingSessionFuture = _startPendingSession();
+    return _pendingSessionFuture;
+  }
+
+  /// Drops the pending session so the next attempt re-runs the password
+  /// step from scratch.
+  ///
+  /// Both the id *and* the cached future have to go: leaving the future
+  /// behind would make [_ensurePendingSession] hand back the very session
+  /// that was just discarded (it completed with that value), so every
+  /// later attempt would keep reusing a dead session and keep failing.
+  void _invalidatePendingSession() {
+    _pendingSessionId = null;
+    _pendingSessionFuture = null;
+  }
+
+  Future<void> _submitTotp() async {
+    if (_verifying) return;
+
+    final totp = _totpController.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(totp)) {
+      setState(() => _error = 'Please enter a valid 6-digit code');
+      return;
+    }
+
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+
+    try {
+      final sessionId = await _ensurePendingSession();
+      if (!mounted) return;
+
+      if (sessionId == null) {
+        setState(() {
+          _error =
+              _pendingSessionError ??
+              'Could not reach the server. Please check your connection and try again.';
+        });
+        return;
+      }
+
+      final result = await _totpService.verifyCode(
+        serverUrl: widget.serverUrl,
+        database: widget.database,
+        sessionId: sessionId,
+        code: totp,
+      );
+      if (!mounted) return;
+
+      if (!result.success) {
+        // A rejected code leaves the session usable: Odoo only rotates it
+        // on success (`finalize()` sets should_rotate), and a failed
+        // attempt just re-renders the form with `pre_uid` still on the
+        // session — so the next try can reuse it, and typing a correct
+        // code after one or two wrong ones works without re-running the
+        // password step. Any other failure (expired session, transport
+        // error) means the session can't be trusted, so drop it and let
+        // the next submit establish a fresh one.
+        if (!result.codeRejected) _invalidatePendingSession();
+        setState(() {
+          _error =
+              result.errorMessage ??
+              'Invalid authentication code. Please try again.';
+        });
+        return;
+      }
+
+      final accessError = await _finalizeLogin(
+        sessionId: result.sessionId!,
+        sessionInfo: result.sessionInfo!,
+      );
+      if (!mounted) return;
+
+      if (accessError != null) {
+        // Correct code, but the account itself can't use this app (portal
+        // user, or the server is missing a required module/group). Hand
+        // the reason back to the credentials screen exactly the way the
+        // password-only login path does for the same rejection, rather
+        // than presenting a second, near-identical dialog here.
+        Navigator.of(context).pop(accessError);
+        return;
+      }
+
+      await _onLoginSuccess();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Authentication failed. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _verifying = false);
+    }
+  }
+
+  /// Persists the verified session and hands it to [LoginProvider].
+  ///
+  /// Returns null on a fully usable session, [TotpRejection.databaseExpired]
+  /// for an expired database, or an access-denied message (portal user /
+  /// missing module or group) otherwise. The expiry and portal checks
+  /// run *before* anything is written to prefs, so a rejected account
+  /// never gets marked as logged in locally even for a moment.
+  Future<Object?> _finalizeLogin({
+    required String sessionId,
+    required Map<String, dynamic> sessionInfo,
+  }) async {
+    /// 1st: database expiry — same order as the password-only login. Read
+    /// from the `expiration_date` Odoo reports in `session_info` (present on
+    /// subscription databases; absent means nothing to check here).
+    if (DatabaseExpiry.hasExpired(sessionInfo['expiration_date'])) {
+      return TotpRejection.databaseExpired;
+    }
+
+    /// 2nd: account type.
+    if (OdooSessionManager.isPortalSessionInfo(sessionInfo)) {
+      return PortalUserException.portalUserMessage;
+    }
+
+    if (!mounted) return null;
+    try {
+      await context.read<LoginProvider>().onLoginSuccessFromSession(
+        sessionInfo,
+        login: widget.username,
+        password2: widget.password,
+        serverUrls: widget.serverUrl,
+        databses: widget.database,
+        sessionId: sessionId,
+      );
+      return null;
+    } on PortalUserException catch (e) {
+      return e.message;
+    }
+  }
+
+  /// Hand off to the app once the session has been persisted.
+  Future<void> _onLoginSuccess() async {
+    if (!mounted) return;
+
+    await ClearProviders.clearAllProviders(context);
+
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const AppEntry(skipBiometric: true)),
+      (_) => false,
+    );
+  }
+
+  @override
+  void dispose() {
+    _totpController.dispose();
+    _totpService.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Center(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.grey[950] : Colors.grey[50],
+                  image: DecorationImage(
+                    image: const AssetImage('assets/images/loginbg.png'),
+                    fit: BoxFit.cover,
+                    colorFilter: ColorFilter.mode(
+                      isDark ? Colors.black : Colors.white,
+                      BlendMode.dstATop,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            child: SafeArea(
+              bottom: false,
+              child: IgnorePointer(
+                ignoring: _verifying,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    borderRadius: BorderRadius.circular(32),
+                    child: Container(
+                      height: 64,
+                      width: 64,
+                      alignment: Alignment.center,
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedArrowLeft01,
+                        color: _verifying ? Colors.white54 : Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: ResponsiveUtils.constrainedContent(
+              context,
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 20),
+                  _buildForm(),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Column(
+      children: [
+        const HugeIcon(
+          icon: HugeIcons.strokeRoundedTwoFactorAccess,
+          color: Colors.white,
+          size: 48,
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'Two-factor Authentication',
+          style: GoogleFonts.manrope(
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+            fontSize: 25,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'To login, enter below the six-digit authentication code provided by your Authenticator app.',
+          style: GoogleFonts.manrope(
+            fontSize: 14,
+            color: Colors.white70,
+            height: 1.4,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        if (widget.serverUrl.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Server: ${widget.serverUrl}',
+            style: GoogleFonts.manrope(
+              fontSize: 12,
+              color: Colors.white60,
+              fontWeight: FontWeight.w500,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildForm() {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LoginTextField(
+            controller: _totpController,
+            hint: 'Enter TOTP Code',
+            prefixIcon: HugeIcons.strokeRoundedSmsCode,
+            keyboardType: TextInputType.number,
+            enabled: !_verifying,
+            hasError: _error != null,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'TOTP is required';
+              }
+              return null;
+            },
+            onChanged: (value) {
+              setState(() {
+                _isButtonEnabled = value.trim().isNotEmpty;
+                _formKey.currentState?.validate();
+                if (_error != null) _error = null;
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            height: _error != null ? 48 : 0,
+            child: _error != null
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 8.0),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const HugeIcon(
+                          icon: HugeIcons.strokeRoundedAlertCircle,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: GoogleFonts.manrope(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton(
+              onPressed: (_verifying || !_isButtonEnabled) ? null : _submitTotp,
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                shadowColor: Colors.transparent,
+                backgroundColor: Colors.black,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.black.withValues(alpha: 0.2),
+                disabledForegroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: _verifying
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Authenticating',
+                          style: GoogleFonts.manrope(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        LoadingAnimationWidget.staggeredDotsWave(
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ],
+                    )
+                  : Text(
+                      'Authenticate',
+                      style: GoogleFonts.manrope(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

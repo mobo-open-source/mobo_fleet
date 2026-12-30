@@ -1,16 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-enum ShimmerType {
-  standard,
-  simple,
-  product,
-  search,
-  settings,
-  profile,
-  form,
+/// Which list the placeholder stands for.
+enum ShimmerType { standard, simple, product, search, settings, profile, form }
+
+/// A shimmer text-line placeholder sized as a fraction of the space its
+/// parent actually gives it, rather than a fixed pixel value.
+///
+/// A literal `width: 220` reads fine on the phone it was eyeballed against,
+/// but overflows a narrower device (the fixed width doesn't shrink with its
+/// container) and looks sparse and arbitrary on a wider one (it doesn't
+/// grow either). Since every call site here already lives inside an
+/// `Expanded`/`Column` with a bounded width, scaling by that available
+/// width — via [FractionallySizedBox] — keeps the same short/medium/long
+/// visual proportions on every screen size instead of one fixed guess.
+class _ShimmerLine extends StatelessWidget {
+  final double height;
+  final double widthFactor;
+  final Color color;
+
+  const _ShimmerLine({
+    required this.height,
+    required this.color,
+    this.widthFactor = 1.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: widthFactor.clamp(0.0, 1.0),
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
+/// Grey placeholders shown while a list loads.
 class ListShimmer {
   /// Build standard list item shimmer (for customers, contacts, etc.)
   static Widget buildListItemShimmer(BuildContext context) {
@@ -31,8 +64,8 @@ class ListShimmer {
           boxShadow: [
             BoxShadow(
               color: isDark
-                  ? Colors.black.withOpacity(0.3)
-                  : Colors.black.withOpacity(0.05),
+                  ? Colors.black.withValues(alpha: 0.3)
+                  : Colors.black.withValues(alpha: 0.05),
               blurRadius: 4,
               spreadRadius: 1,
               offset: const Offset(0, 2),
@@ -51,42 +84,26 @@ class ListShimmer {
               ),
             ),
             const SizedBox(width: 16),
+
             /// Content shimmer
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: double.infinity,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 18, color: base),
                   const SizedBox(height: 10),
-                  Container(
-                    width: 220,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 16, widthFactor: 0.75, color: base),
                   const SizedBox(height: 8),
-                  Container(
-                    width: 140,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 14, widthFactor: 0.5, color: base),
                 ],
               ),
             ),
             const SizedBox(width: 16),
-            /// Status/Amount shimmer
+
+            /// Status/Amount shimmer — short, badge-sized content that
+            /// doesn't grow with screen width in the real UI either, so a
+            /// fixed size here matches the real component rather than
+            /// fighting it.
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -138,23 +155,9 @@ class ListShimmer {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: double.infinity,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 16, color: base),
                   const SizedBox(height: 8),
-                  Container(
-                    width: 180,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 14, widthFactor: 0.6, color: base),
                 ],
               ),
             ),
@@ -196,32 +199,11 @@ class ListShimmer {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: double.infinity,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 18, color: base),
                   const SizedBox(height: 10),
-                  Container(
-                    width: 140,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 16, widthFactor: 0.6, color: base),
                   const SizedBox(height: 8),
-                  Container(
-                    width: 100,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: base,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+                  _ShimmerLine(height: 14, widthFactor: 0.4, color: base),
                 ],
               ),
             ),
@@ -270,11 +252,65 @@ class ListShimmer {
             return buildProductListItemShimmer(context);
           case ShimmerType.simple:
             return buildSimpleListItemShimmer(context);
+          case ShimmerType.profile:
+            return buildProfileFormShimmer(context);
           case ShimmerType.standard:
           default:
             return buildListItemShimmer(context);
         }
       },
+    );
+  }
+
+  /// Build profile-form shimmer — a centered avatar followed by stacked
+  /// full-width field placeholders, matching `ProfileDetailScreen`'s own
+  /// layout instead of the row-style list item every other type renders.
+  static Widget buildProfileFormShimmer(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = isDark ? Colors.grey[800]! : Colors.grey[300]!;
+    final highlight = isDark ? Colors.grey[700]! : Colors.grey[100]!;
+    final fieldFill = isDark
+        ? const Color(0xFF2A2A2A)
+        : const Color(0xffF8FAFB);
+
+    Widget field() => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Container(
+        height: 72,
+        decoration: BoxDecoration(
+          color: fieldFill,
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
+
+    return Shimmer.fromColors(
+      baseColor: base,
+      highlightColor: highlight,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(color: base, shape: BoxShape.circle),
+              ),
+            ),
+            const SizedBox(height: 32),
+            _ShimmerLine(height: 18, widthFactor: 0.45, color: base),
+            const SizedBox(height: 20),
+            field(),
+            field(),
+            field(),
+            field(),
+            field(),
+            field(),
+          ],
+        ),
+      ),
     );
   }
 
@@ -332,6 +368,7 @@ class ListShimmer {
                 ),
               ),
             ),
+
             /// Group items shimmer
             ...List.generate(itemsPerGroup, (itemIndex) {
               switch (type) {

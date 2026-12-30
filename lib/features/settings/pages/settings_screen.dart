@@ -2,23 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_projects/features/dashboard/dashboard_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/settings_provider.dart';
 import '../../../core/theme/theme_provider.dart';
+import '../../../core/utils/responsive_utils.dart';
 import '../../../core/services/biometric_service.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../widgets/switch_tile.dart';
-import '../widgets/odoo_dropdown_tile.dart';
+import '../widgets/fuel_service_types_sheet.dart';
+import '../widgets/value_tile.dart';
 import '../../../shared/widgets/action_tile.dart';
-import '../../../core/services/odoo_session_manager.dart';
-import '../../../core/services/biometric_context_service.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../shared/widgets/loaders/loading_widget.dart';
-import '../../../shared/widgets/dialogs/common_dialog.dart';
 
-import '../../profile/providers/profile_provider.dart';
+import 'package:mobo_projects/shared/services/review_service.dart';
 
+/// The app's settings: appearance, app lock, currency and fuel service types.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -27,9 +25,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _isLoading = false;
-  int _cacheUpdateKey = 0;
-
   /// Biometric authentication state
   bool _isBiometricEnabled = false;
   bool _isBiometricAvailable = false;
@@ -38,13 +33,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _initializeSettings();
     _loadBiometricSettings();
+
+    /// After the first frame: it notifies, and this screen is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<SettingsProvider>().refreshCurrency();
+    });
   }
 
-  Future<void> _initializeSettings() async {
-    final settingsProvider = context.read<SettingsProvider>();
-    await settingsProvider.initialize();
+  Future<void> _refreshCurrency(SettingsProvider settings) async {
+    final refreshed = await settings.refreshCurrency();
+    if (!mounted) return;
+    if (refreshed) {
+      CustomSnackbar.showInfo(context, 'Currency refreshed');
+    } else {
+      CustomSnackbar.showError(
+        context,
+        'Could not read the currency from Odoo. Please try again.',
+      );
+    }
   }
 
   Future<void> _loadBiometricSettings() async {
@@ -64,7 +71,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _authStatusDescription = description;
         });
       }
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _authStatusDescription =
+            'Could not check whether this device can lock the app',
+      );
     }
   }
 
@@ -88,7 +100,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       await BiometricService.setBiometricEnabled(enabled);
-      await _loadBiometricSettings(); /// Refresh status
+      await _loadBiometricSettings();
+
+      /// Refresh status
 
       if (mounted) {
         if (enabled) {
@@ -104,201 +118,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         CustomSnackbar.showError(
           context,
-          'Failed to ${enabled ? 'enable' : 'disable'} biometric authentication: $e',
+          'Failed to ${enabled ? 'enable' : 'disable'} biometric authentication. Please try again.',
         );
       }
-    }
-  }
-
-  Future<void> _clearCache() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final settingsProvider = context.read<SettingsProvider>();
-    final bool hasDataToClear = (settingsProvider.cacheSize > 0);
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-        title: Text(
-          hasDataToClear ? 'Clear Cache' : 'Nothing to Clear',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
-        content: Text(
-          hasDataToClear
-              ? 'This will clear ${settingsProvider.cacheSize.toStringAsFixed(1)} MB of temporary data and reset all cached data. This action cannot be undone. Are you sure you want to continue?'
-              : 'No cached data to clear right now.',
-          style: TextStyle(color: isDark ? Colors.grey[300] : Colors.grey[700]),
-        ),
-        actions: [
-          if (hasDataToClear)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange[700],
-                  ),
-                  child: const Text('Clear Cache'),
-                ),
-              ],
-            )
-          else
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('OK'),
-            ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !hasDataToClear) return;
-
-    setState(() => _isLoading = true);
-
-    try {
-      /// Clear all provider caches
-
-      await Future.delayed(const Duration(milliseconds: 100));
-
-      if (mounted) {
-        setState(() => _cacheUpdateKey++);
-        CustomSnackbar.showSuccess(context, 'Cache cleared successfully');
-      }
-    } catch (e) {
-      if (mounted) {
-        CustomSnackbar.showError(context, 'Failed to clear cache: $e');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
-  }
-
-  Future<void> _performLogout(BuildContext context) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return WillPopScope(
-          onWillPop: () async => false,
-          child: Dialog(
-            backgroundColor: isDark ? Colors.grey[900] : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            elevation: 8,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.primary.withOpacity(0.08),
-                      shape: BoxShape.circle,
-                    ),
-                    padding: const EdgeInsets.all(16),
-                    child: LoadingWidget(
-                      color: isDark
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.primary,
-                      size: 50,
-                      variant: LoadingVariant.fourRotatingDots,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Logging out...',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Please wait while we process your request.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.grey[300] : Colors.grey[700],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    try {
-      /// Mark as account operation to prevent biometric prompt
-      final biometricContext = BiometricContextService();
-      biometricContext.startAccountOperation('logout');
-
-      /// Clear Odoo session
-      await OdooSessionManager.logout();
-
-
-
-      /// Clear all preferences
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-
-      /// Finish autofill context
-      await Future.delayed(const Duration(milliseconds: 100));
-
-      if (context.mounted) {
-        Navigator.of(context).pop(); /// Close loading dialog
-        Navigator.of(
-          context,
-        ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
-        /// Align with sales_app1 feedback timing
-        Future.delayed(const Duration(milliseconds: 150), () {
-          if (context.mounted) {
-            CustomSnackbar.showSuccess(context, 'Logged out successfully');
-          }
-        });
-      }
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.of(context).pop(); /// Close loading dialog
-        CustomSnackbar.showError(context, 'Logout failed: $e');
-      }
-    }
-  }
-
-  Future<void> _showLogoutDialog(BuildContext context) async {
-    final confirmed = await CommonDialog.confirm(
-      context,
-      title: 'Confirm Logout',
-      message: 'Are you sure you want to log out? Your session will be ended.',
-      confirmText: 'Log Out',
-      cancelText: 'Cancel',
-      destructive: true,
-      icon: HugeIcons.strokeRoundedLogout01,
-    );
-
-    if (confirmed == true && context.mounted) {
-      await _performLogout(context);
     }
   }
 
@@ -444,7 +266,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      CustomSnackbar.showError(context, 'Could not open link. ${e.toString()}');
+      CustomSnackbar.showError(context, 'Could not open this link.');
     }
   }
 
@@ -513,224 +335,169 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       body: Consumer<SettingsProvider>(
         builder: (context, settingsProvider, child) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              SectionCard(
-                title: 'Appearance',
-                icon: HugeIcons.strokeRoundedPaintBoard,
-                children: [
-                  Consumer<ThemeProvider>(
-                    builder: (context, themeProvider, child) {
-                      return SwitchTile(
-                        title: 'Dark Mode',
-                        subtitle: themeProvider.isDarkMode
-                            ? 'Dark theme is active'
-                            : 'Light theme is active',
-                        icon: themeProvider.isDarkMode
-                            ? HugeIcons.strokeRoundedMoon02
-                            : HugeIcons.strokeRoundedSun03,
-                        value: themeProvider.isDarkMode,
-                        onChanged: (value) async {
-                          await themeProvider.toggleTheme();
-                          if (mounted) {
-                            CustomSnackbar.showSuccess(
-                              context,
-                              'Theme changed to ${value ? 'dark' : 'light'} mode',
-                            );
-                          }
-                        },
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'Security',
-                icon: HugeIcons.strokeRoundedSecurity,
-                children: [
-                  SwitchTile(
-                    title: 'App Lock',
-                    subtitle: _authStatusDescription,
-                    icon: _isBiometricAvailable
-                        ? HugeIcons.strokeRoundedFingerprintScan
-                        : HugeIcons.strokeRoundedLockPassword,
-                    value: _isBiometricEnabled,
-                    onChanged: (value) {
-                      if (_isBiometricAvailable) {
-                        _toggleBiometric(value);
-                      } else {
-                        CustomSnackbar.showError(
-                          context,
-                          'Biometric authentication not available on this device',
+          return ResponsiveUtils.constrainedContent(
+            context,
+            ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SectionCard(
+                  title: 'Appearance',
+                  icon: HugeIcons.strokeRoundedPaintBoard,
+                  children: [
+                    Consumer<ThemeProvider>(
+                      builder: (context, themeProvider, child) {
+                        return SwitchTile(
+                          title: 'Dark Mode',
+                          subtitle: 'Switch between light and dark themes',
+                          icon: HugeIcons.strokeRoundedMoon02,
+                          value: themeProvider.isDarkMode,
+                          onChanged: (value) async {
+                            await themeProvider.toggleTheme();
+                            if (context.mounted) {
+                              CustomSnackbar.showSuccess(
+                                context,
+                                'Theme changed to ${value ? 'dark' : 'light'} mode',
+                              );
+                            }
+                          },
                         );
-                      }
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              /// Language & Region Section
-              SectionCard(
-                title: 'Language & Region',
-                icon: HugeIcons.strokeRoundedSettings02,
-                headerTrailing: IconButton(
-                  tooltip: 'Refresh',
-                  onPressed: () async {
-                    await Future.wait([
-                      settingsProvider.fetchAvailableLanguages(
-                        markManual: true,
-                      ),
-                      settingsProvider.fetchAvailableCurrencies(
-                        markManual: true,
-                      ),
-                      settingsProvider.fetchAvailableTimezones(
-                        markManual: true,
-                      ),
-                    ]);
-                    if (mounted) {
-                      CustomSnackbar.showInfo(
-                        context,
-                        'Language & Region refreshed',
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.refresh, size: 18),
+                      },
+                    ),
+                  ],
                 ),
-                children: [
-                  OdooDropdownTile(
-                    title: 'Language',
-                    subtitle: 'Select your preferred language',
-                    icon: HugeIcons.strokeRoundedTranslate,
-                    selectedValue: settingsProvider.selectedLanguage,
-                    options: settingsProvider.availableLanguages,
-                    isLoading: settingsProvider.isLoadingLanguages,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateLanguage(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Language updated to ${settingsProvider.getLanguageDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'Security',
+                  icon: HugeIcons.strokeRoundedSecurity,
+                  children: [
+                    SwitchTile(
+                      title: 'App Lock',
+                      subtitle: _authStatusDescription,
+                      icon: HugeIcons.strokeRoundedFingerprintScan,
+                      value: _isBiometricEnabled,
+                      onChanged: (value) {
+                        if (_isBiometricAvailable) {
+                          _toggleBiometric(value);
+                        } else {
                           CustomSnackbar.showError(
                             context,
-                            'Failed to update language: $e',
+                            'Biometric authentication not available on this device',
                           );
                         }
-                      }
-                    },
-                    displayKey: 'name',
-                    valueKey: 'code',
-                    lastUpdated: settingsProvider.languagesUpdatedAt,
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                SectionCard(
+                  title: 'Region',
+                  icon: HugeIcons.strokeRoundedSettings02,
+                  headerTrailing: IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: settingsProvider.isLoadingCurrency
+                        ? null
+                        : () => _refreshCurrency(settingsProvider),
+                    icon: const Icon(Icons.refresh, size: 18),
                   ),
-                  OdooDropdownTile(
-                    title: 'Currency',
-                    subtitle: 'Default currency for transactions',
-                    icon: HugeIcons.strokeRoundedDollar01,
-                    selectedValue: settingsProvider.selectedCurrency,
-                    options: settingsProvider.availableCurrencies,
-                    isLoading: settingsProvider.isLoadingCurrencies,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateCurrency(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Currency updated to ${settingsProvider.getCurrencyDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update currency: $e',
-                          );
-                        }
-                      }
-                    },
-                    displayKey: 'full_name',
-                    valueKey: 'name',
-                    lastUpdated: settingsProvider.currenciesUpdatedAt,
-                  ),
-                  OdooDropdownTile(
-                    title: 'Timezone',
-                    subtitle: 'Your local timezone',
-                    icon: HugeIcons.strokeRoundedClock01,
-                    selectedValue: settingsProvider.selectedTimezone,
-                    options: settingsProvider.availableTimezones,
-                    isLoading: settingsProvider.isLoadingTimezones,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateTimezone(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Timezone updated to ${settingsProvider.getTimezoneDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update timezone: $e',
-                          );
-                        }
-                      }
-                    },
-                    displayKey: 'name',
-                    valueKey: 'code',
-                    lastUpdated: settingsProvider.timezonesUpdatedAt,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'Help & Support',
-                icon: HugeIcons.strokeRoundedCustomerSupport,
-                children: [
-                  ActionTile(
-                    title: 'Odoo Help Center',
-                    subtitle: 'Documentation, guides and resources',
-                    icon: HugeIcons.strokeRoundedHelpCircle,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/documentation',
+                  children: [
+                    ValueTile(
+                      title: 'Currency',
+                      subtitle: 'The currency of your company in Odoo',
+                      icon: HugeIcons.strokeRoundedDollar01,
+                      value: settingsProvider.companyCurrency?.fullName,
+                      isLoading: settingsProvider.isLoadingCurrency,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                /// Fleet Section
+                SectionCard(
+                  title: 'Fleet',
+                  icon: HugeIcons.strokeRoundedCar01,
+                  children: [
+                    ActionTile(
+                      title: 'Fuel Service Types',
+                      subtitle:
+                          'Choose which service types count as fuel. Odoo has '
+                          'no fuel category, so the app cannot infer this.',
+                      icon: HugeIcons.strokeRoundedGasStove,
+                      onTap: () async {
+                        final dashboardProvider = context
+                            .read<DashboardProvider>();
+                        final saved = await showFuelServiceTypesSheet(context);
+                        if (!saved || !context.mounted) return;
+
+                        /// Fuel Cost and the Service/Fuel split are both derived
+                        /// from this, so nothing on screen is right until the
+                        /// dashboard is rebuilt.
+                        await dashboardProvider.refreshDashboard(context);
+                        if (!context.mounted) return;
+                        CustomSnackbar.showSuccess(
+                          context,
+                          'Fuel service types updated',
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'Help & Support',
+                  icon: HugeIcons.strokeRoundedCustomerSupport,
+                  children: [
+                    ActionTile(
+                      title: 'Rate Us',
+                      subtitle: 'Enjoying the app? Leave us a review',
+                      icon: HugeIcons.strokeRoundedStarCircle,
+
+                      /// The Play in-app review dialog can silently no-op even
+                      /// when the API reports success (Google enforces an
+                      /// undisclosed daily quota per install, and the dialog
+                      /// never shows at all in a sideloaded/debug build) — this
+                      /// opens the store listing directly as a fallback that
+                      /// always works.
+                      onTap: () => ReviewService().openStoreListing(),
+                    ),
+                    ActionTile(
                       title: 'Odoo Help Center',
+                      subtitle: 'Documentation, guides and resources',
+                      icon: HugeIcons.strokeRoundedHelpCircle,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/documentation',
+                        title: 'Odoo Help Center',
+                      ),
                     ),
-                  ),
-                  ActionTile(
-                    title: 'Odoo Support',
-                    subtitle: 'Create a ticket with Odoo Support',
-                    icon: HugeIcons.strokeRoundedCustomerSupport,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/help',
+                    ActionTile(
                       title: 'Odoo Support',
+                      subtitle: 'Create a ticket with Odoo Support',
+                      icon: HugeIcons.strokeRoundedCustomerSupport,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/help',
+                        title: 'Odoo Support',
+                      ),
                     ),
-                  ),
-                  ActionTile(
-                    title: 'Odoo Community Forum',
-                    subtitle: 'Ask the community for help',
-                    icon: HugeIcons.strokeRoundedUserGroup,
-                    onTap: () => _launchUrlSmart(
-                      'https://www.odoo.com/forum/help-1',
-                      title: 'Odoo Forum',
+                    ActionTile(
+                      title: 'Odoo Community Forum',
+                      subtitle: 'Ask the community for help',
+                      icon: HugeIcons.strokeRoundedUserGroup,
+                      onTap: () => _launchUrlSmart(
+                        'https://www.odoo.com/forum/help-1',
+                        title: 'Odoo Forum',
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                title: 'About',
-                icon: HugeIcons.strokeRoundedBuilding06,
-                children: [_buildAboutContent(context)],
-              ),
-              const SizedBox(height: 16),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
+                  title: 'About',
+                  icon: HugeIcons.strokeRoundedBuilding06,
+                  children: [_buildAboutContent(context)],
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
           );
         },
       ),

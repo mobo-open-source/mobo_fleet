@@ -1,3 +1,4 @@
+/// The service types.
 class ModelServiceTypeList {
   final int length;
   final List<ServiceTypeItem> records;
@@ -14,6 +15,7 @@ class ModelServiceTypeList {
   }
 }
 
+/// One service type, such as repair or refuelling.
 class ServiceTypeItem {
   final int id;
   final String name;

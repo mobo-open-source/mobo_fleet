@@ -18,6 +18,7 @@ class _ConnectivityListenerWidgetState
   @override
   void initState() {
     super.initState();
+
     /// Initialize the offline error handler with context
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -29,6 +30,7 @@ class _ConnectivityListenerWidgetState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+
     /// Update context when dependencies change (e.g., navigation)
     OfflineErrorHandler.instance.updateContext(context);
   }

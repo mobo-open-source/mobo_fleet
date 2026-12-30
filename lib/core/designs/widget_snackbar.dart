@@ -1,7 +1,12 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:mobo_projects/core/theme/app_theme.dart';
+
+/// The tone of a [CustomSnackbar].
 enum SnackbarType { info, success, warning, error }
 
+/// Short message shown as an overlay above everything, dialogs included.
 class CustomSnackbar {
   static void show({
     required BuildContext context,
@@ -20,128 +25,110 @@ class CustomSnackbar {
     SnackbarType type,
     Duration duration,
   ) {
-    try {
-      if (!context.mounted) {
-        return;
-      }
+    if (!context.mounted) return;
 
-      bool isDark = false;
-      try {
-        isDark = Theme.of(context).brightness == Brightness.dark;
-      } catch (e) {}
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = _getColorsForType(type, isDark);
+    final navigator = Navigator.of(context, rootNavigator: true);
 
-      final colors = _getColorsForType(type, isDark);
+    /// Closes this message only: another screen may be on top of it by then.
+    late final DialogRoute<void> route;
+    void close() {
+      if (route.isActive) navigator.removeRoute(route);
+    }
 
-      showDialog(
-        context: context,
-        barrierDismissible: true,
-        barrierColor: Colors.black.withOpacity(0.1),
-        builder: (dialogContext) {
-          Future.delayed(duration, () {
-            if (dialogContext.mounted) {
-              try {
-                Navigator.of(dialogContext).pop();
-              } catch (e) {}
-            }
-          });
-
-          return Align(
-            alignment: Alignment.bottomCenter,
-            child: Dismissible(
-              key: UniqueKey(),
-              direction: DismissDirection.horizontal,
-              onDismissed: (direction) {
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-              },
-              child: Material(
-                type: MaterialType.transparency,
-                child: Container(
-                  margin: const EdgeInsets.only(
-                    bottom: 100,
-                    left: 16,
-                    right: 16,
-                  ),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colors.backgroundColor,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+    route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.1),
+      builder: (_) {
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Dismissible(
+            key: UniqueKey(),
+            direction: DismissDirection.horizontal,
+            onDismissed: (_) => close(),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 100, left: 16, right: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: colors.backgroundColor,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: colors.iconBackgroundColor,
+                        shape: BoxShape.circle,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: colors.iconBackgroundColor,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          colors.icon,
-                          size: 16,
-                          color: colors.iconColor,
-                        ),
+                      child: Icon(
+                        colors.icon,
+                        size: 16,
+                        color: colors.iconColor,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                                color: Colors.white,
-                              ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              color: Colors.white,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              message,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark
-                                    ? Colors.grey[300]
-                                    : Colors.grey[100],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      GestureDetector(
-                        onTap: () {
-                          if (dialogContext.mounted) {
-                            Navigator.of(dialogContext).pop();
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.close,
-                            size: 16,
-                            color: isDark ? Colors.grey[300] : Colors.grey[100],
                           ),
+                          const SizedBox(height: 2),
+                          Text(
+                            message,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : Colors.grey[100],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    GestureDetector(
+                      onTap: close,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: isDark ? Colors.grey[300] : Colors.grey[100],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          );
-        },
-      );
-    } catch (e) {}
+          ),
+        );
+      },
+    );
+    navigator.push(route);
+    final timer = Timer(duration, close);
+    route.popped.whenComplete(timer.cancel);
   }
 
   static _SnackbarColors _getColorsForType(SnackbarType type, bool isDark) {
@@ -149,8 +136,8 @@ class CustomSnackbar {
       case SnackbarType.info:
         return _SnackbarColors(
           icon: Icons.info_outline,
-          iconColor: Colors.blue[300]!,
-          iconBackgroundColor: Colors.blue.withOpacity(0.2),
+          iconColor: StatusColors.infoIcon,
+          iconBackgroundColor: StatusColors.blue.withValues(alpha: 0.2),
           backgroundColor: isDark
               ? const Color(0xFF2D3748)
               : const Color(0xFF4A5568),
@@ -158,8 +145,8 @@ class CustomSnackbar {
       case SnackbarType.success:
         return _SnackbarColors(
           icon: Icons.check_circle_outline,
-          iconColor: Colors.green[300]!,
-          iconBackgroundColor: Colors.green.withOpacity(0.2),
+          iconColor: StatusColors.successIcon,
+          iconBackgroundColor: StatusColors.green.withValues(alpha: 0.2),
           backgroundColor: isDark
               ? const Color(0xFF2D4A3D)
               : const Color(0xFF4A6B5A),
@@ -167,8 +154,8 @@ class CustomSnackbar {
       case SnackbarType.warning:
         return _SnackbarColors(
           icon: Icons.warning_outlined,
-          iconColor: Colors.orange[300]!,
-          iconBackgroundColor: Colors.orange.withOpacity(0.2),
+          iconColor: StatusColors.warningIcon,
+          iconBackgroundColor: StatusColors.orange.withValues(alpha: 0.2),
           backgroundColor: isDark
               ? const Color(0xFF4A3D2D)
               : const Color(0xFF6B5A4A),
@@ -176,13 +163,29 @@ class CustomSnackbar {
       case SnackbarType.error:
         return _SnackbarColors(
           icon: Icons.error_outline,
-          iconColor: Colors.red[300]!,
-          iconBackgroundColor: Colors.red.withOpacity(0.2),
+          iconColor: StatusColors.errorIcon,
+          iconBackgroundColor: StatusColors.red.withValues(alpha: 0.2),
           backgroundColor: isDark
               ? const Color(0xFF4A2D2D)
               : const Color(0xFF6B4A4A),
         );
     }
+  }
+
+  /// Error snackbar for a failed save: [title] says what failed, [message]
+  /// says why. Stays a little longer than the default so it can be read.
+  static void showFailure(
+    BuildContext context, {
+    required String title,
+    required String message,
+  }) {
+    show(
+      context: context,
+      title: title,
+      message: message,
+      type: SnackbarType.error,
+      duration: const Duration(seconds: 6),
+    );
   }
 
   static void showSuccess(BuildContext context, String message) {
@@ -222,6 +225,7 @@ class CustomSnackbar {
   }
 }
 
+/// Icon and colours of one [SnackbarType].
 class _SnackbarColors {
   final IconData icon;
   final Color iconColor;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/security/app_lock.dart';
 import '../../../core/services/biometric_service.dart';
 
 /// App lock screen that prompts for biometric authentication
@@ -24,10 +25,18 @@ class _AppLockScreenState extends State<AppLockScreen> {
   @override
   void initState() {
     super.initState();
+    AppLock.isOpening = true;
+
     /// Authenticate immediately when screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _performAuthentication();
     });
+  }
+
+  @override
+  void dispose() {
+    AppLock.isOpening = false;
+    super.dispose();
   }
 
   Future<void> _performAuthentication() async {
@@ -39,23 +48,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     });
 
     try {
-      /// Check if biometric is available first
-      final isAvailable = await BiometricService.isBiometricAvailable();
-      if (!isAvailable) {
-        if (mounted) {
-          setState(() {
-            _isAuthenticating = false;
-            _authenticationFailed = true;
-            _errorMessage =
-                'Biometric authentication is not available on this device. Please disable biometric lock in settings.';
-          });
-        }
-        return;
-      }
-
-      final success = await BiometricService.authenticateWithBiometrics(
-        reason: 'Please authenticate to access the Mobo Inventory App',
-      );
+      final success = await BiometricService.unlock();
 
       if (mounted) {
         setState(() {
@@ -78,12 +71,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
           });
         }
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _isAuthenticating = false;
           _authenticationFailed = true;
-          _errorMessage = 'Authentication error: ${e.toString()}';
+          _errorMessage = 'Could not authenticate. Please try again.';
         });
       }
     }
@@ -107,8 +100,8 @@ class _AppLockScreenState extends State<AppLockScreen> {
                   fit: BoxFit.cover,
                   colorFilter: ColorFilter.mode(
                     isDark
-                        ? Colors.black.withOpacity(0.7)
-                        : Colors.white.withOpacity(0.7),
+                        ? Colors.black.withValues(alpha: 0.7)
+                        : Colors.white.withValues(alpha: 0.7),
                     BlendMode.dstATop,
                   ),
                 ),
@@ -186,12 +179,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
           width: 32,
           height: 32,
           fit: BoxFit.fitWidth,
-          color: Colors.white,
+          colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
         ),
         const SizedBox(width: 12),
         Text(
           'mobo fleet',
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.manrope(
             color: Colors.white,
             fontSize: 24,
             fontWeight: FontWeight.w600,
@@ -208,7 +201,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         /// "App Locked" text
         Text(
           'App Locked',
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.manrope(
             fontWeight: FontWeight.w600,
             color: Colors.white,
             fontSize: 22,
@@ -220,7 +213,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         /// Subtitle text
         Text(
           'Please authenticate to continue',
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.manrope(
             color: Colors.white70,
             fontSize: 14,
             fontWeight: FontWeight.w400,
@@ -245,7 +238,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         const SizedBox(height: 16),
         Text(
           'Authenticating...',
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.manrope(
             color: Colors.white70,
             fontSize: 16,
             fontWeight: FontWeight.w500,
@@ -271,7 +264,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
               Expanded(
                 child: Text(
                   _errorMessage!,
-                  style: GoogleFonts.poppins(
+                  style: GoogleFonts.manrope(
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w400,
@@ -303,7 +296,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             ),
             child: Text(
               'Try Again',
-              style: GoogleFonts.poppins(
+              style: GoogleFonts.manrope(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
               ),
@@ -317,11 +310,15 @@ class _AppLockScreenState extends State<AppLockScreen> {
   Widget _buildInitialDisplay() {
     return Column(
       children: [
-        Icon(Icons.fingerprint, size: 48, color: Colors.white.withOpacity(0.8)),
+        Icon(
+          Icons.fingerprint,
+          size: 48,
+          color: Colors.white.withValues(alpha: 0.8),
+        ),
         const SizedBox(height: 16),
         Text(
           'Touch sensor or use face unlock',
-          style: GoogleFonts.poppins(
+          style: GoogleFonts.manrope(
             color: Colors.white70,
             fontSize: 14,
             fontWeight: FontWeight.w400,

@@ -1,3 +1,4 @@
+/// The service logs shown on the activity page.
 class ModelActivityServiceLog {
   final int length;
   final List<ServiceFuelLogItem> records;
@@ -14,6 +15,7 @@ class ModelActivityServiceLog {
   }
 }
 
+/// One service log (`fleet.vehicle.log.services`).
 class ServiceFuelLogItem {
   final int id;
   final String date;
@@ -25,6 +27,9 @@ class ServiceFuelLogItem {
   final ListConvert vendor;
   final String notes;
   final double amount;
+
+  /// Code of the currency [amount] is in, such as `EUR`.
+  final String currency;
   final String state;
 
   const ServiceFuelLogItem({
@@ -38,6 +43,7 @@ class ServiceFuelLogItem {
     required this.vendor,
     required this.notes,
     required this.amount,
+    this.currency = "-",
     required this.state,
   });
 
@@ -54,12 +60,14 @@ class ServiceFuelLogItem {
       purchaserEmployee: ListConvert.fromJson(json['purchaser_employee_id']),
       vendor: ListConvert.fromJson(json['vendor_id']),
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+      currency: ListConvert.fromJson(json['currency_id']).name,
       notes: json['notes'] == false ? "-" : json['notes']?.toString() ?? "-",
       state: json['state']?.toString() ?? "-",
     );
   }
 }
 
+/// An Odoo many2one value: the linked record's id and name.
 class ListConvert {
   final int? id;
   final String name;

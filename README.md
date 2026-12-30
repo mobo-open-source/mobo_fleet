@@ -37,7 +37,7 @@ Mobo Fleet is a powerful mobile solution built to integrate seamlessly with Odoo
 - **Contract Logs**: Full history of past contractual agreements per vehicle.
 
 ### Security & User Experience
-- **Biometric Authentication**: Fast and secure login via fingerprint or Face ID.
+- **App Lock**: Ask for your fingerprint, face or phone PIN on opening the app and on returning to it.
 - **Two-Factor Authentication**: Optional 2FA support for enhanced account security.
 - **Multi-Company Support**: Switch between different Odoo company profiles effortlessly.
 - **Session Management**: Secure session-based authentication with Odoo backend.
@@ -64,11 +64,7 @@ Mobo Fleet is built using modern technologies to ensure reliability and performa
 - **UI Components**: Hugeicons, Shimmer, Lottie, Carousel Slider
 - **Networking**: Connectivity Plus
 - **Storage**: Shared Preferences & Flutter Secure Storage
-- **Media**: Image Picker, Cached Network Image, Video Player
-
-## Supported Odoo Versions
-
-- Tested on Odoo **17, 18, and 19** — Community & Enterprise
+- **Media**: Image Picker, Video Player
 
 ##  Platform Support
 
@@ -81,7 +77,7 @@ The app may request the following permissions:
 
 - **Internet Access** → To sync data with the Odoo server
 - **Camera Access** → To capture vehicle or document images
-- **Storage Access** → To cache files and images locally
+- **Photo Access** → To choose a picture for a vehicle or your profile
 - **Biometric Access** → To enable fingerprint or Face ID authentication
 
 ## Getting Started
@@ -89,14 +85,14 @@ The app may request the following permissions:
 ### Prerequisites
 - Flutter SDK (Latest Stable)
 - Dart SDK `^3.9.2`
-- Odoo Instance (v14 or higher recommended)
+- Odoo Instance with the Fleet app installed
 - Android Studio or VS Code
 
 ### Installation
 
 1. **Clone the repository**
    ```bash
-   git clone  https://github.com/mobo-open-source/mobo_fleet.git
+   git clone https://github.com/mobo-open-source/mobo_fleet.git
    cd mobo_fleet
    ```
 
@@ -126,7 +122,7 @@ flutter build ios --release
 
 1. **Server Connection**: On first launch, enter your Odoo server URL and select your database.
 2. **Authentication**: Log in using your Odoo credentials.
-3. **Biometrics**: Enable fingerprint or Face ID authentication from the Settings screen for faster access.
+3. **Biometrics**: Turn on the app lock (fingerprint, face or phone PIN) from the Settings screen.
 4. **Two-Factor Authentication**: Configure 2FA from your Odoo instance for enhanced security.
 
 ## Usage
@@ -165,6 +161,10 @@ We welcome contributions to improve Mobo Fleet!
 3. Commit your changes (`git commit -m 'Add NewFeature'`).
 4. Push to the branch (`git push origin feature/NewFeature`).
 5. Open a Pull Request.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run first, and
+[SECURITY.md](SECURITY.md) for reporting a security problem. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
